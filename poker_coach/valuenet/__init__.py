@@ -23,6 +23,8 @@ def load(path: str | Path = DEFAULT):
         import solver_rs
     except ImportError:
         return None
+    if not hasattr(solver_rs, "ValueNet"):
+        return None
     if not path.exists():
         return None
     z = np.load(path)

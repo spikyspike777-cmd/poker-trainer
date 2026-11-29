@@ -1265,6 +1265,9 @@ def main() -> None:
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setApplicationName("Покерный тренер")
+    icon = Path(__file__).resolve().parent / "data" / "icon.png"
+    if icon.exists():
+        app.setWindowIcon(QIcon(str(icon)))
     theme.apply("auto")
     try:
         app.styleHints().colorSchemeChanged.connect(lambda _s: theme.apply() if theme.mode == "auto" else None)

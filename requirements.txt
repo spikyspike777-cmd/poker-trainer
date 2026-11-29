@@ -1,9 +1,6 @@
+# Что нужно, чтобы запустить приложение. Python 3.12 (для 3.13 под Windows нет готовой сборки eval7).
 eval7>=0.1.11
 pydantic>=2
 PySide6>=6.6
-pytest
 numpy
-scipy          # распознавание скриншотов
-scikit-learn   # только для calibrate.py (модель поверх солвера)
-joblib
-torch          # только для обучения сети-оценщика (poker_coach/valuenet)
+scipy

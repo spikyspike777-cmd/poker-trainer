@@ -5,9 +5,36 @@
 
 ## Запуск
 
+### Готовая программа
+
+На странице [Releases](https://github.com/spikyspike777-cmd/poker-trainer/releases) лежат собранные файлы — Python и библиотеки ставить не нужно:
+
+- **Windows:** `PokerTrainer-Windows.exe` — скачать и запустить. Защитник Windows может предупредить о неизвестном издателе: «Подробнее» → «Выполнить в любом случае».
+- **macOS:** `PokerTrainer-macOS-AppleSilicon.zip` (M1 и новее) или `PokerTrainer-macOS-Intel.zip`. Распаковать; при первом запуске — правый щелчок по программе → «Открыть».
+- **Linux:** `PokerTrainer-Linux` — сделать исполняемым (`chmod +x`) и запустить.
+
+Первый запуск занимает 10–20 секунд: программа распаковывается.
+
+### Двойной щелчок из исходников
+
+Скачать проект (Code → Download ZIP или `git clone`) и запустить файл для своей системы:
+
+- Windows — `start_windows.bat`
+- macOS — `start_mac.command`
+- Linux — `start_linux.sh`
+
+В первый раз файл сам скачает менеджер [uv](https://docs.astral.sh/uv/), Python 3.12 и библиотеки (около 300 МБ, пара минут), дальше запускается сразу. Если на компьютере установлен Rust, заодно соберётся солвер на Rust; без него приложение тоже работает, но флоп и тёрн считает эвристикой.
+
+### Вручную
+
+Нужен Python 3.12.
+
 ```bash
 pip install -r requirements.txt
-python -m poker_coach.ui
+```
+
+```bash
+python run_app.py
 ```
 
 Консольный вариант:
@@ -16,16 +43,25 @@ python -m poker_coach.ui
 python -m poker_coach.cli --hero "Ah Qh" --board "Kh 7h 2c" --pos BB --vpos BTN --line villain_open_hero_call --pot 8.5 --call 3 --stack 94.5
 ```
 
+### Сборка программы самому
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+```bash
+cd solver_rs && maturin build --release -o ../wheels && cd .. && pip install --no-index --find-links wheels solver_rs
+```
+
+```bash
+python build_exe.py
+```
+
+Готовый файл — в `dist/`. Программу для Windows можно собрать только на Windows, для macOS — на macOS. Все три сборки делает GitHub Actions (`.github/workflows/build.yml`) при каждом изменении `main`; при отправке метки вида `v1.0.0` файлы публикуются в релизе. Проверка без окна: `python run_app.py --selftest`.
+
 Тесты: `python -m pytest`
 
-## Как выглядит
-
 Светлая и тёмная тема; по умолчанию оформление следует системному, переключатель — внизу боковой панели.
-
-| | |
-|---|---|
-| ![Игра](docs/game_light.png) | ![Игра, тёмная тема](docs/game_dark.png) |
-| ![Разбор ситуации](docs/trainer_light.png) | ![Разбор сессии](docs/session_dark.png) |
 
 ## Вкладки приложения
 
@@ -37,8 +73,6 @@ python -m poker_coach.cli --hero "Ah Qh" --board "Kh 7h 2c" --pos BB --vpos BTN 
 ## Ввод по скриншоту
 
 Во вкладке «Разбор ситуации» кнопка «Из скриншота…» распознаёт карты и банк на **сохранённом** скриншоте стола. Картинку можно также вставить через Ctrl+V или перетащить в окно. Перед переносом в форму открывается окно проверки: найденные карты обведены и подписаны, всё можно поправить. Языковая модель не используется.
-
-![Окно проверки](docs/screenshot_import.png)
 
 Как работает (`poker_coach/vision.py`):
 
@@ -287,6 +321,8 @@ AA — совпал тип действия, EM — совпал и размер
 | `bench.py` | прогон на PokerBench |
 | `bots.py` | характеры ботов |
 | `profile.py` | статистика оппонента и поправки к советам |
+| `run_app.py`, `build_exe.py` | точка входа с самопроверкой и сборка в один исполняемый файл |
+| `start_*.bat`, `start_*.command`, `start_*.sh` | запуск двойным щелчком: скачивают Python и библиотеки |
 | `engine.py` | стол на 2–9 игроков, боты, сверка решений героя с тренером |
 | `ui.py` | окно: боковая навигация, четыре раздела, оверлей |
 | `ui_theme.py` | палитры светлой и тёмной темы, таблица стилей |

@@ -13,6 +13,8 @@ from .base import ActionFreq, SolverResult, Spot
 
 try:
     import solver_rs
+    if not hasattr(solver_rs, "solve"):  # нашлась папка с исходниками solver_rs/, а не собранное расширение
+        solver_rs = None
 except ImportError:                      # расширение не собрано
     solver_rs = None
 
