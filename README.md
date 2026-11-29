@@ -10,7 +10,7 @@
 На странице [Releases](https://github.com/spikyspike777-cmd/poker-trainer/releases) лежат собранные файлы — Python и библиотеки ставить не нужно:
 
 - **Windows:** `PokerTrainer-Windows.exe` — скачать и запустить. Защитник Windows может предупредить о неизвестном издателе: «Подробнее» → «Выполнить в любом случае».
-- **macOS:** `PokerTrainer-macOS-AppleSilicon.zip` (M1 и новее) или `PokerTrainer-macOS-Intel.zip`. Распаковать; при первом запуске — правый щелчок по программе → «Открыть».
+- **macOS (M1 и новее):** `PokerTrainer-macOS-AppleSilicon.zip`. Распаковать; при первом запуске — правый щелчок по программе → «Открыть». На Mac с процессором Intel — `start_mac.command` (ниже).
 - **Linux:** `PokerTrainer-Linux` — сделать исполняемым (`chmod +x`) и запустить.
 
 Первый запуск занимает 10–20 секунд: программа распаковывается.
@@ -57,7 +57,7 @@ cd solver_rs && maturin build --release -o ../wheels && cd .. && pip install --n
 python build_exe.py
 ```
 
-Готовый файл — в `dist/`. Программу для Windows можно собрать только на Windows, для macOS — на macOS. Все три сборки делает GitHub Actions (`.github/workflows/build.yml`) при каждом изменении `main`; при отправке метки вида `v1.0.0` файлы публикуются в релизе. Проверка без окна: `python run_app.py --selftest`.
+Готовый файл — в `dist/`. Программу для Windows можно собрать только на Windows, для macOS — на macOS. Все три сборки делает GitHub Actions (`.github/workflows/build.yml`) при каждом изменении `main` и публикует их в релизе с версией из файла `VERSION`; чтобы выпустить новую версию, достаточно поменять номер в этом файле. Проверка без окна: `python run_app.py --selftest`.
 
 Тесты: `python -m pytest`
 

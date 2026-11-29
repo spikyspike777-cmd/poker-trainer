@@ -1,7 +1,7 @@
 name: Сборка приложения
 
 # Собирает готовую программу для Windows, macOS и Linux и проверяет, что она запускается.
-# При отправке метки вида v1.0.0 файлы публикуются в релизе на GitHub.
+# Сборка из main публикуется в релизе с версией из файла VERSION (метку создаёт сам GitHub).
 on:
   push:
     branches: [main]
@@ -10,6 +10,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:                     # новая сборка отменяет незаконченную старую
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -21,8 +25,6 @@ jobs:
             name: Windows
           - os: macos-latest
             name: macOS-AppleSilicon
-          - os: macos-13
-            name: macOS-Intel
           - os: ubuntu-22.04
             name: Linux
     runs-on: ${{ matrix.os }}
@@ -85,8 +87,21 @@ jobs:
           name: PokerTrainer-${{ matrix.name }}
           path: out/*
 
+      - name: Версия
+        shell: bash
+        run: echo "VERSION=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_ENV"
+
       - name: Публикация в релизе
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          name: Покерный тренер ${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          body: |
+            Готовая программа — Python и библиотеки ставить не нужно.
+            - Windows: PokerTrainer-Windows.exe — скачать и запустить (если Защитник Windows предупредит: «Подробнее» → «Выполнить в любом случае»).
+            - macOS (M1 и новее): PokerTrainer-macOS-AppleSilicon.zip — распаковать, при первом запуске правый щелчок → «Открыть».
+            - Linux: PokerTrainer-Linux — chmod +x и запустить.
           files: out/*
