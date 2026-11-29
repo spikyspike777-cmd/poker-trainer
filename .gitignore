@@ -1,5 +1,13 @@
-__pycache__/
-.pytest_cache/
 *.pyc
-data/
+*.spec
 *.whl
+.pytest_cache/
+.venv/
+/data/
+__pycache__/
+build/
+dist/
+poker_coach/data/value_turn.*
+solver_rs/dist/
+solver_rs/target/
+tools/ref_compare/target/

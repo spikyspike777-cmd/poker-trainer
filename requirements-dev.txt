@@ -1,0 +1,9 @@
+# Для разработки: тесты, сборка солвера на Rust, сборка exe, замеры и обучение моделей.
+-r requirements.txt
+pytest
+maturin>=1.5
+pyinstaller>=6.6
+pillow
+scikit-learn   # модель поверх солвера (poker_coach/calibrate.py)
+joblib
+torch          # обучение сети-оценщика (poker_coach/valuenet)

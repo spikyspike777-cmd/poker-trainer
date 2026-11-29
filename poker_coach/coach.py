@@ -7,14 +7,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from . import calc, charts, preflop_gto, ranges
-from .solver import RiverCFR, Solver, Spot
+from .params import P
+from .solver import Solver, Spot, default_solver
 from .state import GameState, PreflopLine as L, to_eval7
 
 # Использовать ли префлоп-таблицу из решений солвера (иначе — только ручные чарты).
 USE_GTO_TABLE = True
 
 # Солвер для постфлопа. None — только эвристика. Заменяется любой реализацией solver.base.Solver.
-SOLVER: Solver | None = RiverCFR(iterations=300)
+SOLVER: Solver | None = default_solver()
 
 ACTION_RU = {"fold": "Фолд", "check": "Чек", "call": "Колл", "bet": "Бет", "raise": "Рейз", "allin": "Олл-ин"}
 
@@ -32,6 +33,7 @@ class Analysis:
     villain: ranges.VillainRange | None = None
     reasons: list[str] = field(default_factory=list)
     source: str = ""                     # откуда совет: чарт, эвристика или солвер
+    all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
     # ^ смешанная стратегия солвера: (действие, размер, частота, EV в bb)
 
@@ -61,22 +63,42 @@ def matches(a: Analysis, kind: str) -> bool:
     return _group(kind) == _group(a.action)
 
 
-def analyze(state: GameState, use_table: bool = True) -> Analysis:
-    """use_table=False — префлоп только по ручным чартам (так играют боты)."""
+def analyze(state: GameState, use_table: bool = True, fast: bool = False) -> Analysis:
+    """Совет для ситуации.
+
+    use_table=False — префлоп только по ручным чартам.
+    fast=True — без цепочки решений прошлых улиц и с узкими диапазонами из чартов: в несколько раз
+    быстрее и немного менее точно. Так считаются ходы ботов, чтобы стол не замирал.
+    """
+    if fast:
+        saved = {k: P[k] for k in ("solved_ranges", "table_ranges")}
+        P.update(solved_ranges=0, table_ranges=0)
+        try:
+            return analyze(state, use_table)
+        finally:
+            P.update(saved)
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     vr = ranges.villain_range(state)
     a = Analysis(action="fold", villain=vr, spr=calc.spr(state.stack, state.pot),
                  required=calc.pot_odds(state.pot, state.to_call))
-    if vr is not None:
+    multiway = bool(board and state.extra_villains and vr is not None)
+    if multiway:
+        a.equity = calc.equity_multiway(hero, [vr.combos] + ranges.extra_ranges(state), board)
+    elif vr is not None:
         a.equity = calc.equity_vs_range(hero, vr.combos, board)
     if board:
         a.hand = calc.hand_name(hero, board)
         a.outs = calc.outs(hero, board)
-        _postflop(state, a)
         adj = state.villain_adj
-        if adj is not None and adj.exploit:
+        if multiway:
+            _postflop_multiway(state, a)
+        else:
+            _postflop(state, a)
+        if multiway:
+            pass                             # ни солвер, ни профиль одного оппонента тут не применимы
+        elif adj is not None and adj.exploit:
             _exploit(state, a, adj)          # солвер считает оппонента равновесным — тут он не подходит
-        elif SOLVER is not None and state.hero_invested == 0:
+        elif SOLVER is not None and (state.hero_invested == 0 or getattr(SOLVER, "supports_path", False)):
             _solve(state, a, hero, board)
     else:
         _preflop(state, a, use_table)
@@ -169,7 +191,50 @@ def _preflop_other(s: GameState, a: Analysis) -> None:
     a.reasons.append(f"В банке уже {n} рейз(а) и несколько игроков — продолжаем только с очень сильными руками.")
 
 
+UTG_6MAX_OPEN = 0.15      # типичная доля рук открытия с UTG за столом на шестерых
+
+
+def _tighten_early(s: GameState, a: Analysis) -> None:
+    """Столы на 7–9 игроков: из ранних позиций и против опена из них играют уже, чем по чартам 6-max.
+
+    Таблицы солвера для таких столов нет, поэтому диапазон UTG стола на шестерых обрезается до типичной
+    для 9-max доли рук. Это оценка.
+    """
+    opening = s.preflop_line == L.UNOPENED and s.hero_tight > 0
+    versus = s.preflop_line == L.VS_OPEN and s.villain_tight > 0
+    if not (opening or versus) or a.action == "fold":
+        return
+    key = charts.hand_key(s.hero_cards)
+    if opening:
+        keys = preflop_gto.range_keys("", "UTG", "raise") or ()
+        base = list(charts.keys_to_combos(keys)) if keys else charts.combos(charts.RFI["UTG"])
+        kept = ranges.early(base, s.hero_tight)
+    else:                          # против узкого опена продолжаем во столько же раз уже
+        line = preflop_gto.abstract(f"{s.villain_pos}/2.0bb")
+        keys = [k for kind in ("raise", "call") for k in (preflop_gto.range_keys(line, s.hero_pos, kind) or ())]
+        r3, rc = charts.vs_open_ranges(s.hero_pos, s.villain_pos)
+        base = list(charts.keys_to_combos(tuple(keys))) if keys else charts.combos(r3) + charts.combos(rc)
+        kept = charts.scale_range(base, min(1.0, s.villain_tight / UTG_6MAX_OPEN))
+    hero = set(to_eval7(s.hero_cards))
+    pct = 100 * len(kept) / 1326
+    if any(set(c) == hero for c in kept):
+        a.reasons.append(f"Поправка на большой стол: {'открываемся' if opening else 'продолжаем'} верхними "
+                         f"{pct:.0f}% рук, {key} в них входит.")
+    else:
+        a.action, a.amount, a.sizing = "fold", None, ""
+        a.reasons.append(
+            f"Поправка на большой стол: {'с такой ранней позиции открываются' if opening else 'против опена из ранней позиции продолжают'} "
+            f"только верхними {pct:.0f}% рук, {key} в них не входит — фолд. Таблицы солвера для столов на 7–9 игроков нет, "
+            "это оценка.")
+    a.source += "; с поправкой на ранние позиции большого стола"
+
+
 def _preflop(s: GameState, a: Analysis, use_table: bool = True) -> None:
+    _preflop_inner(s, a, use_table)
+    _tighten_early(s, a)
+
+
+def _preflop_inner(s: GameState, a: Analysis, use_table: bool = True) -> None:
     if use_table and _preflop_table(s, a):
         return
     if s.preflop_line == L.OTHER:
@@ -247,8 +312,9 @@ def _postflop(s: GameState, a: Analysis) -> None:
     if s.to_call > 0:
         a.reasons.append(f"Нужно доставить {s.to_call:g} bb в банк {s.pot:g} bb — колл окупается "
                          f"при эквити от {a.required:.0%}.")
-        margin = 0.02 if river else (-0.04 if draw and s.stack - s.to_call >= 2 * s.pot else 0.0)
-        if eq >= (0.80 if river else 0.72):
+        margin = P["call_margin_river"] if river else (
+            P["call_margin"] - 0.04 if draw and s.stack - s.to_call >= 2 * s.pot else P["call_margin"])
+        if eq >= (P["raise_eq_river"] if river else P["raise_eq"]):
             raise_to = round(s.to_call * 3, 1)
             if raise_to >= s.stack * 0.6:
                 a.action = "allin"
@@ -267,17 +333,17 @@ def _postflop(s: GameState, a: Analysis) -> None:
         else:
             a.reasons.append(f"Эквити {eq:.0%} ниже нужных {a.required:.0%} — колл в минус.")
     else:
-        if eq >= 0.80:
+        if eq >= P["value_big"]:
             _bet(s, a, 0.75)
             a.reasons.append("Очень сильная рука против его диапазона — крупный бет для велью.")
-        elif eq >= 0.65:
+        elif eq >= P["value"]:
             _bet(s, a, 0.5)
             a.reasons.append("Вы впереди большей части его диапазона — бет для велью и защиты от дро.")
-        elif eq >= 0.5 and not river and s.in_position:
+        elif eq >= P["thin"] and not river and s.in_position:
             _bet(s, a, 0.33)
             a.reasons.append("Средняя по силе рука в позиции — небольшой бет: добрать с худших рук "
                              "и не раздувать банк.")
-        elif draw and not river and eq >= 0.3:
+        elif draw and not river and eq >= P["semibluff_eq"]:
             _bet(s, a, 0.5)
             a.reasons.append("Сильное дро — полублеф: можно выиграть сразу, а если заколлируют, "
                              "остаются ауты.")
@@ -290,6 +356,45 @@ def _postflop(s: GameState, a: Analysis) -> None:
                      + (" — стеки мелкие, любая крупная ставка ведёт к олл-ину." if a.spr < 3 else "."))
 
 
+def _postflop_multiway(s: GameState, a: Analysis) -> None:
+    """Банк на трёх и более игроков: осторожная эвристика (солверы такие споты не решают)."""
+    k = len(s.extra_villains) + 1
+    eq, n_outs, river = a.equity, calc.count_outs(a.outs), s.street == "river"
+    a.source = f"эвристика для банка на {k + 1} игроков (солверы такие споты не решают)"
+    a.reasons.append(f"Сейчас у вас {a.hand}. В банке {k} оппонента(ов): ваше эквити против всех их диапазонов "
+                     f"сразу — {eq:.0%} (при равных силах было бы {1 / (k + 1):.0%}).")
+    if n_outs:
+        parts = ", ".join(f"{len(v)} на {name}" for name, v in a.outs.items())
+        a.reasons.append(f"Аутов: {n_outs} ({parts}).")
+    if s.to_call > 0:
+        a.reasons.append(f"Нужно доставить {s.to_call:g} bb в банк {s.pot:g} bb — колл окупается "
+                         f"при эквити от {a.required:.0%}.")
+        margin = P["mw_call_margin"] + (0.04 if river else (-0.03 if n_outs >= 8 else 0.0))
+        if eq >= P["mw_raise"]:
+            raise_to = round(s.to_call * 3, 1)
+            if raise_to >= s.stack * 0.6:
+                a.action = "allin"
+            else:
+                a.action, a.amount, a.sizing = "raise", raise_to, "3× ставки"
+            a.reasons.append("Рука сильнее диапазонов всех оппонентов вместе — рейз для велью.")
+        elif eq >= a.required + margin:
+            a.action, a.amount = "call", s.to_call
+            a.reasons.append("Эквити хватает для колла. Рейзить не стоит: за вами ещё игроки, "
+                             "и против нескольких диапазонов рука недостаточно сильна.")
+        else:
+            a.reasons.append(f"Эквити {eq:.0%} ниже нужных {a.required:.0%} — фолд.")
+    elif eq >= P["mw_value"]:
+        _bet(s, a, 0.66)
+        a.reasons.append("Сильная рука против нескольких оппонентов — ставка для велью и защиты: "
+                         "чем больше игроков, тем чаще кто-то из них усилится.")
+    else:
+        a.action = "check"
+        a.reasons.append("Против нескольких оппонентов блефы и полублефы почти не работают: "
+                         "хотя бы один из них обычно попал в борд. Чек.")
+    a.reasons.append(f"Вы {'в позиции' if s.in_position else 'без позиции'} к основному оппоненту; "
+                     f"SPR (стек к банку) = {a.spr:.1f}.")
+
+
 def _exploit(s: GameState, a: Analysis, adj) -> None:
     """Поправить эвристический совет под отклонения конкретного оппонента."""
     a.reasons.insert(0, f"Профиль оппонента за {adj.hands} раздач — {adj.label}: " + "; ".join(adj.notes) + ".")
@@ -298,7 +403,7 @@ def _exploit(s: GameState, a: Analysis, adj) -> None:
     if s.to_call > 0 or ftb is None:
         return
     river = s.street == "river"
-    if ftb >= 0.42 and a.action == "check" and eq < 0.5:
+    if ftb >= 0.5 and a.action == "check" and eq < 0.5:
         _bet(s, a, 0.5)
         a.reasons.append(f"Блеф: сама рука слабая, но он сбрасывает на ставку примерно в {ftb:.0%} случаев. "
                          f"Ставке в полбанка достаточно срабатывать в 33% случаев.")
@@ -332,28 +437,84 @@ def _oop_can_lead(s: GameState) -> bool:
         return True                            # оппонент без позиции уже поставил первым
     oop = "villain" if s.in_position else "hero"
     last = [who for st, who, k in s.history if st != s.street and k in ("bet", "raise")]
-    return not last or last[-1] == oop
+    if not last:                               # на постфлопе ещё никто не ставил — агрессор тот, кто рейзил на префлопе
+        hero_raised = s.preflop_line in (L.HERO_OPEN_VILLAIN_CALL, L.HERO_3BET_VILLAIN_CALL)
+        return ("hero" if hero_raised else "villain") == oop or bool(
+            [1 for st, _w, _k in s.history if st != s.street])     # после улицы без ставок лид возможен
+    return last[-1] == oop
+
+
+def _calibrate(s: GameState, a: Analysis, pot0: float) -> bool:
+    """Заменить выбор «самое частое действие» на ответ модели, обученной на эталоне PokerBench."""
+    from . import calibrate
+    facing = s.to_call > 0
+    if facing:                                   # все действия, разрешённые правилами, а не только ветки дерева
+        legal = {"fold", "call"} | ({"raise"} if s.stack > s.to_call else set())
+    else:
+        legal = {"check"} | ({"bet"} if s.stack > 0 else set())
+    feats, _best, _top, _freq = calibrate.features(a, s, legal)
+    fam = calibrate.choose(feats)
+    if fam is None or fam == calibrate.family(a.action, facing):
+        return False
+    cands = [x for x in a.all_actions if calibrate.family(x[0], facing) == fam]
+    if cands:
+        kind, amount, _f, _ev = max(cands, key=lambda x: x[3])       # лучший по EV размер внутри выбранного типа
+    elif fam == "raise":                         # в дереве солвера такого рейза нет — берём стандартный размер
+        amount = round(3 * (s.to_call + s.hero_invested), 1)
+        kind = "raise"
+    elif fam == "bet":
+        kind, amount = "bet", round(0.75 * pot0, 1)
+    else:
+        return False
+    if kind in ("bet", "raise") and amount >= s.stack + s.hero_invested:
+        kind = "allin"
+    a.action = kind
+    a.amount = s.to_call if kind == "call" else amount if kind in ("bet", "raise") else None
+    a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else ("3× ставки" if kind == "raise" else "")
+    return True
 
 
 def _solve(s: GameState, a: Analysis, hero, board) -> None:
     """Если солвер умеет этот спот — заменить эвристический совет равновесной стратегией."""
-    pot0 = s.pot - s.to_call                         # банк до ставки оппонента
-    spot = Spot(hero=tuple(hero), board=board, hero_range=ranges.hero_range(s),
-                villain_range=ranges.villain_start(s), pot=pot0, stack=s.stack,
-                hero_in_position=s.in_position, facing_bet=s.to_call, oop_can_lead=_oop_can_lead(s))
+    path = None
+    cur = [(k, amt) for (st, _w, k), amt in zip(s.history, s.history_amounts) if st == s.street] \
+        if len(s.history_amounts) == len(s.history) else None
+    if s.hero_invested > 0:
+        if not cur:
+            return                                   # герой уже ставил, а линия улицы неизвестна — остаётся эвристика
+        path = [(1, 0.0) if k == "check" else (2, 0.0) if k == "call" else (3, amt) for k, amt in cur]
+    pot0 = s.pot - s.to_call - 2 * s.hero_invested   # банк на начало улицы
+    stack0 = s.stack + s.hero_invested               # стек героя на начало улицы
+    solved = ranges.solved_ranges(s, SOLVER) if P["solved_ranges"] else None
+    if solved is None and s.street == "flop" and s.hero_invested == 0 and not s.history:
+        solved = ranges.flop_ranges(s)               # на флопе цепочки ещё нет — берём взвешенный старт
+    if solved:
+        h_range, h_w, v_range, v_w = solved
+    else:
+        h_range, h_w, v_range, v_w = ranges.hero_range(s), None, ranges.villain_start(s), None
+    lead = _oop_can_lead(s) or bool(path and path[0][0] == 3)
+    spot = Spot(hero=tuple(hero), board=board, hero_range=h_range, villain_range=v_range, pot=pot0, stack=stack0,
+                hero_in_position=s.in_position, facing_bet=s.to_call if path is None else 0.0, oop_can_lead=lead,
+                hero_weights=h_w, villain_weights=v_w, path=path)
     if not SOLVER.supports(spot) or not spot.villain_range:
         return
-    res = SOLVER.solve(spot)
+    try:
+        res = SOLVER.solve(spot)
+    except ValueError:
+        return                                       # сыгранной линии нет в дереве солвера — остаётся эвристика
+    a.all_actions = [(x.kind, x.amount, x.freq, x.ev) for x in res.actions]
     acts = [x for x in res.actions if x.freq >= 0.05] or res.actions
     total = sum(x.freq for x in acts)
     acts.sort(key=lambda x: -x.freq)
-    a.mix = [(x.kind, x.amount if x.kind in ("bet", "raise", "call") else None, x.freq / total, round(x.ev, 2) + 0.0) for x in acts]
+    a.mix = [(x.kind, s.to_call if x.kind == "call" else x.amount if x.kind in ("bet", "raise") else None,
+              x.freq / total, round(x.ev, 2) + 0.0) for x in acts]
     kind, amount, freq, _ev = a.mix[0]
     a.action, a.amount = kind, amount
     a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else ("3× ставки" if kind == "raise" else "")
     a.equity = res.equity
     a.villain.combos, a.villain.weights, a.villain.narrowed = res.villain_combos, res.villain_weights, True
     a.villain.label = a.villain.label.split(",")[0] + "; частоты рук — из решения солвера"
+    calibrated = _calibrate(s, a, pot0) if P["calibrate"] else False
     eq = a.equity
     r = [f"Сейчас у вас {a.hand}. Против рук, с которыми оппонент доходит до этой точки, ваше эквити — {eq:.0%}."]
     if s.to_call > 0:
@@ -362,6 +523,10 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
     r.append(f"Равновесная стратегия с этой рукой: {parts}.")
     if len(a.mix) > 1 and a.mix[1][2] >= 0.25:
         r.append("Солвер смешивает действия: их ожидание почти одинаково, поэтому ошибкой не будет ни одно из них.")
+    kind = a.action
+    if calibrated:
+        r.append("Действие выбрано моделью, обученной на эталонных решениях: в похожих спотах эталон "
+                 f"выбирает «{ACTION_RU[kind].lower()}», хотя наш солвер чаще играет иначе.")
     if kind in ("bet", "raise", "allin"):
         r.append("Это ставка для велью: вас заколлирует достаточно худших рук." if eq >= 0.5 else
                  "Это блеф: на вскрытии рука почти не выигрывает, а ставка заставит сбросить часть более сильных рук.")
@@ -374,7 +539,8 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
         r.append("Фолд: против его диапазона ставки эта рука выигрывает слишком редко.")
     r.append(f"Вы {'в позиции' if s.in_position else 'без позиции'}; SPR (стек к банку) = {a.spr:.1f}.")
     a.reasons = r
-    a.source = f"{res.name}; диапазоны на входе — по префлоп-чартам и ставкам на прошлых улицах"
+    a.source = f"{res.name}; диапазоны на входе — " + (
+        "из решения солвером прошлых улиц" if solved else "по префлоп-чартам и ставкам на прошлых улицах")
 
 
 def explain(a: Analysis) -> str:
