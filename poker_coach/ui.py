@@ -7,9 +7,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 from PySide6.QtCore import QLocale, QRectF, QSize, Qt, QThread, Signal
-from PySide6.QtGui import QColor, QDoubleValidator, QFont, QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QDoubleValidator, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QComboBox, QFileDialog, QFrame, QGridLayout,
+    QAbstractButton, QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
     QSizePolicy, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
@@ -326,6 +326,95 @@ class CoachPanel(QFrame):
             self.text.setHtml("")
 
 
+class ScreenshotDialog(QDialog):
+    """Что распознано на скриншоте: картинка с рамками вокруг карт, рука, борд и банк; всё можно поправить."""
+
+    def __init__(self, image: QImage, reading, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Распознано на скриншоте")
+        self.reading = reading
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(14)
+        lay.addWidget(label("Проверьте, что распознано", "section"))
+        lay.addWidget(label("Карты и банк найдены автоматически. Позиции, ставки и ход торговли со скриншота "
+                            "не читаются — их нужно указать в форме.", "caption", wrap=True))
+        preview = QLabel()
+        preview.setPixmap(self._annotated(image))
+        preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(preview)
+        row = QHBoxLayout()
+        row.setSpacing(24)
+        for title, cards, slots in (("Рука", reading.hero, 2), ("Борд", reading.board, 5)):
+            col = QVBoxLayout()
+            col.setSpacing(6)
+            col.addWidget(label(title, "fieldLabel"))
+            r = CardRow(52, slots)
+            r.set_cards(cards)
+            col.addWidget(r)
+            row.addLayout(col)
+        col = QVBoxLayout()
+        col.setSpacing(6)
+        col.addWidget(label("Банк, bb", "fieldLabel"))
+        self.pot = NumberField(reading.pot or 0.0, maximum=100000)
+        if reading.pot is None:
+            self.pot.clear()
+            self.pot.setPlaceholderText("не прочитан")
+        self.pot.setFixedWidth(120)
+        col.addWidget(self.pot)
+        col.addStretch()
+        row.addLayout(col)
+        row.addStretch()
+        lay.addLayout(row)
+        notes = list(reading.notes)
+        if reading.cards and min(c.score for c in reading.cards) < 0.6:
+            low = ", ".join(c.card for c in reading.cards if c.score < 0.6)
+            notes.append(f"Неуверенно распознаны: {low}")
+        if reading.others:
+            notes.append(f"Другие открытые карты на столе (не учитываются): {' '.join(reading.others)}")
+        if reading.pot is None and reading.board:
+            notes.append("Банк прочитать не удалось — впишите его сами")
+        if notes:
+            lay.addWidget(label("\n".join(notes), "caption", wrap=True))
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton("Отмена")
+        apply = QPushButton("Перенести в форму")
+        apply.setObjectName("primary")
+        apply.setEnabled(bool(reading.hero))
+        cancel.clicked.connect(self.reject)
+        apply.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(apply)
+        lay.addLayout(buttons)
+
+    def _annotated(self, image: QImage) -> QPixmap:
+        pal = current()
+        pm = QPixmap.fromImage(image)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hero, board = set(self.reading.hero), set(self.reading.board)
+        for c in self.reading.cards:
+            col = QColor(pal.accent) if c.card in hero else QColor("#FF9F0A") if c.card in board else QColor("#8E8E93")
+            x, y, _w, _h = c.box
+            k = 1 / self.reading.scale
+            rect = QRectF(x * k - 0.08 * c.height * k, y * k - 0.06 * c.height * k, 0.72 * c.height * k, c.height * k)
+            p.setPen(QPen(col, max(2.0, image.width() / 500)))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(rect, 4, 4)
+            p.setFont(font(max(12, int(image.width() / 70)), QFont.Weight.Bold))
+            tag = c.card.replace("T", "10")
+            tw = p.fontMetrics().horizontalAdvance(tag) + 10
+            tag_rect = QRectF(rect.left(), rect.top() - p.fontMetrics().height() - 4, tw, p.fontMetrics().height() + 2)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(col)
+            p.drawRoundedRect(tag_rect, 4, 4)
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(tag_rect, Qt.AlignmentFlag.AlignCenter, tag)
+        p.end()
+        return pm.scaled(QSize(760, 460), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
 class TrainerTab(QWidget):
     def __init__(self):
         super().__init__()
@@ -334,6 +423,10 @@ class TrainerTab(QWidget):
         head, _sub = page_header("Разбор ситуации", "Выставьте раздачу — тренер подскажет решение и объяснит его")
         self.btn_random = QPushButton("Случайная раздача")
         self.btn_clear = QPushButton("Сбросить")
+        self.btn_shot = QPushButton("Из скриншота…")
+        self.btn_shot.setToolTip("Распознать карты и банк на сохранённом скриншоте стола. "
+                                 "Картинку можно также вставить через Ctrl+V или перетащить в окно.")
+        head.addWidget(self.btn_shot, 0, Qt.AlignmentFlag.AlignBottom)
         head.addWidget(self.btn_clear, 0, Qt.AlignmentFlag.AlignBottom)
         head.addWidget(self.btn_random, 0, Qt.AlignmentFlag.AlignBottom)
         root.addLayout(head)
@@ -430,6 +523,10 @@ class TrainerTab(QWidget):
         self.btn_analyze.clicked.connect(lambda: self.run(None))
         self.btn_random.clicked.connect(self.load_random)
         self.btn_clear.clicked.connect(self.clear)
+        self.btn_shot.clicked.connect(self.open_screenshot)
+        QShortcut(QKeySequence.StandardKey.Paste, self, self.paste_screenshot,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.setAcceptDrops(True)
         self.line.currentIndexChanged.connect(self._sync)
         self.picker.changed.connect(self.reset_result)
         self.quiz_mode.toggled.connect(self._sync)
@@ -468,6 +565,61 @@ class TrainerTab(QWidget):
         self.stack.setValue(s.stack)
         self.actions_edit.clear()
         self.reset_result()
+
+    # ---------- скриншот ----------
+
+    def open_screenshot(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Скриншот стола", "", "Картинки (*.png *.jpg *.jpeg *.bmp *.webp)")
+        if path:
+            self.load_screenshot(QImage(path))
+
+    def paste_screenshot(self) -> None:
+        img = QApplication.clipboard().image()
+        if not img.isNull():
+            self.load_screenshot(img)
+        elif QApplication.focusWidget() is self.actions_edit:
+            self.actions_edit.paste()
+
+    def dragEnterEvent(self, e) -> None:
+        if e.mimeData().hasImage() or e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:
+        md = e.mimeData()
+        img = md.imageData() if md.hasImage() else QImage(md.urls()[0].toLocalFile()) if md.hasUrls() else QImage()
+        if isinstance(img, QImage) and not img.isNull():
+            self.load_screenshot(img)
+
+    def load_screenshot(self, image: QImage, ask: bool = True):
+        """Распознать скриншот и, после проверки в окне, перенести карты и банк в форму."""
+        from . import vision
+        if image.isNull():
+            self._error("Не удалось открыть картинку")
+            return None
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            reading = vision.read(vision.qimage_to_array(image))
+        finally:
+            QApplication.restoreOverrideCursor()
+        dialog = ScreenshotDialog(image, reading, self)
+        self.last_dialog = dialog
+        if ask and dialog.exec() != QDialog.DialogCode.Accepted:
+            return reading
+        self.apply_reading(reading, dialog.pot.value() if dialog.pot.text() else None)
+        return reading
+
+    def apply_reading(self, reading, pot: float | None) -> None:
+        self.picker.set_cards(reading.hero, reading.board)
+        if reading.board and self.line.currentData() in PREFLOP_DECISIONS:
+            self.line.setCurrentIndex(self.line.findData(PreflopLine.VILLAIN_OPEN_HERO_CALL))
+        if pot:
+            self.pot.setValue(pot)
+        self.actions_edit.clear()
+        self.reset_result()
+        self.coach.pill.show_status("Из скриншота", "accent")
+        self.coach.show_message("Карты перенесены со скриншота",
+                                "Укажите позиции, префлоп-линию, сколько нужно доставить и стек — "
+                                "со скриншота они не читаются. Затем нажмите «Показать разбор».")
 
     def load_random(self) -> None:
         self.set_state(random_state())
