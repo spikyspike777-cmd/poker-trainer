@@ -30,17 +30,21 @@ def live_combos(rng: list[Combo], dead) -> list[Combo]:
     return [c for c in rng if c[0] not in dead and c[1] not in dead]
 
 
-def equity_vs_range(hero, rng: list[Combo], board, mc_iters: int = 30000) -> float:
+def equity_vs_range(hero, rng: list[Combo], board, mc_iters: int = 30000, *, weights=None) -> float:
     """Доля банка, которую рука героя в среднем выигрывает против диапазона.
 
     С флопа — полный перебор оставшихся карт, на префлопе — Монте-Карло.
     """
-    rng = live_combos(rng, hero + board)
-    if not rng:
+    dead = set(hero + board)
+    if weights is None:
+        weights = [1.0] * len(rng)
+    weighted = [(a, b, w) for (a, b), w in zip(rng, weights, strict=True)
+                if a not in dead and b not in dead and w > 0]
+    if not weighted:
         raise ValueError("В диапазоне оппонента не осталось рук")
     if len(board) < 3:
         hr = eval7.HandRange("AA")
-        hr.hands = [(c, 1.0) for c in rng]
+        hr.hands = [((a, b), w) for a, b, w in weighted]
         return eval7.py_hand_vs_range_monte_carlo(hero, hr, board, mc_iters)
     deck = [c for c in eval7.Deck().cards if c not in set(hero + board)]
     score = total = 0.0
@@ -48,15 +52,15 @@ def equity_vs_range(hero, rng: list[Combo], board, mc_iters: int = 30000) -> flo
         full = board + list(runout)
         hv = eval7.evaluate(hero + full)
         rs = set(runout)
-        for a, b in rng:
+        for a, b, w in weighted:
             if a in rs or b in rs:
                 continue
             vv = eval7.evaluate([a, b] + full)
-            total += 1
+            total += w
             if hv > vv:
-                score += 1
+                score += w
             elif hv == vv:
-                score += 0.5
+                score += 0.5 * w
     return score / total
 
 

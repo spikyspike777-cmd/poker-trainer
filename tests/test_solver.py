@@ -96,3 +96,64 @@ def test_flop_solver_and_solved_ranges():
     assert "из решения солвером прошлых улиц" in a.source
     # без сумм ставок цепочку построить нельзя — остаются правила
     assert ranges.solved_ranges(river.model_copy(update={"history_amounts": []}), coach.SOLVER) is None
+
+
+def _tiny_spot():
+    def combos(text):
+        return [tuple(to_eval7([c[:2], c[2:]])) for c in text.split()]
+    hr = combos("KsKd 8c8d 5h4h")
+    vr = combos("6s6d AhAd QhQd")
+    return Spot(hr[1], BOARD, hr, vr, 12, 90, False)
+
+
+@pytest.mark.parametrize("backend", [RiverCFR, RustCFR])
+def test_weighted_river_and_ordered_cache(backend):
+    if backend is RustCFR and not RustCFR.available():
+        pytest.skip("нужно расширение solver_rs")
+    solver = backend(iterations=100)
+    spot = _tiny_spot()
+    spot.villain_weights = [9, 1, 1]
+    assert solver.solve(spot).equity == pytest.approx(9/11)
+    spot.villain_range.reverse()
+    assert solver.solve(spot).equity == pytest.approx(1/11)
+    spot.villain_weights = None
+    assert solver.solve(spot).equity == pytest.approx(1/3)
+
+
+@pytest.mark.skipif(not RustCFR.available(), reason="нужно расширение solver_rs")
+def test_observed_raise_not_rounded_to_three_times_bet():
+    spot = _tiny_spot()
+    spot.path = [(3, 4), (3, 10)]
+    solver = RustCFR(iterations=80)
+    actions = solver.solve(spot).actions
+    assert next(a.amount for a in actions if a.kind == "call") == 10
+    spot.path = [(3, 4), (3, 6)]
+    with pytest.raises(ValueError):
+        solver.solve(spot)
+
+
+@pytest.mark.skipif(not RustCFR.available(), reason="нужно расширение solver_rs")
+def test_flop_equity_uses_every_runout_and_weight():
+    from poker_coach.calc import equity_vs_range
+    spot = _tiny_spot()
+    spot.board = BOARD[:3]
+    spot.villain_weights = [3, 1, 2]
+    solver = RustCFR(flop_iterations=10, flop_cards=4)
+    result = solver.solve(spot)
+    exact = [equity_vs_range(list(spot.hero), [hand], spot.board) for hand in spot.villain_range]
+    assert result.equity == pytest.approx((3*exact[0]+exact[1]+2*exact[2])/6)
+    spot.facing_bet = spot.stack
+    result = solver.solve(spot)
+    call = next(a for a in result.actions if a.kind == "call")
+    assert call.ev == pytest.approx(result.equity * (spot.pot + 2*spot.stack) - spot.stack)
+    assert call.freq == float(call.ev > 0)
+
+
+def test_short_stack_cannot_raise_or_win_uncalled_chips():
+    state = GameState(hero_cards="Ks Kd", board="Kh 7h 2c 9s 3d", pot=110, to_call=100,
+                      stack=5, hero_pos="BB", villain_pos="BTN", preflop_line="villain_open_hero_call")
+    for heuristic in (True, False):
+        result = analyze(state, heuristic=heuristic)
+        assert result.required == pytest.approx(5/20)
+        assert result.action == "call" and result.amount == 5
+    assert state.pot == 110

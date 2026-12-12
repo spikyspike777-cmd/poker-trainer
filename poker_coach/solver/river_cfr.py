@@ -38,12 +38,12 @@ class RiverCFR:
     # ---------- дерево ----------
 
     def _bets(self, pot: float, stack: float, extra: float) -> list[float]:
-        sizes = {round(min(pot * f, stack), 1) for f in self.bet_sizes}
+        sizes = {min(round(pot * f, 1), stack) for f in self.bet_sizes}
         if stack <= 1.5 * pot:
-            sizes.add(round(stack, 2))
+            sizes.add(stack)
         if extra > 0:
             sizes = {s for s in sizes if abs(s - extra) > 0.15 * extra}   # не дублируем близкий размер
-            sizes.add(round(extra, 2))
+            sizes.add(extra)
         return sorted(s for s in sizes if s > 0)
 
     def _build(self, pot: float, stack: float, extra: float, oop_can_lead: bool = True) -> _Node:
@@ -69,7 +69,7 @@ class RiverCFR:
             n.children = [opening(1) if player == 0 else _Node(terminal="show")]
             for b in (self._bets(pot, stack, extra) if player == 1 or oop_can_lead else []):
                 c = (b, 0.0) if player == 0 else (0.0, b)
-                n.kinds.append("allin" if b == round(stack, 2) else "bet")
+                n.kinds.append("allin" if b == stack else "bet")
                 n.amounts.append(b)
                 n.children.append(facing(1 - player, c, False))
             return n
@@ -82,18 +82,28 @@ class RiverCFR:
         hero_p = 1 if spot.hero_in_position else 0
         ranges = [None, None]
         hero_range = list(spot.hero_range)
+        hw = list(spot.hero_weights) if spot.hero_weights is not None else [1.0] * len(hero_range)
+        vw = list(spot.villain_weights) if spot.villain_weights is not None else [1.0] * len(spot.villain_range)
         if not any(set(c) == set(spot.hero) for c in hero_range):
             hero_range.append(spot.hero)
+            hw.append(max(hw, default=1.0))
         ranges[hero_p], ranges[1 - hero_p] = hero_range, list(spot.villain_range)
-        key = (tuple(map(str, spot.board)), tuple(sorted(str(a) + str(b) for a, b in ranges[0])),
-               tuple(sorted(str(a) + str(b) for a, b in ranges[1])), spot.pot, spot.stack, spot.facing_bet, spot.oop_can_lead)
-        if key not in self._cache:
-            self._cache[key] = self._run(ranges, spot)
-        root, W, L, T, M = self._cache[key]
+        weights = [vw, hw] if hero_p else [hw, vw]
+        # Строки матриц и веса зависят от порядка комбинаций.
+        key = (tuple(spot.board), tuple(ranges[0]), tuple(ranges[1]), tuple(weights[0]), tuple(weights[1]),
+               spot.pot, spot.stack, spot.facing_bet, spot.oop_can_lead, tuple(self.bet_sizes),
+               self.raise_mult, self.iterations)
+        reach = [np.asarray(w, dtype=np.float32) for w in weights]
+        result = self._cache.get(key)
+        if result is None:
+            result = self._run(ranges, spot, reach)
+            if len(self._cache) >= 16:
+                self._cache.clear()
+            self._cache[key] = result
+        root, W, L, T, M = result
         hero_i = next(i for i, c in enumerate(ranges[hero_p]) if set(c) == set(spot.hero))
 
         # идём к узлу решения героя, перемножая вероятности действий по средней стратегии
-        reach = [np.ones(len(ranges[0]), np.float32), np.ones(len(ranges[1]), np.float32)]
         node, path = root, []
         if hero_p == 1 and spot.facing_bet == 0:
             path = [("check", 0.0)]
@@ -132,7 +142,7 @@ class RiverCFR:
         tot = s.sum(axis=1, keepdims=True)
         return np.where(tot > 0, s / np.maximum(tot, 1e-12), 1.0 / s.shape[1])
 
-    def _run(self, ranges, spot: Spot):
+    def _run(self, ranges, spot: Spot, reach):
         board = list(spot.board)
         s = [np.array([eval7.evaluate(list(c) + board) for c in r], np.int64) for r in ranges]
         cards = [[{a, b} for a, b in r] for r in ranges]
@@ -152,9 +162,8 @@ class RiverCFR:
                 init(ch)
 
         init(root)
-        ones = [np.ones(n[0], np.float32), np.ones(n[1], np.float32)]
         for it in range(1, self.iterations + 1):
-            self._cfr(root, ones[0], ones[1], spot.pot, W, L, T, M, it)
+            self._cfr(root, reach[0], reach[1], spot.pot, W, L, T, M, it)
         return root, W, L, T, M
 
     @staticmethod

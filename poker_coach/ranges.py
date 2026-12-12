@@ -285,12 +285,14 @@ def solved_ranges(state: GameState, solver):
         keep = [i for i, c in enumerate(combos[a]) if c[0] not in dead[a] and c[1] not in dead[a] and weights[a][i] > 1e-3]
         if len(keep) < 2:
             return None
-        out += [[combos[a][i] for i in keep], [weights[a][i] for i in keep]]
+        # Ривер или блокеры героя могли исключить комбинацию с наибольшим весом.
+        top = max(weights[a][i] for i in keep)
+        out += [[combos[a][i] for i in keep], [weights[a][i] / top for i in keep]]
     return tuple(out)
 
 
 def flop_ranges(state: GameState):
-    """Взвешенные стартовые диапазоны для решения на флопе: (руки героя, веса, руки оппонента, веса) или None."""
+    """Взвешенные стартовые диапазоны без действий прошлых улиц: (руки героя, веса, руки оппонента, веса) или None."""
     if state.extra_villains or not P["data_ranges"]:
         return None
     sh = start_weighted(state.preflop_line, state.hero_pos, state.villain_pos, state.hero_tight)

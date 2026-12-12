@@ -40,15 +40,16 @@ struct Tree {
 }
 
 #[derive(Clone, Copy)]
-struct Cfg {
+struct Cfg<'a> {
+    observed: &'a [f64],
     raise_mult: f64,
     max_raises: u8, // сколько рейзов подряд разрешено на улице (0 — без рейзов)
 }
 
 fn bets(pot: f64, stack: f64, sizes: &[f64], extra: f64) -> Vec<f64> {
-    let mut v: Vec<f64> = sizes.iter().map(|f| ((pot * f).min(stack) * 10.0).round() / 10.0).collect();
+    let mut v: Vec<f64> = sizes.iter().map(|f| ((pot * f * 10.0).round() / 10.0).min(stack)).collect();
     if stack <= 1.5 * pot {
-        v.push((stack * 100.0).round() / 100.0);
+        v.push(stack);
     }
     if extra > 0.0 {
         v.retain(|s| (s - extra).abs() > 0.15 * extra);
@@ -72,10 +73,18 @@ fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg:
     let f = push(t, Kind::Fold, player, c);
     let s = push(t, Kind::Close, 0, [opp, opp]);
     let mut children = vec![f, s];
-    if raises < cfg.max_raises && opp < stack - 1e-9 {
+    // Для сыгранной ветки используем реальный размер рейза, включая неполный олл-ин.
+    let index = raises as usize;
+    let observed = cfg.observed.get(index..index + 2)
+        .filter(|pair| (pair[0] - opp).abs() < 1e-8)
+        .map(|pair| pair[1]);
+    if (raises < cfg.max_raises || observed.is_some()) && opp < stack - 1e-9 {
         let mut to = (opp * cfg.raise_mult).min(stack);
         if to > 0.6 * stack {
             to = stack;
+        }
+        if let Some(amount) = observed {
+            to = amount;
         }
         let mut nc = c;
         nc[player] = to;
@@ -280,9 +289,9 @@ impl Ctx {
 
     #[allow(clippy::too_many_arguments)]
     fn make_street(&self, board: &[u8], pot: f64, stack: f64, sizes: &[f64], extra: f64, lead: bool, max_raises: u8,
-                   after: Next, deeper: &[StreetCfg]) -> Street {
+                   after: Next, deeper: &[StreetCfg], observed: &[f64]) -> Street {
         let n = [self.n(0), self.n(1)];
-        let tree = build(pot, stack, sizes, extra, lead, &Cfg { raise_mult: self.raise_mult, max_raises });
+        let tree = build(pot, stack, sizes, extra, lead, &Cfg { raise_mult: self.raise_mult, max_raises, observed });
         let store = Store::new(&tree, n);
         let mut leaf_of = vec![usize::MAX; tree.nodes.len()];
         let mut kids = vec![];
@@ -310,7 +319,7 @@ impl Ctx {
                             b.push(*card);
                             // после олл-ина торговли нет: дерево из одних чеков, дальше — только выход карт и вскрытие
                             let nx = if by_net { Self::exact(*nx) } else { *nx };
-                            self.make_street(&b, pot + 2.0 * c, rest, &deeper[0].sizes, 0.0, true, deeper[0].max_raises, nx, &deeper[1..])
+                            self.make_street(&b, pot + 2.0 * c, rest, &deeper[0].sizes, 0.0, true, deeper[0].max_raises, nx, &deeper[1..], &[])
                         })
                         .collect();
                     kids.push(row);
@@ -889,7 +898,20 @@ fn solve(
         return Err(pyo3::exceptions::PyValueError::new_err("в раскладке есть листья с сетью, но сеть не передана"));
     }
     let ctx = Ctx { hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), net };
-    let mut root = ctx.make_street(&board, pot, stack, &sizes, extra_bet, oop_can_lead, root_raises, to_next(root_next), &deeper);
+    let observed: Vec<f64> = path.iter().filter(|(k, _)| *k >= BET).map(|(_, a)| *a).collect();
+    let mut last = 0.0;
+    let mut increment = 0.0;
+    for &amount in &observed {
+        if !amount.is_finite() || amount <= last || amount > stack + 1e-8 ||
+            (amount < stack - 1e-8 && amount - last < increment - 1e-8) {
+            return Err(pyo3::exceptions::PyValueError::new_err("недопустимый размер ставки или рейза"));
+        }
+        increment = amount - last;
+        last = amount;
+    }
+    let extra = observed.first().copied().unwrap_or(extra_bet);
+    let mut root = ctx.make_street(&board, pot, stack, &sizes, extra, oop_can_lead, root_raises,
+                                   to_next(root_next), &deeper, &observed);
 
     py.allow_threads(|| {
         for it in 1..=iterations {

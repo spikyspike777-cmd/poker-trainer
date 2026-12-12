@@ -9,6 +9,7 @@ import random
 
 import eval7
 
+from ..calc import equity_vs_range
 from .base import ActionFreq, SolverResult, Spot
 
 try:
@@ -107,10 +108,6 @@ class RustCFR:
              want_expl=False, want_all=False):
         board = list(board)
         n = len(board)
-        shows, cards, nexts, dweights, root_next = self._layout(board)
-        base = set(board)
-        strengths = [[[0 if (set(h) & (set(full) - base)) else eval7.evaluate(list(h) + full) for h in r]
-                      for full in shows] for r in ranges]
         if n == 5:
             cfg = (list(self.bet_sizes), self.max_raises, [], [], self.iterations)
         elif n == 4:
@@ -122,25 +119,30 @@ class RustCFR:
                    [0, 0], self.flop_iterations)
         sizes, root_raise, deeper_sizes, deeper_raise, iters = cfg
         net = self.value_net if n == 4 else None
+        key = (tuple(board), tuple(ranges[0]), tuple(ranges[1]), tuple(weights[0]), tuple(weights[1]),
+               pot, stack, extra, lead, hero_p, hero_i, tuple(path), want_reach, want_expl, want_all, iters,
+               self.flop_cards, self.flop_sampling, self.flop_seed, self.alternate, self.quadratic, id(net),
+               tuple(sizes), root_raise, tuple(map(tuple, deeper_sizes)), tuple(deeper_raise), self.raise_mult)
+        result = self._cache.get(key)
+        if result is not None:
+            return result
+        shows, cards, nexts, dweights, root_next = self._layout(board)
+        base = set(board)
+        strengths = [[[0 if (set(h) & (set(full) - base)) else eval7.evaluate(list(h) + full) for h in r]
+                      for full in shows] for r in ranges]
         if net is not None:
-            root_next = -1000                    # листья тёрна оценивает сеть; выход ривера 0 — для олл-инов и эквити
-        key = (tuple(map(str, board)), tuple(sorted(str(a) + str(b) for a, b in ranges[0])),
-               tuple(sorted(str(a) + str(b) for a, b in ranges[1])),
-               tuple(round(w, 4) for w in weights[0]), tuple(round(w, 4) for w in weights[1]),
-               round(pot, 2), round(stack, 2), round(extra, 2), lead, hero_p, hero_i, tuple(path), want_reach, want_expl, want_all, iters,
-               self.flop_cards, self.flop_sampling, self.flop_seed, self.alternate, self.quadratic, net is not None,
-               tuple(sizes), root_raise, str(deeper_sizes), tuple(deeper_raise))
-        if key not in self._cache:
-            if len(self._cache) > 200:
-                self._cache.clear()
-            self._cache[key] = solver_rs.solve(
-                [(_idx(a), _idx(b)) for a, b in ranges[0]], [(_idx(a), _idx(b)) for a, b in ranges[1]],
-                [float(w) for w in weights[0]], [float(w) for w in weights[1]], strengths[0], strengths[1],
-                cards, nexts, dweights, root_next, float(pot), float(stack), sizes, root_raise,
-                deeper_sizes, deeper_raise, self.raise_mult, float(extra), lead, iters, hero_p, hero_i,
-                [(int(k), float(a)) for k, a in path], want_reach, want_expl, want_all, self.alternate,
-                [_idx(c) for c in board], False, net, self.quadratic)
-        return self._cache[key]
+            root_next = -1000
+        if len(self._cache) > 200:
+            self._cache.clear()
+        result = solver_rs.solve(
+            [(_idx(a), _idx(b)) for a, b in ranges[0]], [(_idx(a), _idx(b)) for a, b in ranges[1]],
+            [float(w) for w in weights[0]], [float(w) for w in weights[1]], strengths[0], strengths[1],
+            cards, nexts, dweights, root_next, float(pot), float(stack), sizes, root_raise,
+            deeper_sizes, deeper_raise, self.raise_mult, float(extra), lead, iters, hero_p, hero_i,
+            [(int(k), float(a)) for k, a in path], want_reach, want_expl, want_all, self.alternate,
+            [_idx(c) for c in board], False, net, self.quadratic)
+        self._cache[key] = result
+        return result
 
     # ---------- интерфейс ----------
 
@@ -169,8 +171,19 @@ class RustCFR:
         extra = next((a for k, a in path if k == BET), 0.0)      # первая ставка линии должна быть в дереве
         acts, equity, w, *_rest = self._run(spot.board, ranges, weights, spot.pot, spot.stack, extra,
                                               spot.oop_can_lead, hero_p, hero_i, path)
-        return SolverResult([ActionFreq(_KINDS[k], amt, f, ev) for k, amt, f, ev in acts], equity,
-                            ranges[1 - hero_p], list(w), self.name)
+        actions = [ActionFreq(_KINDS[k], amt, f, ev) for k, amt, f, ev in acts]
+        if len(spot.board) == 3 and sum(w) > 0:
+            # Дерево торговли использует выборку, но для одной руки доступны все выходы.
+            equity = equity_vs_range(list(spot.hero), ranges[1 - hero_p], spot.board, weights=w)
+            if {a.kind for a in actions} == {"fold", "call"}:
+                fold, call = sorted(actions, key=lambda a: a.kind == "call")
+                if abs(call.amount - spot.stack) < 1e-8:
+                    # После колла олл-ина больше нет решений. EV от начала улицы.
+                    call.ev = equity * (spot.pot + 2 * call.amount) - call.amount
+                    if abs(call.ev - fold.ev) > 1e-8:
+                        call.freq = float(call.ev > fold.ev)
+                        fold.freq = 1 - call.freq
+        return SolverResult(actions, equity, ranges[1 - hero_p], list(w), self.name)
 
     def reach_after(self, board, oop, ip, w_oop, w_ip, pot, stack, path, lead=True):
         """Веса рук обоих игроков после того, как на улице сыграна линия `path` (по средней стратегии)."""

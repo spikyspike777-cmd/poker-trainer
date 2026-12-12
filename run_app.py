@@ -29,6 +29,10 @@ def selftest() -> int:
     t.set_state(GameState(hero_cards="Ah Qh", board="Kh 7h 2c", hero_pos="BB", villain_pos="BTN",
                           preflop_line="villain_open_hero_call", pot=8.5, to_call=3, stack=94.5))
     t.run(None)
+    from PySide6.QtCore import QEventLoop
+    loop = QEventLoop()
+    t.worker.finished.connect(loop.quit)
+    loop.exec()
     advice = t.coach.headline.text()
     w.session.load_sample()
     w.learn.chapters.setCurrentRow(5)
@@ -38,7 +42,7 @@ def selftest() -> int:
     app.processEvents()
     shot = w.game_tab.table.grab().toImage()
     reading = vision.read(vision.qimage_to_array(shot))
-    ok = bool(advice) and advice != "Не получается посчитать" and w.session.list.count() > 0 \
+    ok = t.analysis is not None and bool(advice) and advice != "Не получается посчитать" and w.session.list.count() > 0 \
         and sorted(reading.hero) == sorted(g.game.players[0].cards)
     report = (f"solver: {type(SOLVER).__name__}\nadvice: {advice}\nsession decisions: {w.session.list.count()}\n"
               f"screenshot: hero={reading.hero} board={reading.board}\nselftest {'ok' if ok else 'FAILED'}\n")
@@ -47,6 +51,7 @@ def selftest() -> int:
     if out:
         with open(out, "w", encoding="utf-8") as f:
             f.write(report)
+    w.close()
     return 0 if ok else 1
 
 

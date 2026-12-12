@@ -1,6 +1,6 @@
 """Стратег на правилах поверх чисел + текстовый разбор без LLM.
 
-Постфлоп — эвристика (эквити против шансов банка, ауты, позиция), а не солвер.
+Постфлоп — эвристика с уточнением солвером для поддерживаемых ситуаций.
 """
 from __future__ import annotations
 
@@ -67,6 +67,7 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     """Совет для ситуации.
 
     use_table=False — префлоп только по ручным чартам.
+    heuristic=True — пропустить солвер постфлопа для предварительного ответа.
     fast=True — без цепочки решений прошлых улиц и с узкими диапазонами из чартов: в несколько раз
     быстрее и немного менее точно. Так считаются ходы ботов, чтобы стол не замирал.
     """
@@ -76,6 +77,15 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             return analyze(state, use_table, heuristic=heuristic)
         finally:
             ranges.fast_mode.reset(token)
+    # В банке один на один излишек ставки возвращается оппоненту.
+    if state.board and not state.extra_villains and state.to_call > state.stack:
+        excess = state.to_call - state.stack
+        amounts = list(state.history_amounts)
+        if amounts and len(amounts) == len(state.history) and state.history[-1] in (
+                (state.street, "villain", "bet"), (state.street, "villain", "raise")):
+            amounts[-1] = state.hero_invested + state.stack
+        state = state.model_copy(update={"pot": state.pot - excess, "to_call": state.stack,
+                                         "history_amounts": amounts})
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     vr = ranges.villain_range(state)
     a = Analysis(action="fold", villain=vr, spr=calc.spr(state.stack, state.pot),
@@ -313,9 +323,13 @@ def _postflop(s: GameState, a: Analysis) -> None:
                          f"при эквити от {a.required:.0%}.")
         margin = P["call_margin_river"] if river else (
             P["call_margin"] - 0.04 if draw and s.stack - s.to_call >= 2 * s.pot else P["call_margin"])
-        if eq >= (P["raise_eq_river"] if river else P["raise_eq"]):
-            raise_to = round(s.to_call * 3, 1)
-            if raise_to >= s.stack * 0.6:
+        if s.to_call >= s.stack:
+            if eq >= a.required:
+                a.action, a.amount = "call", s.to_call
+            a.reasons.append("Для колла нужен весь стек. Решение зависит от эквити и шансов банка.")
+        elif eq >= (P["raise_eq_river"] if river else P["raise_eq"]):
+            raise_to = round(s.hero_invested + s.to_call * 3, 1)
+            if raise_to >= s.hero_invested + s.stack * 0.6:
                 a.action = "allin"
             else:
                 a.action, a.amount, a.sizing = "raise", raise_to, "3× ставки"
@@ -370,8 +384,8 @@ def _postflop_multiway(s: GameState, a: Analysis) -> None:
                          f"при эквити от {a.required:.0%}.")
         margin = P["mw_call_margin"] + (0.04 if river else (-0.03 if n_outs >= 8 else 0.0))
         if eq >= P["mw_raise"]:
-            raise_to = round(s.to_call * 3, 1)
-            if raise_to >= s.stack * 0.6:
+            raise_to = round(s.hero_invested + s.to_call * 3, 1)
+            if raise_to >= s.hero_invested + s.stack * 0.6:
                 a.action = "allin"
             else:
                 a.action, a.amount, a.sizing = "raise", raise_to, "3× ставки"
@@ -485,8 +499,9 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
     pot0 = s.pot - s.to_call - 2 * s.hero_invested   # банк на начало улицы
     stack0 = s.stack + s.hero_invested               # стек героя на начало улицы
     solved = ranges.solved_ranges(s, SOLVER) if P["solved_ranges"] and not ranges.fast_mode.get() else None
-    if solved is None and s.street == "flop" and s.hero_invested == 0 and not s.history:
-        solved = ranges.flop_ranges(s)               # на флопе цепочки ещё нет — берём взвешенный старт
+    chained = solved is not None
+    if not chained and not any(st != s.street for st, _, _ in s.history):
+        solved = ranges.flop_ranges(s)  # без прошлых улиц — взвешенный префлоп-диапазон
     if solved:
         h_range, h_w, v_range, v_w = solved
     else:
@@ -539,7 +554,8 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
     r.append(f"Вы {'в позиции' if s.in_position else 'без позиции'}; SPR (стек к банку) = {a.spr:.1f}.")
     a.reasons = r
     a.source = f"{res.name}; диапазоны на входе — " + (
-        "из решения солвером прошлых улиц" if solved else "по префлоп-чартам и ставкам на прошлых улицах")
+        "из решения солвером прошлых улиц" if chained else
+        "взвешенные префлоп-диапазоны" if solved else "по префлоп-чартам и ставкам на прошлых улицах")
 
 
 def explain(a: Analysis) -> str:
