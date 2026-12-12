@@ -166,6 +166,7 @@ def main() -> None:
     ap.add_argument("--n", type=int, default=300)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--save")
+    ap.add_argument("--no-ocr", action="store_true", help="Пропустить уточнение чисел через PP-OCR")
     a = ap.parse_args()
     rng = random.Random(a.seed)
     stats = defaultdict(Counter)
@@ -175,7 +176,7 @@ def main() -> None:
     for i in range(a.n):
         group = "шрифты из шаблонов" if i % 2 == 0 else "новые шрифты"
         img, hero, board, pot, style = make_table(rng, SEEN_FONTS if i % 2 == 0 else UNSEEN_FONTS)
-        r = vision.read(vision.qimage_to_array(img))
+        r = vision.read(vision.qimage_to_array(img), ocr=not a.no_ocr)
         st = stats[group]
         st["n"] += 1
         st["hero_ok"] += sorted(r.hero) == sorted(hero)

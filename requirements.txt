@@ -4,3 +4,5 @@ pydantic>=2
 PySide6>=6.6
 numpy
 scipy
+# PP-OCRv4, offline inference via ONNX Runtime
+rapidocr-onnxruntime==1.4.4

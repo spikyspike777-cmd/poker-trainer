@@ -1,6 +1,7 @@
 """Распознавание карт и банка на сохранённом скриншоте стола — без языковой модели.
 
-Как работает:
+Сначала применяется обученный детектор стола и CNN индексов. Числа уточняет PP-OCRv4.
+Резервный алгоритм для других тем оформления:
 1. Белые области картинки — кандидаты в карты (лицевая сторона карты почти у всех клиентов белая).
    Значки внутри заливаются; наложенные друг на друга карты дают одну область. Каждая область
    увеличивается до одной высоты, чтобы мелкие карты читались так же, как крупные.
@@ -18,6 +19,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from functools import lru_cache
+
+from . import table_net, table_reader, table_text
 
 import numpy as np
 from scipy import ndimage
@@ -197,6 +200,9 @@ def classify_suit(gray: np.ndarray, color: np.ndarray) -> tuple[str, float]:
     """Масть по форме значка, уточнённая по цвету. -> (масть, сходство формы)."""
     allowed = {"red": "hd", "blue": "d", "green": "c", "dark": "sc"}.get(_hue(color), SUITS)
     suit, score, _m = _best(suit_bank(), gray, (24, 24), allowed=allowed)
+    neural, confidence = table_net.classify(gray)
+    if neural in allowed and confidence > .95 and score < .94:
+        return neural, max(score, .8)
     return suit, score
 
 
@@ -235,6 +241,12 @@ class Reading:
     stack: float | None = None
     to_call: float | None = None
     pairs: list[list[str]] = field(default_factory=list)
+    blind: float | None = None
+    hero_pos: str = ""
+    villain_pos: str = ""
+    seats: list[table_reader.Seat] = field(default_factory=list)
+    boxes: list[table_net.Box] = field(default_factory=list)
+    actions: dict[str, float | None] = field(default_factory=dict)
     pot_score: float = 0.0
     cards: list[CardHit] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -442,7 +454,7 @@ def _read_blob(rgb, ink, strength, H):
 
 # ---------- борд и рука ----------
 
-def assign(hits: list[CardHit], candidates=None) -> tuple[list[str], list[str], list[str], list[str]]:
+def assign(hits: list[CardHit], candidates=None, *, cropped_hands=False) -> tuple[list[str], list[str], list[str], list[str]]:
     """-> (рука героя, борд, остальные карты, замечания)."""
     notes = []
     seen: dict[str, CardHit] = {}
@@ -469,10 +481,10 @@ def assign(hits: list[CardHit], candidates=None) -> tuple[list[str], list[str], 
     groups = []
     for row in rows:
         for i, hit in enumerate(row):
-            if not i or hit.box[0] - row[i-1].box[0] > 1.25 * hit.height:
+            if not i or hit.box[0] - row[i-1].box[0] > (1.75 if cropped_hands else 1.25) * hit.height:
                 groups.append([])
             groups[-1].append(hit)
-    pairs = [r for r in groups if len(r) == 2]
+    pairs = [r for r in groups if len(r) == 2 and (not cropped_hands or r[0].height < r[0].blob_box[2])]
     pairs.sort(key=lambda r: (r[0].height, sum(h.score for h in r)), reverse=True)
     if candidates is not None:
         candidates.extend([[h.card for h in r] for r in pairs])
@@ -660,19 +672,40 @@ def _split_touching(g: np.ndarray, hgt: int) -> list[tuple[int, int]]:
 
 # ---------- всё вместе ----------
 
-def read(rgb: np.ndarray) -> Reading:
+def read(rgb: np.ndarray, *, ocr: bool = True) -> Reading:
     scale = 1.0
     if max(rgb.shape[:2]) > 2400:                     # очень большие скриншоты уменьшаем
         scale = 2400 / max(rgb.shape[:2])
         rgb = ndimage.zoom(rgb.astype(np.float32), (scale, scale, 1), order=1).clip(0, 255).astype(np.uint8)
-    hits = find_cards(rgb)
-    hero, board, others, notes = assign(hits, pairs := [])
-    stack = read_stack(rgb, hits, hero)
-    call, labeled_pot = read_controls(rgb, hits, board)
-    pot, pscore = read_pot(rgb, hits, board) if board else (None, 0.0)
-    return Reading(hero=hero, board=board, others=others, pot=pot or labeled_pot,
-                   stack=stack, to_call=call, pairs=pairs, pot_score=pscore, cards=hits, notes=notes,
-                   scale=scale)
+    table = table_reader.analyze_table(rgb)
+    if table:
+        boxes, seats, hits, pot, call = table
+        hero, board, others, notes = assign(hits, pairs := [], cropped_hands=True)
+        reading = Reading(hero=hero, board=board, others=others, pot=pot, to_call=call, pairs=pairs,
+                          cards=hits, notes=notes, scale=scale, boxes=boxes, seats=seats)
+    else:
+        hits = find_cards(rgb)
+        hero, board, others, notes = assign(hits, pairs := [])
+        stack = read_stack(rgb, hits, hero)
+        call, labeled_pot = read_controls(rgb, hits, board)
+        pot, pscore = read_pot(rgb, hits, board) if board else (None, 0.0)
+        reading = Reading(hero=hero, board=board, others=others, pot=pot or labeled_pot,
+                          stack=stack, to_call=call, pairs=pairs, pot_score=pscore, cards=hits, notes=notes,
+                          scale=scale)
+    if ocr and (table or hits):
+        try:
+            rows = table_text.scan(rgb)
+        except Exception as exc:
+            reading.notes.append(f"PP-OCR недоступен ({type(exc).__name__}). Проверьте числа")
+        else:
+            table_text.apply_text(reading, rows, rgb.shape)
+    table_reader.select_hand(reading, hero)
+    if reading.to_call and reading.pot and reading.to_call > reading.pot:
+        reading.notes.append("Колл больше банка — проверьте суммы")
+        reading.to_call = None
+    if reading.seats and sum(s.active for s in reading.seats) > 2:
+        reading.notes.append("В игре больше двух игроков. Выберите основного оппонента для разбора один на один")
+    return reading
 
 
 def read_file(path: str) -> Reading:

@@ -29,6 +29,8 @@ def main() -> None:
         "--hidden-import", "solver_rs",
         "--collect-submodules", "poker_coach",
         "--collect-all", "eval7",                       # части eval7 на Cython PyInstaller сам не находит
+        "--collect-all", "rapidocr_onnxruntime",
+        "--collect-binaries", "onnxruntime",
         # только для обучения и замеров — в приложение не нужны
         "--exclude-module", "torch", "--exclude-module", "sklearn", "--exclude-module", "joblib",
         "--exclude-module", "matplotlib", "--exclude-module", "pytest",

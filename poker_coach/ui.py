@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from PySide6.QtCore import QLocale, QRectF, QSize, Qt, QThread, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
+    QMessageBox, QProgressDialog, QAbstractButton, QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
     QSizePolicy, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
@@ -327,6 +327,35 @@ class CoachPanel(QFrame):
             self.text.setHtml("")
 
 
+class ImageJob(QThread):
+    def __init__(self, task):
+        super().__init__()
+        self.task = task
+        self.error = self.result = None
+
+    def run(self):
+        try:
+            self.result = self.task()
+        except Exception as exc:
+            self.error = type(exc).__name__
+
+
+def image_task(parent, title, task):
+    progress = QProgressDialog(title, "", 0, 0, parent)
+    progress.setCancelButton(None)
+    progress.setWindowTitle("Разбор скриншота")
+    progress.setMinimumDuration(0)
+    job = ImageJob(task)
+    job.finished.connect(progress.accept)
+    job.start()
+    progress.exec()
+    job.wait()
+    progress.deleteLater()
+    if job.error:
+        QMessageBox.warning(parent, "Распознавание", f"Не удалось прочитать изображение ({job.error})")
+    return job.result
+
+
 class ScreenshotDialog(QDialog):
     """Что распознано на скриншоте: картинка с рамками вокруг карт, рука, борд и банк; всё можно поправить."""
 
@@ -334,14 +363,39 @@ class ScreenshotDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Распознано на скриншоте")
         self.reading = reading
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(22, 20, 22, 18)
-        lay.setSpacing(14)
+        self.image = image
+        outer = QHBoxLayout(self)
+        lay, side = QVBoxLayout(), QVBoxLayout()
+        outer.addLayout(lay)
+        outer.addLayout(side)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(9)
         lay.addWidget(label("Проверьте, что распознано", "section"))
-        lay.addWidget(label("Суммы в фишках? Укажите большой блайнд. Для сумм в BB оставьте 1. "
-                            "Пустые поля означают 100 BB стека и 0 к коллу. Позиции из формы.",
+        lay.addWidget(label("Для сумм в BB оставьте блайнд 1. Пустой стек означает 100 BB, пустой колл — 0.",
                             "caption", wrap=True))
-        preview = QLabel()
+        side.addWidget(label("Стол", "section"))
+        self.details = label("", "caption", wrap=True)
+        self.details.setFixedWidth(245)
+        self.details.setTextFormat(Qt.TextFormat.RichText)
+        side.addWidget(self.details)
+        self.hero_pos, self.vil_pos = QComboBox(), QComboBox()
+        for title, combo, value, attr in (
+            ("Моя позиция", self.hero_pos, reading.hero_pos, "hero_pos"),
+            ("Оппонент", self.vil_pos, reading.villain_pos, "vil_pos"),
+        ):
+            combo.addItems(POSITIONS)
+            fallback = getattr(parent, attr, None)
+            combo.setCurrentText(self.position(value) if value else fallback.currentText() if fallback else
+                                 ("BTN" if attr == "hero_pos" else "BB"))
+            side.addWidget(label(title, "fieldLabel"))
+            side.addWidget(combo)
+        if not reading.villain_pos and self.hero_pos.currentText() == self.vil_pos.currentText():
+            self.vil_pos.setCurrentText("BTN" if self.hero_pos.currentText() == "BB" else "BB")
+        side.addWidget(label("Проверьте позиции. Неизвестные берутся из формы. Для расчёта UTG+1, UTG+2 и LJ "
+                             "приближены к UTG. Разбор учитывает одного оппонента.", "caption", wrap=True))
+        side.addStretch()
+        self.show_table()
+        self.preview = preview = QLabel()
         preview.setPixmap(self._annotated(image))
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addWidget(preview)
@@ -354,6 +408,8 @@ class ScreenshotDialog(QDialog):
             r = CardRow(52, slots)
             if slots == 2:
                 self.hand_row = r
+            else:
+                self.board_row = r
             r.set_cards(cards)
             col.addWidget(r)
             row.addLayout(col)
@@ -373,7 +429,7 @@ class ScreenshotDialog(QDialog):
         fields = QHBoxLayout()
         self.stack, self.call, self.blind = NumberField(maximum=1e9), NumberField(maximum=1e9), NumberField(1, 1e9)
         for title, field, value in (("Стек", self.stack, reading.stack), ("Колл", self.call, reading.to_call),
-                                    ("1 BB", self.blind, 1)):
+                                    ("1 BB", self.blind, reading.blind or 1)):
             field.setText("" if value is None else f"{value:g}")
             fields.addWidget(label(title, "fieldLabel"))
             fields.addWidget(field)
@@ -383,10 +439,18 @@ class ScreenshotDialog(QDialog):
             choice.addItems(["Моя рука · " + " ".join(cards) for cards in reading.pairs])
             def select_hand(index):
                 from . import vision
-                reading.hero = reading.pairs[index]
+                from .table_reader import select_hand as choose
+                choose(reading, reading.pairs[index])
+                self.show_table()
+                if reading.hero_pos:
+                    self.hero_pos.setCurrentText(self.position(reading.hero_pos))
+                if reading.villain_pos:
+                    self.vil_pos.setCurrentText(self.position(reading.villain_pos))
                 self.hand_row.set_cards(reading.hero)
                 preview.setPixmap(self._annotated(image))
-                stack = vision.read_stack(vision.qimage_to_array(image), reading.cards, reading.hero) if reading.scale == 1 else None
+                stack = reading.stack
+                if not reading.seats and reading.scale == 1:
+                    stack = vision.read_stack(vision.qimage_to_array(image), reading.cards, reading.hero)
                 self.stack.setText("" if stack is None else f"{stack:g}")
             choice.currentIndexChanged.connect(select_hand)
             lay.addWidget(choice)
@@ -401,29 +465,143 @@ class ScreenshotDialog(QDialog):
         if notes:
             lay.addWidget(label("\n".join(notes), "caption", wrap=True))
         buttons = QHBoxLayout()
+        edit = QPushButton("Исправить карты")
+        edit.clicked.connect(self.edit_cards)
+        buttons.addWidget(edit)
+        from . import vision_remote
+        try:
+            vision_remote.endpoint()
+        except ValueError:
+            pass
+        else:
+            remote = QPushButton("Сверить с Vision…")
+            remote.clicked.connect(self.second_opinion)
+            buttons.addWidget(remote)
         buttons.addStretch()
         cancel = QPushButton("Отмена")
         apply = QPushButton("Разобрать")
         apply.setObjectName("primary")
-        apply.setEnabled(bool(reading.cards))
-        self.blind.textChanged.connect(lambda: apply.setEnabled(bool(reading.cards and self.blind.value())))
         cancel.clicked.connect(self.reject)
-        apply.clicked.connect(self.accept)
+        apply.clicked.connect(self.confirm)
         buttons.addWidget(cancel)
         buttons.addWidget(apply)
         lay.addLayout(buttons)
+
+    @staticmethod
+    def position(name):
+        return name if name in POSITIONS else "UTG"
+
+    def show_table(self):
+        import math
+        r = self.reading
+        def money(n):
+            return "—" if n is None else f"{n:g}"
+        html = ""
+        if r.seats:
+            cx = sum(s.x for s in r.seats)/len(r.seats)
+            cy = sum(s.y for s in r.seats)/len(r.seats)
+            r.seats.sort(key=lambda s: math.atan2(s.y-cy, s.x-cx))
+            html = "<table width='100%'><tr><th>№</th><th>Поз.</th><th>Стек</th><th>Ставка</th></tr>"
+            for i, seat in enumerate(r.seats, 1):
+                name = ("Я " if seat.hero else "● " if seat.active else "") + (seat.position or "—")
+                html += (f"<tr><td>{i}</td><td>{name}</td><td>{money(seat.stack)}</td>"
+                         f"<td>{money(seat.bet)}</td></tr>")
+            html += "</table>● Видны карты · BTN дилер<br>"
+        if r.seats and not r.villain_pos:
+            html += "<br>Уточните оппонента"
+        if r.actions:
+            html += "<br>" + " · ".join(escape(k.title()) + (" " + money(v) if v is not None else "")
+                                        for k, v in r.actions.items())
+        self.details.setText(html or "Рассадку и кнопки определить не удалось.")
+
+    def update_cards(self, hero, board):
+        self.reading.hero, self.reading.board = list(hero), list(board)
+        self.hand_row.set_cards(hero)
+        self.board_row.set_cards(board)
+        self.preview.setPixmap(self._annotated(self.image))
+
+    def edit_cards(self):
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Исправить карты")
+        lay = QVBoxLayout(dlg)
+        picker = CardPicker()
+        picker.set_cards(self.reading.hero, self.reading.board)
+        lay.addWidget(picker)
+        done = QPushButton("Готово")
+        done.clicked.connect(dlg.accept)
+        lay.addWidget(done)
+        if dlg.exec():
+            self.update_cards(picker.hero, picker.board)
+
+    def confirm(self):
+        if not self.blind.value() or self.call.value() > self.pot.value() > 0:
+            QMessageBox.warning(self, "Проверьте суммы", "Нужен положительный блайнд. Колл не может превышать банк.")
+            return
+        if len(self.reading.board) not in (0, 3, 4, 5) or len(self.reading.hero) != 2:
+            QMessageBox.warning(self, "Проверьте карты", "Выберите две карты руки и 0, 3, 4 или 5 карт борда.")
+            return
+        if self.hero_pos.currentText() == self.vil_pos.currentText():
+            QMessageBox.warning(self, "Проверьте позиции", "Выберите разные позиции.")
+            return
+        self.accept()
+
+    def second_opinion(self):
+        from . import vision_remote
+        from PySide6.QtCore import QBuffer, QIODevice
+        from urllib.parse import urlsplit
+        host = urlsplit(vision_remote.endpoint()).netloc
+        if QMessageBox.question(self, "Сверить с Vision",
+                f"Отправить весь снимок, включая имена и чат, на {host}? "
+                "Прочитанные поля заменят текущие значения перед проверкой.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        self.image.save(buf, "PNG")
+        png = bytes(buf.data())
+        est = image_task(self, "Проверка через Vision…", lambda: vision_remote.inspect_png(png))
+        if est is None:
+            return
+        r = self.reading
+        hero = est.hero if est.hero is not None else r.hero
+        board = est.board if est.board is not None else r.board
+        if len(set(hero + board)) != len(hero + board):
+            QMessageBox.warning(self, "Конфликт карт", "В руке и на борде есть одинаковые карты.")
+            return
+        self.update_cards(hero, board)
+        for field, value in ((self.pot, est.pot), (self.call, est.to_call), (self.stack, est.stack),
+                             (self.blind, est.blind)):
+            if value is not None:
+                field.setValue(value)
+        if est.hero_pos:
+            self.hero_pos.setCurrentText(est.hero_pos)
+        if est.villain_pos:
+            self.vil_pos.setCurrentText(est.villain_pos)
 
     def _annotated(self, image: QImage) -> QPixmap:
         pal = current()
         pm = QPixmap.fromImage(image)
         p = QPainter(pm)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for i, seat in enumerate(self.reading.seats, 1):
+            size = max(16, image.width() / 40)
+            rect = QRectF(seat.x / self.reading.scale - 3*size, seat.y / self.reading.scale - size/2, size, size)
+            p.setBrush(QColor(pal.accent if seat.hero else "#333841"))
+            p.setPen(QColor("#FFFFFF"))
+            p.drawEllipse(rect)
+            p.setFont(font(int(size*.56), QFont.Weight.Bold))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(i))
         hero, board = set(self.reading.hero), set(self.reading.board)
         for c in self.reading.cards:
             col = QColor(pal.accent) if c.card in hero else QColor("#FF9F0A") if c.card in board else QColor("#8E8E93")
             x, y, _w, _h = c.box
             k = 1 / self.reading.scale
-            rect = QRectF(x * k - 0.08 * c.height * k, y * k - 0.06 * c.height * k, 0.72 * c.height * k, c.height * k)
+            if self.reading.seats:
+                rect = QRectF(*(v * k for v in c.blob_box))
+            else:
+                rect = QRectF(x * k - 0.08 * c.height * k, y * k - 0.06 * c.height * k,
+                              0.72 * c.height * k, c.height * k)
             p.setPen(QPen(col, max(2.0, image.width() / 500)))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRoundedRect(rect, 4, 4)
@@ -783,19 +961,22 @@ class TrainerTab(QWidget):
         if image.isNull():
             self._error("Не удалось открыть картинку")
             return None
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            reading = vision.read(vision.qimage_to_array(image))
-        finally:
-            QApplication.restoreOverrideCursor()
+        def recognize():
+            return vision.read(vision.qimage_to_array(image))
+        reading = image_task(self, "Распознаю карты, позиции и суммы…", recognize) if ask else recognize()
+        if reading is None:
+            return None
         dialog = ScreenshotDialog(image, reading, self)
-        dialog.blind.setText(self.blind.text())
+        if not reading.blind:
+            dialog.blind.setText(self.blind.text())
         self.last_dialog = dialog
         if ask and dialog.exec() != QDialog.DialogCode.Accepted:
             return reading
         reading.stack = dialog.stack.value() if dialog.stack.text() else None
         reading.to_call = dialog.call.value() if dialog.call.text() else None
         self.blind.setValue(dialog.blind.value())
+        self.hero_pos.setCurrentText(dialog.hero_pos.currentText())
+        self.vil_pos.setCurrentText(dialog.vil_pos.currentText())
         self.apply_reading(reading, dialog.pot.value() if dialog.pot.text() else None)
         if ask and len(reading.hero) == 2 and self.pot.value():
             self.run(None)
