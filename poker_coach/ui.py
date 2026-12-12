@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from . import charts, ranges, theory
 from .bots import STYLES
+from .context import with_context
 from .coach import Analysis, analyze
 from .engine import STREET_RU, Game, H
 from .hh import review_session
@@ -126,7 +127,7 @@ class NumberField(QLineEdit):
     def __init__(self, value: float = 0.0, maximum: float = 1000.0):
         super().__init__()
         self.maximum = maximum
-        val = QDoubleValidator(0.0, maximum, 1, self)
+        val = QDoubleValidator(0.0, maximum, 4, self)
         val.setNotation(QDoubleValidator.Notation.StandardNotation)
         val.setLocale(QLocale.c())
         self.setValidator(val)
@@ -337,8 +338,9 @@ class ScreenshotDialog(QDialog):
         lay.setContentsMargins(22, 20, 22, 18)
         lay.setSpacing(14)
         lay.addWidget(label("Проверьте, что распознано", "section"))
-        lay.addWidget(label("Карты и банк найдены автоматически. Позиции, ставки и ход торговли со скриншота "
-                            "не читаются — их нужно указать в форме.", "caption", wrap=True))
+        lay.addWidget(label("Суммы в фишках? Укажите большой блайнд. Для сумм в BB оставьте 1. "
+                            "Пустые поля означают 100 BB стека и 0 к коллу. Позиции из формы.",
+                            "caption", wrap=True))
         preview = QLabel()
         preview.setPixmap(self._annotated(image))
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -350,13 +352,15 @@ class ScreenshotDialog(QDialog):
             col.setSpacing(6)
             col.addWidget(label(title, "fieldLabel"))
             r = CardRow(52, slots)
+            if slots == 2:
+                self.hand_row = r
             r.set_cards(cards)
             col.addWidget(r)
             row.addLayout(col)
         col = QVBoxLayout()
         col.setSpacing(6)
-        col.addWidget(label("Банк, bb", "fieldLabel"))
-        self.pot = NumberField(reading.pot or 0.0, maximum=100000)
+        col.addWidget(label("Банк", "fieldLabel"))
+        self.pot = NumberField(reading.pot or 0.0, maximum=1e9)
         if reading.pot is None:
             self.pot.clear()
             self.pot.setPlaceholderText("не прочитан")
@@ -366,6 +370,26 @@ class ScreenshotDialog(QDialog):
         row.addLayout(col)
         row.addStretch()
         lay.addLayout(row)
+        fields = QHBoxLayout()
+        self.stack, self.call, self.blind = NumberField(maximum=1e9), NumberField(maximum=1e9), NumberField(1, 1e9)
+        for title, field, value in (("Стек", self.stack, reading.stack), ("Колл", self.call, reading.to_call),
+                                    ("1 BB", self.blind, 1)):
+            field.setText("" if value is None else f"{value:g}")
+            fields.addWidget(label(title, "fieldLabel"))
+            fields.addWidget(field)
+        lay.addLayout(fields)
+        if len(reading.pairs) > 1:
+            choice = QComboBox()
+            choice.addItems(["Моя рука · " + " ".join(cards) for cards in reading.pairs])
+            def select_hand(index):
+                from . import vision
+                reading.hero = reading.pairs[index]
+                self.hand_row.set_cards(reading.hero)
+                preview.setPixmap(self._annotated(image))
+                stack = vision.read_stack(vision.qimage_to_array(image), reading.cards, reading.hero) if reading.scale == 1 else None
+                self.stack.setText("" if stack is None else f"{stack:g}")
+            choice.currentIndexChanged.connect(select_hand)
+            lay.addWidget(choice)
         notes = list(reading.notes)
         if reading.cards and min(c.score for c in reading.cards) < 0.6:
             low = ", ".join(c.card for c in reading.cards if c.score < 0.6)
@@ -379,9 +403,10 @@ class ScreenshotDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.addStretch()
         cancel = QPushButton("Отмена")
-        apply = QPushButton("Перенести в форму")
+        apply = QPushButton("Разобрать")
         apply.setObjectName("primary")
-        apply.setEnabled(bool(reading.hero))
+        apply.setEnabled(bool(reading.cards))
+        self.blind.textChanged.connect(lambda: apply.setEnabled(bool(reading.cards and self.blind.value())))
         cancel.clicked.connect(self.reject)
         apply.clicked.connect(self.accept)
         buttons.addWidget(cancel)
@@ -412,13 +437,36 @@ class ScreenshotDialog(QDialog):
             p.setPen(QColor("#FFFFFF"))
             p.drawText(tag_rect, Qt.AlignmentFlag.AlignCenter, tag)
         p.end()
-        return pm.scaled(QSize(760, 460), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+        return pm.scaled(QSize(720, 310), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+
+
+class AnalysisJob(QThread):
+    ready = Signal(int, object, object, object, bool)
+
+    def __init__(self, revision, state, answer, quick, parent):
+        super().__init__(parent)
+        self.args = revision, state, answer
+        self.quick = quick
+
+    def run(self):
+        _, state, _ = self.args
+        try:
+            if self.quick and state.board:
+                self.ready.emit(*self.args, analyze(state, heuristic=True), True)
+            result = analyze(state)
+        except Exception as error:
+            result = error
+        self.ready.emit(*self.args, result, False)
 
 
 class TrainerTab(QWidget):
     def __init__(self):
         super().__init__()
         self.analysis: Analysis | None = None
+        self.revision = 0
+        self.worker = None
+        self.overlay = None
+        self.interpret = None
         root = page(self)
         head, _sub = page_header("Разбор ситуации", "Выставьте раздачу — тренер подскажет решение и объяснит его")
         self.btn_random = QPushButton("Случайная раздача")
@@ -451,17 +499,25 @@ class TrainerTab(QWidget):
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(10)
         self.line = QComboBox()
+        self.line.addItem("Без истории · определить по борду и ставке", None)
         for ln, text in LINE_LABELS.items():
             self.line.addItem(("Префлоп: " if ln in PREFLOP_DECISIONS else "Постфлоп: ") + text, ln)
         self.hero_pos, self.vil_pos = QComboBox(), QComboBox()
         self.hero_pos.addItems(POSITIONS)
         self.vil_pos.addItems(POSITIONS)
+        self.hero_pos.setCurrentText("BTN")
+        self.vil_pos.setCurrentText("BB")
         self.pot, self.to_call, self.stack = (self._spin(v) for v in (1.5, 0, 100))
+        self.blind = NumberField(1, 1e9)
+        self.description = QLineEdit()
+        self.description.setPlaceholderText("Описание оппонента · LLM пока не подключена")
         self.actions_edit = QLineEdit()
         self.actions_edit.setPlaceholderText("x b3 c | x b6 c | x b9")
         fields = [("Что было на префлопе", self.line, 0, 0, 2), ("Моя позиция", self.hero_pos, 1, 0, 1),
-                  ("Позиция оппонента", self.vil_pos, 1, 1, 1), ("Банк, bb", self.pot, 2, 0, 1),
-                  ("Нужно доставить, bb", self.to_call, 2, 1, 1), ("Мой стек, bb", self.stack, 3, 0, 1),
+                  ("Позиция оппонента", self.vil_pos, 1, 1, 1), ("Банк со ставками", self.pot, 2, 0, 1),
+                  ("Нужно доставить", self.to_call, 2, 1, 1), ("Эффективный стек", self.stack, 3, 0, 1),
+                  ("Размер BB (1 для BB)", self.blind, 3, 1, 1),
+                  ("Контекст · заготовка", self.description, 5, 0, 2),
                   ("Ставки на постфлопе", self.actions_edit, 4, 0, 2)]
         for text, w, r, c, span in fields:
             cell = QVBoxLayout()
@@ -477,6 +533,9 @@ class TrainerTab(QWidget):
         ll.addWidget(box)
 
         box, bl = panel("Ваше решение")
+        self.quick = Switch("Быстрый ответ перед солвером")
+        self.quick.setChecked(True)
+        bl.addWidget(self.quick)
         self.quiz_mode = Switch("Сначала отвечаю сам, потом смотрю разбор")
         self.quiz_mode.setChecked(True)
         bl.addWidget(self.quiz_mode)
@@ -530,11 +589,15 @@ class TrainerTab(QWidget):
         self.line.currentIndexChanged.connect(self._sync)
         self.picker.changed.connect(self.reset_result)
         self.quiz_mode.toggled.connect(self._sync)
+        for field in (self.actions_edit, self.blind, self.stack, self.pot, self.to_call, self.description):
+            field.textChanged.connect(self.reset_result)
+        for combo in (self.line, self.hero_pos, self.vil_pos):
+            combo.currentIndexChanged.connect(self.reset_result)
         self._sync()
 
     @staticmethod
     def _spin(value: float) -> "NumberField":
-        return NumberField(value)
+        return NumberField(value, 1e9)
 
     def _sync(self) -> None:
         self.vil_pos.setEnabled(self.line.currentData() != PreflopLine.UNOPENED)
@@ -543,18 +606,29 @@ class TrainerTab(QWidget):
 
     def state(self) -> GameState:
         line = self.line.currentData()
+        bb = self.blind.value()
+        if not bb:
+            raise ValueError("Размер большого блайнда должен быть больше нуля")
+        if line is None:
+            if self.picker.board:
+                line = PreflopLine.HERO_OPEN_VILLAIN_CALL if self.hero_pos.currentIndex() < self.vil_pos.currentIndex() else PreflopLine.VILLAIN_OPEN_HERO_CALL
+            elif self.to_call.value() > bb or self.hero_pos.currentText() == "BB":
+                line = PreflopLine.VS_OPEN
+            else:
+                line = PreflopLine.UNOPENED
         base = dict(
             hero_cards=self.picker.hero, board=self.picker.board, hero_pos=self.hero_pos.currentText(),
             villain_pos=None if line == PreflopLine.UNOPENED else self.vil_pos.currentText(),
-            preflop_line=line, pot=self.pot.value(), to_call=self.to_call.value(), stack=self.stack.value())
+            preflop_line=line, pot=self.pot.value()/bb, to_call=self.to_call.value()/bb, stack=self.stack.value()/bb)
         text = self.actions_edit.text().strip()
         if not text:
             return GameState(**base)
         hero_ip = GameState(**base).in_position
         history, amounts, hero_inv = parse_actions(text, len(self.picker.board), hero_ip)
-        return GameState(**base, history=history, history_amounts=amounts, hero_invested=hero_inv)
+        return GameState(**base, history=history, history_amounts=[v/bb for v in amounts], hero_invested=hero_inv/bb)
 
     def set_state(self, s: GameState) -> None:
+        self.blind.setValue(1)
         self.picker.set_cards(s.hero_cards, s.board)
         self.line.setCurrentIndex(self.line.findData(s.preflop_line))
         self.hero_pos.setCurrentText(s.hero_pos)
@@ -579,6 +653,8 @@ class TrainerTab(QWidget):
             self.load_screenshot(img)
         elif QApplication.focusWidget() is self.actions_edit:
             self.actions_edit.paste()
+        elif isinstance(QApplication.focusWidget(), QLineEdit):
+            QApplication.focusWidget().paste()
 
     def dragEnterEvent(self, e) -> None:
         if e.mimeData().hasImage() or e.mimeData().hasUrls():
@@ -602,34 +678,49 @@ class TrainerTab(QWidget):
         finally:
             QApplication.restoreOverrideCursor()
         dialog = ScreenshotDialog(image, reading, self)
+        dialog.blind.setText(self.blind.text())
         self.last_dialog = dialog
         if ask and dialog.exec() != QDialog.DialogCode.Accepted:
             return reading
+        reading.stack = dialog.stack.value() if dialog.stack.text() else None
+        reading.to_call = dialog.call.value() if dialog.call.text() else None
+        self.blind.setValue(dialog.blind.value())
         self.apply_reading(reading, dialog.pot.value() if dialog.pot.text() else None)
+        if ask and len(reading.hero) == 2 and self.pot.value():
+            self.run(None)
         return reading
 
     def apply_reading(self, reading, pot: float | None) -> None:
         self.picker.set_cards(reading.hero, reading.board)
-        if reading.board and self.line.currentData() in PREFLOP_DECISIONS:
-            self.line.setCurrentIndex(self.line.findData(PreflopLine.VILLAIN_OPEN_HERO_CALL))
-        if pot:
-            self.pot.setValue(pot)
+        self.picker.target.set_index(int(len(reading.hero) == 2))
+        self.line.setCurrentIndex(0)
+        self.to_call.setValue(reading.to_call or 0)
+        self.stack.setValue(reading.stack if reading.stack is not None else 100 * self.blind.value())
+        self.pot.setText(f"{pot:g}" if pot else "")
         self.actions_edit.clear()
         self.reset_result()
-        self.coach.pill.show_status("Из скриншота", "accent")
-        self.coach.show_message("Карты перенесены со скриншота",
-                                "Укажите позиции, префлоп-линию, сколько нужно доставить и стек — "
-                                "со скриншота они не читаются. Затем нажмите «Показать разбор».")
+        self.coach.show_message("Уточните карты и банк", "Заполните пропуски и нажмите «Показать разбор».")
+        if self.overlay and self.overlay.review:
+            self.overlay.show_text("Уточните карты и банк в разборе ситуации")
 
     def load_random(self) -> None:
         self.set_state(random_state())
 
     def clear(self) -> None:
+        self.actions_edit.clear()
+        self.description.clear()
+        self.line.setCurrentIndex(0)
+        self.pot.setValue(1.5 * self.blind.value())
+        self.stack.setValue(100 * self.blind.value())
+        self.to_call.setValue(0)
         self.picker.set_cards([], [])
         self.picker.target.set_index(0)
         self.reset_result()
 
     def reset_result(self) -> None:
+        self.revision += 1
+        if self.overlay and self.overlay.review:
+            self.overlay.show_text("Данные изменились · нужен разбор")
         self.analysis = None
         self.coach.pill.show_status("")
         self.coach.show_analysis(None, "Ваш ход. Что будете делать?")
@@ -647,24 +738,57 @@ class TrainerTab(QWidget):
 
     def run(self, answer: str | None) -> None:
         try:
-            st = self.state()
-            a = analyze(st)
+            st = with_context(self.state(), self.description.text(), self.interpret)
         except ValidationError as e:
             self._error("; ".join(err["msg"].removeprefix("Value error, ") for err in e.errors()))
             return
         except ValueError as e:
             self._error(str(e))
             return
+        self.reset_result()
+        self.pending = (self.revision, st, answer, self.quick.isChecked())
+        self.coach.show_message("Считаю…")
+        self._start_next()
+
+    def _start_next(self):
+        if self.worker or not self.pending:
+            return
+        rev, st, answer, quick = self.pending
+        self.pending = None
+        if rev != self.revision:
+            return
+        self.worker = AnalysisJob(rev, st, answer, quick, self)
+        self.worker.ready.connect(self._receive)
+        self.worker.finished.connect(self._finished)
+        self.worker.start()
+
+    def _finished(self):
+        self.worker.deleteLater()
+        self.worker = None
+        self._start_next()
+
+    def _receive(self, revision, st, answer, a, preliminary):
+        if revision != self.revision:
+            return
+        if isinstance(a, Exception):
+            self._error(str(a))
+            return
         self.analysis = a
-        self.coach.show_analysis(a)
+        note = ""
+        if self.line.currentIndex() == 0:
+            note = f"<p>Допущение · {LINE_LABELS[st.preflop_line]} ({st.hero_pos} / {st.villain_pos or '—'})</p>"
+        self.coach.show_analysis(a, extra=note)
+        status = "Эвристика · считаю…" if preliminary else "Солвер" if a.all_actions else "Эвристика" if st.board else "Префлоп"
+        if self.overlay and self.overlay.review:
+            self.overlay.show_advice(a.headline, a, status, "accent")
         self.matrix.set_data(ranges.matrix(a.villain), charts.hand_key(st.hero_cards))
         if a.villain:
             self.range_label.setText(f"{a.villain.label[:1].upper()}{a.villain.label[1:]}.\n\n"
                                      f"Комбинаций: {len(a.villain.combos)}.\nОранжевая рамка — ваша рука.")
         else:
             self.range_label.setText("До вас все сбросили — оппонента пока нет.")
-        if answer is None:
-            self.coach.pill.show_status("")
+        if answer is None or preliminary:
+            self.coach.pill.show_status(status, "accent")
             return
         kind = {"fold": "fold", "check": "passive", "call": "passive"}.get(a.action, "aggressive")
         ok = kind == answer
@@ -674,6 +798,8 @@ class TrainerTab(QWidget):
         self.reset_result()
         self.coach.pill.show_status("Проверьте ввод", "warn")
         self.coach.show_message("Не получается посчитать", msg)
+        if self.overlay and self.overlay.review:
+            self.overlay.show_text(msg)
 
 
 # ---------- игра ----------
@@ -836,7 +962,7 @@ class GameTab(QWidget):
 
     def update_overlay(self) -> None:
         """Оверлей показывает оценку последнего решения, а при включённом переключателе — совет на текущий ход."""
-        if not self.overlay.isVisible():
+        if not self.overlay.isVisible() or self.overlay.review:
             return
         g = self.game
         if not g.finished and self.overlay.live.isChecked():
@@ -962,12 +1088,13 @@ class GameTab(QWidget):
 
 
 class Overlay(QWidget):
-    """Компактное окно тренера поверх остальных окон. Данные получает только от своего стола."""
+    """Компактное окно тренера поверх остальных окон. Разбор своего стола или сохранённого снимка."""
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setFixedWidth(340)
+        self.review = False
+        self.setFixedWidth(380)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 14, 18, 16)
         lay.setSpacing(8)
@@ -990,6 +1117,13 @@ class Overlay(QWidget):
         lay.addWidget(self.bar)
         lay.addWidget(self.body)
         lay.addWidget(self.live)
+        row = QHBoxLayout()
+        self.shot = QPushButton("Скриншот…")
+        self.paste = QPushButton("Вставить")
+        self.table = QPushButton("К игре")
+        for button in (self.shot, self.paste, self.table):
+            row.addWidget(button)
+        lay.addLayout(row)
         self._drag = None
         theme.changed.connect(self.update)
 
@@ -1250,6 +1384,11 @@ class MainWindow(QMainWindow):
         self.tabs = Nav(self.nav)
         self.game_tab = GameTab()
         self.trainer = TrainerTab()
+        overlay = self.game_tab.overlay
+        self.trainer.overlay = overlay
+        overlay.shot.clicked.connect(lambda: self.review_shot(False))
+        overlay.paste.clicked.connect(lambda: self.review_shot(True))
+        overlay.table.clicked.connect(self.resume_table)
         self.session = SessionTab()
         self.learn = LearnTab()
         for w in (self.game_tab, self.trainer, self.session, self.learn):
@@ -1259,6 +1398,30 @@ class MainWindow(QMainWindow):
         self.nav.setCurrentRow(0)
         self.resize(1360, 860)
         self.setMinimumSize(1180, 760)
+
+
+    def review_shot(self, paste):
+        overlay = self.game_tab.overlay
+        self.nav.setCurrentRow(1)
+        overlay.review = True
+        overlay.live.hide()
+        overlay.show_text("Выберите снимок или заполните форму")
+        if paste:
+            self.trainer.paste_screenshot()
+        else:
+            self.trainer.open_screenshot()
+
+    def resume_table(self):
+        self.game_tab.overlay.review = False
+        self.game_tab.overlay.live.show()
+        self.nav.setCurrentRow(0)
+        self.game_tab.update_overlay()
+
+    def closeEvent(self, event):
+        for job in self.findChildren(QThread):
+            job.wait()
+        self.game_tab.overlay.close()
+        super().closeEvent(event)
 
 
 def main() -> None:

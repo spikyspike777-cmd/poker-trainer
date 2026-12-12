@@ -63,7 +63,7 @@ def matches(a: Analysis, kind: str) -> bool:
     return _group(kind) == _group(a.action)
 
 
-def analyze(state: GameState, use_table: bool = True, fast: bool = False) -> Analysis:
+def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heuristic: bool = False) -> Analysis:
     """Совет для ситуации.
 
     use_table=False — префлоп только по ручным чартам.
@@ -71,12 +71,11 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False) -> Ana
     быстрее и немного менее точно. Так считаются ходы ботов, чтобы стол не замирал.
     """
     if fast:
-        saved = {k: P[k] for k in ("solved_ranges", "table_ranges")}
-        P.update(solved_ranges=0, table_ranges=0)
+        token = ranges.fast_mode.set(True)
         try:
-            return analyze(state, use_table)
+            return analyze(state, use_table, heuristic=heuristic)
         finally:
-            P.update(saved)
+            ranges.fast_mode.reset(token)
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     vr = ranges.villain_range(state)
     a = Analysis(action="fold", villain=vr, spr=calc.spr(state.stack, state.pot),
@@ -98,7 +97,7 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False) -> Ana
             pass                             # ни солвер, ни профиль одного оппонента тут не применимы
         elif adj is not None and adj.exploit:
             _exploit(state, a, adj)          # солвер считает оппонента равновесным — тут он не подходит
-        elif SOLVER is not None and (state.hero_invested == 0 or getattr(SOLVER, "supports_path", False)):
+        elif not heuristic and SOLVER is not None and (state.hero_invested == 0 or getattr(SOLVER, "supports_path", False)):
             _solve(state, a, hero, board)
     else:
         _preflop(state, a, use_table)
@@ -485,7 +484,7 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
         path = [(1, 0.0) if k == "check" else (2, 0.0) if k == "call" else (3, amt) for k, amt in cur]
     pot0 = s.pot - s.to_call - 2 * s.hero_invested   # банк на начало улицы
     stack0 = s.stack + s.hero_invested               # стек героя на начало улицы
-    solved = ranges.solved_ranges(s, SOLVER) if P["solved_ranges"] else None
+    solved = ranges.solved_ranges(s, SOLVER) if P["solved_ranges"] and not ranges.fast_mode.get() else None
     if solved is None and s.street == "flop" and s.hero_invested == 0 and not s.history:
         solved = ranges.flop_ranges(s)               # на флопе цепочки ещё нет — берём взвешенный старт
     if solved:

@@ -59,3 +59,32 @@ def test_empty_picture():
     img.fill(vb.QColor("#1E6B45"))
     r = vision.read(vision.qimage_to_array(img))
     assert not r.hero and not r.board and r.notes
+
+
+def test_any_seat_and_ambiguous_pairs():
+    def hit(card, x, y, height=80):
+        return vision.CardHit(card, .95, (x, y, 15, 20), x, height, (x,y,55,height))
+    board = [hit(c, 300+i*65, 230) for i,c in enumerate(["Qs","8d","9c"])]
+    for x,y in [(30,230), (600,230), (320,20), (330,450)]:
+        hand = [hit("Th",x,y), hit("Js",x+50,y)]
+        assert vision.assign(board+hand)[:2] == (["Th","Js"], ["Qs","8d","9c"])
+    pairs = []
+    *_, notes = vision.assign(board+hand+[hit("Kh",40,50),hit("Ac",100,50)], pairs)
+    assert len(pairs) == 2 and notes
+
+
+def test_stack_and_controls():
+    img = vb.QImage(800,600,vb.QImage.Format.Format_RGB888)
+    img.fill(vb.QColor("#145634"))
+    p = vb.QPainter(img)
+    f = vb.QFont("DejaVu Sans")
+    f.setPixelSize(18)
+    p.setFont(f)
+    p.setPen(vb.QColor("#ffffff"))
+    for x,y,t in [(50,180,"1550 BB"),(370,300,"Pot 250"),(500,540,"Call 50")]:
+        p.drawText(x,y,t)
+    p.end()
+    a = vision.qimage_to_array(img)
+    hits = [vision.CardHit(c,1,(x,30,20,20),0,100,(x,30,70,100)) for c,x in [('Th',25),('As',100)]]
+    assert vision.read_stack(a,hits,['Th','As']) == 1550
+    assert vision.read_controls(a,hits,[]) == (50,250)

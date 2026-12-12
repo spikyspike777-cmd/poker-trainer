@@ -1,6 +1,7 @@
 """Оценка диапазона оппонента: стартовый — из чартов, сужение — эвристикой."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 import eval7
@@ -8,6 +9,8 @@ import eval7
 from . import calc, charts, preflop_gto, range_data
 from .params import P
 from .state import GameState, PreflopLine as L, to_eval7
+
+fast_mode = ContextVar("fast_mode", default=False)
 
 _SB_CALL_FALLBACK = "JJ-22, AQs-A8s, KTs+, QTs+, JTs, T9s, 98s, AQo-AJo, KQo"
 
@@ -43,7 +46,7 @@ def start_range(line: L, me: str, opp: str | None):
     else:
         return None
     abs_line, kind, chart, label = spec
-    keys = preflop_gto.range_keys(abs_line, me, kind) if P["table_ranges"] else None
+    keys = preflop_gto.range_keys(abs_line, me, kind) if P["table_ranges"] and not fast_mode.get() else None
     if keys:
         return list(charts.keys_to_combos(keys)), label
     return charts.combos(chart), label
@@ -97,7 +100,7 @@ def _start(state: GameState):
     if line in (L.UNOPENED, L.OTHER) or v is None:
         return None
     if line == L.VS_4BET:                              # оппонент открылся и сделал 4-бет
-        keys = preflop_gto.range_keys(f"{v}/r/{h}/r", v, "raise") if P["table_ranges"] else None
+        keys = preflop_gto.range_keys(f"{v}/r/{h}/r", v, "raise") if P["table_ranges"] and not fast_mode.get() else None
         combos = list(charts.keys_to_combos(keys)) if keys else charts.combos(charts.vs_3bet_ranges(v)[0])
         return combos, f"4-бет с {v}"
     got = start_range(_MIRROR[line], v, h)

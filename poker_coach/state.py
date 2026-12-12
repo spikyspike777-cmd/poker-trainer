@@ -64,6 +64,15 @@ def to_eval7(cards: list[str]) -> list[eval7.Card]:
     return [eval7.Card(c) for c in cards]
 
 
+def parse_cards_token(card: str) -> str:
+    if not isinstance(card, str):
+        raise ValueError("Ожидается обозначение карты")
+    parsed = parse_cards(card)
+    if len(parsed) != 1:
+        raise ValueError("Укажите одну карту")
+    return parsed[0]
+
+
 class GameState(BaseModel):
     hero_cards: list[str]
     board: list[str] = Field(default_factory=list)
@@ -97,7 +106,7 @@ class GameState(BaseModel):
     @field_validator("hero_cards", "board", mode="before")
     @classmethod
     def _parse(cls, v):
-        return parse_cards(v) if isinstance(v, str) else v
+        return parse_cards(v) if isinstance(v, str) else [parse_cards_token(c) for c in v] if isinstance(v, (list, tuple)) else v
 
     @model_validator(mode="after")
     def _check(self):

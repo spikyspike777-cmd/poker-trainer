@@ -8,7 +8,7 @@
    (под рангом или справа). У наложенной карты виден только левый край — её тоже читаем по индексу.
 3. Ранг и масть определяются сравнением в оттенках серого с шаблонами, нарисованными несколькими
    шрифтами; масть уточняется по цвету (в четырёхцветной колоде бубны синие, трефы зелёные).
-4. Карты делятся на борд (ряд в центре) и руку героя (нижняя пара).
+4. Карты делятся на борд (ряд в центре) и руку героя (компактная пара).
 5. Банк — число из светлых цифр рядом с бордом; буквы («Pot», «Банк», «bb») распознаются как «не цифра».
 
 Это разбор уже сохранённой картинки: модуль не снимает экран и не следит за окнами других программ.
@@ -145,7 +145,11 @@ def suit_bank():
             p.restore()
         items.append((s, _render(vec)))
         for family in ("DejaVu Sans", "FreeSerif", "FreeSans", "DejaVu Serif"):
-            items.append((s, _render(_text(SYMBOLS[s], family, False, 80))))
+            for px in (*range(8, 26), 80):
+                glyph = _render(_text(SYMBOLS[s], family, False, px))
+                if px < 30:
+                    glyph = ndimage.zoom(glyph[40:88, 40:88], 2, order=1)
+                items.append((s, glyph))
     return _bank(items, (24, 24))
 
 
@@ -228,6 +232,9 @@ class Reading:
     board: list[str] = field(default_factory=list)
     others: list[str] = field(default_factory=list)
     pot: float | None = None
+    stack: float | None = None
+    to_call: float | None = None
+    pairs: list[list[str]] = field(default_factory=list)
     pot_score: float = 0.0
     cards: list[CardHit] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -297,8 +304,12 @@ def _scan(rgb: np.ndarray, white: np.ndarray, id_base: int, min_h: float = 20, m
         crop8 = crop.clip(0, 255).astype(np.uint8)
         inner = ndimage.binary_erosion(blob, iterations=max(1, Hs // 40))
         strength = 1.0 - crop8.min(axis=2) / 255.0      # 0 — белое поле карты, 1 — насыщенный значок
-        ink = inner & ~_white(crop8)
-        for (bx, by, bw, bh), card, score in _read_blob(crop8, ink, strength, Hs):
+        ink = inner & (strength > 0.36)
+        indices = _read_blob(crop8, ink, strength, Hs)
+        if not indices:
+            # При сжатии хвост Q может соединиться со знаком масти.
+            indices = _read_blob(crop8, inner & (strength > 0.55), strength, Hs)
+        for (bx, by, bw, bh), card, score in indices:
             hits.append(CardHit(card, score, (int(x0 + bx / f), int(y0 + by / f), int(bw / f), int(bh / f)),
                                 id_base + bi, h, (x0, y0, w, h)))
     return hits
@@ -374,7 +385,14 @@ def _read_blob(rgb, ink, strength, H):
                 continue
             if (abs(a["y0"] - b["y0"]) < 0.05 * H and abs(a["h"] - b["h"]) < 0.2 * max(a["h"], b["h"])
                     and a["w"] < 0.75 * a["h"] and 0.12 * H < a["h"] < 0.42 * H and a["y0"] < 0.3 * H):
-                a = _merge(a, b)
+                # Не склеиваем ранг с мастью справа. Проверяем форму обеих цифр.
+                if b["x0"] < a["x1"] - 2 or not (0.38 < b["w"] / b["h"] < 1):
+                    continue
+                joined = _merge(a, b)
+                rank, score, _ = classify_rank(joined["gray"])
+                if rank != "T" or score < 0.58:
+                    continue
+                a = joined
                 a["pair"] = True
                 used.add(j)
                 break
@@ -382,7 +400,7 @@ def _read_blob(rgb, ink, strength, H):
     out, taken = [], set()
     for i, r in enumerate(merged):
         # знак ранга: у верхнего края карты, высотой 12–42% карты
-        wide = 1.9 if r.get("pair") else 1.25            # «10» шире своей высоты, жирное «A» — почти квадрат
+        wide = 1.95            # «10» шире своей высоты, жирное «A» — почти квадрат
         if i in taken or not (r["y0"] < 0.28 * H and 0.12 * H <= r["h"] <= 0.42 * H and r["w"] <= wide * r["h"] + 2):
             continue
         rank, rscore, margin = classify_rank(r["gray"])
@@ -408,6 +426,10 @@ def _read_blob(rgb, ink, strength, H):
         best = None
         for j, c in cands:
             suit, sscore = classify_suit(c["gray"], c["color"])
+            if _hue(r["color"]) != _hue(c["color"]):
+                sscore *= 0.78
+            if c["x0"] > r["x1"]:
+                sscore -= 0.6 * (c["x0"] - r["x1"]) / H
             if best is None or sscore > best[2]:
                 best = (j, suit, sscore)
         if best is None or best[2] < 0.45:
@@ -420,7 +442,7 @@ def _read_blob(rgb, ink, strength, H):
 
 # ---------- борд и рука ----------
 
-def assign(hits: list[CardHit]) -> tuple[list[str], list[str], list[str], list[str]]:
+def assign(hits: list[CardHit], candidates=None) -> tuple[list[str], list[str], list[str], list[str]]:
     """-> (рука героя, борд, остальные карты, замечания)."""
     notes = []
     seen: dict[str, CardHit] = {}
@@ -443,18 +465,24 @@ def assign(hits: list[CardHit]) -> tuple[list[str], list[str], list[str], list[s
             rows.append([h])
     for row in rows:
         row.sort(key=lambda h: h.box[0])
-    pairs = [r for r in rows if len(r) == 2]
-    hero = max(pairs, key=lambda r: (r[0].box[1], r[0].height)) if pairs else []   # самая нижняя пара
-    rest = [r for r in rows if r is not hero]
-    board: list[CardHit] = []
-    full = [r for r in rest if 3 <= len(r) <= 5]
-    if full:
-        board = max(full, key=len)
-    elif rest and hero:
-        # ряд выше руки — скорее всего борд, на котором не прочиталась одна из карт
-        above = [r for r in rest if r[0].box[1] < hero[0].box[1] - 0.5 * hero[0].height]
-        if above:
-            board = max(above, key=lambda r: (len(r), r[0].height))
+    # Сиденья на одном уровне с бордом или друг с другом — разные группы.
+    groups = []
+    for row in rows:
+        for i, hit in enumerate(row):
+            if not i or hit.box[0] - row[i-1].box[0] > 1.25 * hit.height:
+                groups.append([])
+            groups[-1].append(hit)
+    pairs = [r for r in groups if len(r) == 2]
+    pairs.sort(key=lambda r: (r[0].height, sum(h.score for h in r)), reverse=True)
+    if candidates is not None:
+        candidates.extend([[h.card for h in r] for r in pairs])
+    if len(pairs) > 1:
+        notes.append("Несколько открытых рук — выберите свою")
+    hero = pairs[0] if pairs else []
+    rest = [r for r in groups if r is not hero]
+    board = max((r for r in rest if 3 <= len(r) <= 5), key=len, default=[])
+    if not board and rest:
+        notes.append("Борд не определён — проверьте улицу")
     if not hero:
         notes.append("Не нашёл двух карт героя")
     if board and len(board) not in (3, 4, 5):
@@ -477,9 +505,28 @@ def read_pot(rgb: np.ndarray, hits: list[CardHit], board: list[str]) -> tuple[fl
     by1 = max(h.blob_box[1] + h.blob_box[3] for h in bh)
     y_lo, y_hi = max(0, int(by0 - 1.6 * H)), min(rgb.shape[0], int(by1 + 1.6 * H))
     x_lo, x_hi = max(0, int(bx0 - 1.5 * H)), min(rgb.shape[1], int(bx1 + 1.5 * H))
+    cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
+    best_key, best_val, best_conf = None, None, 0.0
+    region = (x_lo, y_lo, x_hi, y_hi)
+    for value, score, cxx, cyy, raw in _numbers(rgb, hits, H, region):
+        if _is_call(raw):
+            continue
+        outside = not (bx0 - 0.3 * H <= cxx <= bx1 + 0.3 * H)
+        key = (outside, round(abs(cyy - cy) / (0.5 * H)), -len(str(value)), abs(cxx - cx))
+        if best_key is None or key < best_key:
+            best_key, best_val, best_conf = key, value, score
+    if best_conf < POT_MIN:
+        return None, round(best_conf, 3)               # неуверенно — пусть игрок введёт сам
+    return best_val, round(best_conf, 3)
+
+
+def _numbers(rgb, hits, H, region):
+    x_lo, y_lo, x_hi, y_hi = region
     region = rgb[y_lo:y_hi, x_lo:x_hi].astype(np.float32)
+    if not region.size:
+        return
     lum = (0.299 * region[:, :, 0] + 0.587 * region[:, :, 1] + 0.114 * region[:, :, 2]) / 255.0
-    for h in bh:                                      # сами карты не читаем
+    for h in hits:                                      # сами карты не читаем
         x, y, w, hh = h.blob_box
         lum[max(0, y - y_lo):max(0, y - y_lo + hh), max(0, x - x_lo):max(0, x - x_lo + w)] = 0
     up = max(2.0, 72.0 / max(H, 1))                   # мелкий текст читается лучше после увеличения
@@ -514,9 +561,8 @@ def read_pot(rgb: np.ndarray, hits: list[CardHit], board: list[str]) -> tuple[fl
                 break
         else:
             lines.append([c])
-    cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
-    best_key, best_val, best_conf = None, None, 0.0
     for line in lines:
+        raw = "".join(c["ch"] for c in line).lower()
         # слова: знаки, разделённые пробелом шире трети высоты знака
         words, cur = [], [line[0]]
         for c in line[1:]:
@@ -526,6 +572,8 @@ def read_pot(rgb: np.ndarray, hits: list[CardHit], board: list[str]) -> tuple[fl
             cur.append(c)
         words.append(cur)
         for word in words:
+            if len(word) > 2 and "".join(c["ch"] for c in word[-2:]).lower() in ("bb", "вв"):
+                word = word[:-2]
             strict = [c for c in word if c["ch"].isdigit()]
             if not strict:
                 continue                               # в слове нет ни одной уверенной цифры — это подпись
@@ -549,14 +597,47 @@ def read_pot(rgb: np.ndarray, hits: list[CardHit], board: list[str]) -> tuple[fl
                 continue
             cxx = np.mean([x["x0"] + x["x1"] for x in word]) / 2 / up + x_lo
             cyy = np.mean([x["y0"] + x["y1"] for x in word]) / 2 / up + y_lo
-            # банк стоит над или под бордом по центру; ставки игроков — сбоку от борда
-            outside = not (bx0 - 0.3 * H <= cxx <= bx1 + 0.3 * H)
-            key = (outside, round(abs(cyy - cy) / (0.5 * H)), -len(scores), abs(cxx - cx))
-            if best_key is None or key < best_key:
-                best_key, best_val, best_conf = key, float(text), float(min(scores))
-    if best_conf < POT_MIN:
-        return None, round(best_conf, 3)               # неуверенно — пусть игрок введёт сам
-    return best_val, round(best_conf, 3)
+            yield float(text), float(min(scores)), cxx, cyy, raw
+
+
+def _is_call(raw):
+    return any(token in raw.translate(str.maketrans("саоі", "caoi")) for token in ("call", "кoлл", "ca11", "caii"))
+
+
+def read_stack(rgb, hits, hero):
+    hand = [h for h in hits if h.card in hero]
+    if len(hand) != 2:
+        return None
+    H = int(np.mean([h.height for h in hand]))
+    cx = int(np.mean([h.blob_box[0] + h.blob_box[2]/2 for h in hand]))
+    top = min(h.blob_box[1] for h in hand)
+    bottom = max(h.blob_box[1] + h.blob_box[3] for h in hand)
+    candidates = []
+    for y0, y1 in [(top-H, top), (bottom, bottom+H)]:
+        region = (max(0, cx-H), max(0, y0), cx+H, max(0, y1))
+        for value, score, x, y, raw in _numbers(rgb, hits, H, region):
+            if score >= 0.7 and value and not _is_call(raw) and "pot" not in raw:
+                candidates.append(("bb" not in raw, abs(cx-x) + min(abs(top-y), abs(bottom-y)), value))
+    return min(candidates)[2] if candidates else None
+
+
+def read_controls(rgb, hits, board):
+    if not hits:
+        return None, None
+    H = int(np.median([h.height for h in hits]))
+    h, w = rgb.shape[:2]
+    call = pot = None
+    regions = [(0, int(h*.72), w, h)]
+    if not board:
+        regions.append((w//4, h//4, 3*w//4, int(h*.72)))
+    for region in regions:
+        for value, score, x, y, raw in _numbers(rgb, hits, H, region):
+            if score >= POT_MIN:
+                if _is_call(raw):
+                    call = value
+                elif "pot" in raw or "банк" in raw:
+                    pot = value
+    return call, pot
 
 
 def _split_touching(g: np.ndarray, hgt: int) -> list[tuple[int, int]]:
@@ -585,9 +666,12 @@ def read(rgb: np.ndarray) -> Reading:
         scale = 2400 / max(rgb.shape[:2])
         rgb = ndimage.zoom(rgb.astype(np.float32), (scale, scale, 1), order=1).clip(0, 255).astype(np.uint8)
     hits = find_cards(rgb)
-    hero, board, others, notes = assign(hits)
+    hero, board, others, notes = assign(hits, pairs := [])
+    stack = read_stack(rgb, hits, hero)
+    call, labeled_pot = read_controls(rgb, hits, board)
     pot, pscore = read_pot(rgb, hits, board) if board else (None, 0.0)
-    return Reading(hero=hero, board=board, others=others, pot=pot, pot_score=pscore, cards=hits, notes=notes,
+    return Reading(hero=hero, board=board, others=others, pot=pot or labeled_pot,
+                   stack=stack, to_call=call, pairs=pairs, pot_score=pscore, cards=hits, notes=notes,
                    scale=scale)
 
 
