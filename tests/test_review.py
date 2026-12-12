@@ -45,3 +45,34 @@ def test_ten_normalization():
     assert ui.GameState(hero_cards=["10H","as"], **state).hero_cards == ["Th","As"]
     with pytest.raises(ValueError, match="дважды"):
         ui.GameState(hero_cards=["10H","Th"], **state)
+
+
+def test_button_history_and_amounts():
+    form = ui.TrainerTab()
+    form.picker.set_cards(["Th", "As"], ["2s", "3s", "4h", "Ks"])
+    form.blind.setValue(10)
+    form.pot.setValue(200)
+    form.amount.setValue(30)
+    for token in ("x", "b", "c", "|", "x", "undo", "b"):
+        form.history_buttons[token].click()
+    assert form.actions_edit.text() == "x b30 c | b30"
+    assert form.state().to_call == 3
+    assert form.state().history_amounts == [0, 3, 0, 3]
+    form.to_call.setValue(15)
+    with pytest.raises(ValueError, match="по истории|По истории"):
+        form.state()
+
+
+def test_async_overlay():
+    from PySide6.QtCore import QEventLoop, QTimer
+    form = ui.TrainerTab()
+    form.overlay = ui.Overlay()
+    form.overlay.review = True
+    form.picker.set_cards(["Th", "As"], [])
+    form.run(None)
+    loop = QEventLoop()
+    form.worker.finished.connect(loop.quit)
+    QTimer.singleShot(5000, loop.quit)
+    loop.exec()
+    assert form.analysis and form.overlay.headline.text() == form.analysis.headline
+    assert form.worker is None

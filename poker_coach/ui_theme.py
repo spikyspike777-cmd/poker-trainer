@@ -165,6 +165,8 @@ QPushButton {{ background: {p.fill}; color: {p.text}; border: none; border-radiu
 QPushButton:hover {{ background: {p.fill_hover}; }}
 QPushButton:pressed {{ background: {p.fill_pressed}; }}
 QPushButton:disabled {{ color: {p.tertiary}; }}
+QPushButton#preset {{ background: {p.accent_tint}; color: {p.accent}; padding: 3px 6px; }}
+QPushButton#preset:hover {{ background: {p.fill_hover}; }}
 QPushButton#primary {{ background: {p.accent}; color: #FFFFFF; }}
 QPushButton#primary:hover {{ background: {p.accent_hover}; }}
 QPushButton#primary:disabled {{ background: {p.fill}; color: {p.tertiary}; }}
