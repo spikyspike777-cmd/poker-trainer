@@ -78,9 +78,14 @@ def villain_start_weighted(state: GameState):
         return (list(got[0]), [1.0] * len(got[0]), got[1]) if got else None
     got = start_weighted(_MIRROR[line], v, h, state.villain_tight)
     scale = _scales(state)[0]
-    if got and abs(scale - 1) >= 0.05:                 # профиль меняет ширину — веса из данных уже не подходят
+    if got and abs(scale - 1) >= 0.05:
         scaled = charts.scale_range(got[0], scale)
-        return scaled, [1.0] * len(scaled), got[2]
+        prior = {frozenset(c): w for c, w in zip(got[0], got[1])}
+        # Preserve relative frequencies on the overlap. New fringe hands enter
+        # at the lower quartile of the original positive weights.
+        positive = sorted(w for w in got[1] if w > 0)
+        fringe = positive[len(positive) // 4] if positive else 1.0
+        return scaled, [prior.get(frozenset(c), fringe) for c in scaled], got[2]
     return got
 
 
@@ -163,8 +168,7 @@ def hero_range(state: GameState) -> list[calc.Combo]:
 def villain_start(state: GameState) -> list[calc.Combo]:
     """Диапазон оппонента на начало текущей улицы: префлоп-линия + действия на прошлых улицах."""
     base, _ = _start(state)
-    combos = calc.live_combos(charts.scale_range(base, _scales(state)[0]),
-                              to_eval7(state.hero_cards) + to_eval7(state.board))
+    combos = calc.live_combos(charts.scale_range(base, _scales(state)[0]), to_eval7(state.board))
     return _through_history(combos, state, "villain", not state.in_position, include_current=False)
 
 
@@ -241,7 +245,7 @@ def solved_ranges(state: GameState, solver):
     # сколько каждый вложил на каждой улице
     inv = {s: {"hero": 0.0, "villain": 0.0} for s in STREETS_ORDER}
     for (street, actor, kind), amount in zip(hist, amts):
-        if actor not in ("hero", "villain"):
+        if street not in inv or actor not in ("hero", "villain"):
             return None
         if kind in ("bet", "raise"):
             inv[street][actor] = amount
@@ -267,9 +271,19 @@ def solved_ranges(state: GameState, solver):
         if not acts or min(len(combos["hero"]), len(combos["villain"])) < 2:
             return None
         path = [(1, 0.0) if k == "check" else (2, 0.0) if k == "call" else (3, amount) for _a, k, amount in acts]
-        lead = acts[0][1] in ("bet", "raise") or acts[0][0] != oop
+        # A recorded check conveys information only if betting was possible.
+        if any(actor != (oop if i % 2 == 0 else ip) for i, (actor, _, _) in enumerate(acts)):
+            return None
+        # Only a check-through or a called bet closes a heads-up street.
+        kinds = [k for _, k, _ in acts]
+        if kinds != ["check", "check"]:
+            bets = kinds[1:] if kinds[0] == "check" else kinds
+            if len(bets) < 2 or bets[0] != "bet" or bets[-1] != "call" or any(
+                k != "raise" for k in bets[1:-1]
+            ):
+                return None
         try:
-            r_oop, r_ip = solver.reach_after(b, combos[oop], combos[ip], weights[oop], weights[ip], pot, stack, path, lead)
+            r_oop, r_ip = solver.reach_after(b, combos[oop], combos[ip], weights[oop], weights[ip], pot, stack, path, lead=True)
         except ValueError:
             return None                                    # сыгранной линии нет в дереве солвера
         for a, r in ((oop, r_oop), (ip, r_ip)):
@@ -279,7 +293,9 @@ def solved_ranges(state: GameState, solver):
             weights[a] = [x / top for x in r]
         c = max(inv[street].values())
         pot, stack = pot + 2 * c, stack - c
-    dead = {"hero": set(board), "villain": set(board) | set(to_eval7(state.hero_cards))}
+    # Solve public ranges. Both backends remove blockers per hand and return
+    # zero weight on combinations incompatible with the known hero hand.
+    dead = {"hero": set(board), "villain": set(board)}
     out = []
     for a in ("hero", "villain"):
         keep = [i for i, c in enumerate(combos[a]) if c[0] not in dead[a] and c[1] not in dead[a] and weights[a][i] > 1e-3]
@@ -300,7 +316,7 @@ def flop_ranges(state: GameState):
     if sh is None or sv is None:
         return None
     board = set(to_eval7(state.board))
-    dead = {0: board, 1: board | set(to_eval7(state.hero_cards))}
+    dead = {0: board, 1: board}
     out = []
     for i, (combos, weights, _label) in enumerate((sh, sv)):
         keep = [k for k, c in enumerate(combos) if c[0] not in dead[i] and c[1] not in dead[i]]

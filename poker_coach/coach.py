@@ -439,7 +439,7 @@ def _mix_label(kind: str, amount: float | None, pot: float) -> str:
     return ACTION_RU[kind].lower()
 
 
-CHECK_TO_AGGRESSOR = True      # игрок без позиции не ставит первым, если последним ставил игрок в позиции
+CHECK_TO_AGGRESSOR = False      # игрок без позиции не ставит первым, если последним ставил игрок в позиции
 
 
 def _oop_can_lead(s: GameState) -> bool:
@@ -526,7 +526,10 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
     a.action, a.amount = kind, amount
     a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else ("3× ставки" if kind == "raise" else "")
     a.equity = res.equity
-    a.villain.combos, a.villain.weights, a.villain.narrowed = res.villain_combos, res.villain_weights, True
+    live = [(c, w) for c, w in zip(res.villain_combos, res.villain_weights) if w > 0]
+    a.villain.combos = [c for c, _ in live]
+    a.villain.weights = [w for _, w in live]
+    a.villain.narrowed = True
     a.villain.label = a.villain.label.split(",")[0] + "; частоты рук — из решения солвера"
     calibrated = _calibrate(s, a, pot0) if P["calibrate"] else False
     eq = a.equity
@@ -535,7 +538,7 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
         r.append(f"Нужно доставить {s.to_call:g} bb в банк {s.pot:g} bb — по шансам банка нужно {a.required:.0%}.")
     parts = "; ".join(f"{_mix_label(k, amt, pot0)} — {f:.0%} (EV {ev + 0.0:+.1f} bb)" for k, amt, f, ev in a.mix)
     r.append(f"Равновесная стратегия с этой рукой: {parts}.")
-    if len(a.mix) > 1 and a.mix[1][2] >= 0.25:
+    if len(a.mix) > 1 and a.mix[1][2] >= 0.25 and abs(a.mix[0][3] - a.mix[1][3]) <= 0.01 * pot0:
         r.append("Солвер смешивает действия: их ожидание почти одинаково, поэтому ошибкой не будет ни одно из них.")
     kind = a.action
     if calibrated:

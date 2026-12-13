@@ -61,9 +61,9 @@ def _range_recursive(order, rng) -> dict:
     return dict(zip(order, w))
 
 
-def _range_subset(order, rng) -> dict:
+def _range_subset(order, rng, limit=MAX_HANDS) -> dict:
     """Случайное подмножество рук с шумными весами."""
-    k = rng.randint(30, MAX_HANDS)
+    k = rng.randint(30, limit)
     return {h: rng.lognormvariate(0, 0.5) for h in rng.sample(order, min(k, len(order)))}
 
 
@@ -105,7 +105,7 @@ def _range_realistic(order, rng) -> dict:
     return {h: x * rng.lognormvariate(0, 0.4) * ((pos[h] + 1) / n) ** tilt for h, x in w.items() if x > 0}
 
 
-def sample_spot(rng: random.Random):
+def sample_spot(rng: random.Random, limit=MAX_HANDS):
     """-> (борд, банк, стек, [руки игрока 0, руки игрока 1], [веса, веса]); веса каждого игрока в сумме дают 1."""
     while True:
         board = rng.sample(range(52), 4)
@@ -116,8 +116,11 @@ def sample_spot(rng: random.Random):
         hands, weights = [], []
         for _p in range(2):
             kind = rng.choices(["real", "rec", "sub"], weights=[50, 35, 15])[0]
-            r = {"real": _range_realistic, "rec": _range_recursive, "sub": _range_subset}[kind](order, rng)
-            top = sorted(r.items(), key=lambda kv: -kv[1])[:MAX_HANDS]
+            if kind == "sub":
+                r = _range_subset(order, rng, limit)
+            else:
+                r = (_range_realistic if kind == "real" else _range_recursive)(order, rng)
+            top = sorted(r.items(), key=lambda kv: -kv[1])[:limit]
             top = [(h, x) for h, x in top if x > 1e-6 * top[0][1]]
             tot = sum(x for _h, x in top)
             hands.append([h for h, _x in top])
@@ -144,6 +147,8 @@ def solve_target(board, pot, stack, hands, weights, iters: int = 100,
     в долях банка; её и учит сеть. Признаки считает солвер — те же, что он считает при игре.
     """
     import solver_rs
+    if getattr(solver_rs, "SOLVER_REVISION", 0) < 3:
+        raise RuntimeError("Для генерации целей пересоберите solver_rs с поддержкой улиц без ставок")
     deck, strengths = _strengths(board, hands)
     w = [[float(x) for x in weights[0]], [float(x) for x in weights[1]]]
     ctx, f0, f1, e0, e1 = solver_rs.leaf_features(hands[0], hands[1], w[0], w[1], strengths[0], strengths[1],
@@ -177,18 +182,17 @@ def compat_mass(mine, theirs, w_theirs) -> np.ndarray:
 # ---------- порции ----------
 
 def make_shard(args) -> str:
-    path, seed, count, iters = args
+    path, seed, count, iters, k = args
     if os.path.exists(path):
         return path
     rng = random.Random(seed)
-    k = MAX_HANDS
     ctx = np.zeros((count, C_CTX), np.float32)
     n = np.zeros((count, 2), np.int16)                 # сколько рук у каждого игрока
     f = np.zeros((count, 2, k, F_HAND), np.float16)
     w = np.zeros((count, 2, k), np.float32)
     t = np.zeros((count, 2, k), np.float32)
     for i in range(count):
-        b, p, s, hands, weights = sample_spot(rng)
+        b, p, s, hands, weights = sample_spot(rng, k)
         c, feats, targets = solve_target(b, p, s, hands, weights, iters)
         ctx[i] = c
         for pl in range(2):
@@ -196,7 +200,7 @@ def make_shard(args) -> str:
             n[i, pl] = m
             f[i, pl, :m], w[i, pl, :m], t[i, pl, :m] = feats[pl], weights[pl], targets[pl]
     tmp = path + ".tmp.npz"
-    np.savez_compressed(tmp, ctx=ctx, n=n, f=f, w=w, t=t)
+    np.savez_compressed(tmp, ctx=ctx, n=n, f=f, w=w, t=t, revision=3, iters=iters)
     os.replace(tmp, path)
     return path
 
@@ -209,14 +213,28 @@ def main() -> None:
     p.add_argument("--workers", type=int, default=os.cpu_count())
     p.add_argument("--iters", type=int, default=100, help="итераций солвера на пример (поочерёдные обновления)")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--max-hands", type=int, default=MAX_HANDS, help="ограничение числа комбинаций на игрока")
     a = p.parse_args()
+    if not 30 <= a.max_hands <= 1128:
+        p.error("--max-hands должно быть от 30 до 1128")
     os.environ.setdefault("RAYON_NUM_THREADS", "1")       # параллелим по процессам, а не внутри солвера
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     n = (a.samples + a.shard - 1) // a.shard
-    jobs = [(str(out / f"shard_{a.seed}_{i:05d}.npz"), a.seed * 1_000_003 + i, a.shard, a.iters) for i in range(n)]
+    jobs = [
+        (str(out / f"shard_{a.seed}_{i:05d}.npz"), a.seed * 1_000_003 + i,
+         min(a.shard, a.samples - i * a.shard), a.iters, a.max_hands)
+        for i in range(n)
+    ]
+    for path, _, count, _, k in jobs:
+        if os.path.exists(path):
+            with np.load(path) as old:
+                if int(old.get("revision", 0)) != 3 or int(old["iters"]) != a.iters:
+                    p.error(f"У порции {path} другие параметры расчёта. Укажите другой каталог --out.")
+                if old["w"].shape != (count, 2, k):
+                    p.error(f"Размер порции {path} не совпадает. Укажите другой каталог --out.")
     todo = [j for j in jobs if not os.path.exists(j[0])]
-    print(f"порций: {n}, уже готово: {n - len(todo)}, осталось: {len(todo)} ({len(todo) * a.shard} примеров)", flush=True)
+    print(f"порций: {n}, уже готово: {n - len(todo)}, осталось: {len(todo)} ({sum(job[2] for job in todo)} примеров)", flush=True)
     start = time.time()
     with Pool(a.workers) as pool:
         for done, _path in enumerate(pool.imap_unordered(make_shard, todo), 1):

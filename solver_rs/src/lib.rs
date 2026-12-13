@@ -48,7 +48,7 @@ struct Cfg<'a> {
 
 fn bets(pot: f64, stack: f64, sizes: &[f64], extra: f64) -> Vec<f64> {
     let mut v: Vec<f64> = sizes.iter().map(|f| ((pot * f * 10.0).round() / 10.0).min(stack)).collect();
-    if stack <= 1.5 * pot {
+    if !sizes.is_empty() && stack <= 1.5 * pot {
         v.push(stack);
     }
     if extra > 0.0 {
@@ -579,7 +579,10 @@ impl Ctx {
 
     /// Лист улицы, после которого выходит карта: все карты считаются параллельно.
     #[allow(clippy::too_many_arguments)]
-    fn chance(&self, kids: &mut [Street], d: usize, c: f64, r0: &[f64], r1: &[f64], iter: usize, upd: usize) -> Util {
+    fn chance(&self, kids: &mut [Street], d: usize, c: f64, baseline: f64, r0: &[f64], r1: &[f64], iter: usize, upd: usize) -> Util {
+        // A sampled card blocked by a private hand must not erase that hand's
+        // share of a tied pot. Integrate the constant half-pot exactly, sampling
+        // only the zero-sum excess over this baseline.
         let deal = &self.deals[d];
         let parts: Vec<Util> = kids
             .par_iter_mut()
@@ -593,16 +596,20 @@ impl Ctx {
                 let m0 = self.compat(0, &q1);
                 let m1 = self.compat(1, &q0);
                 for h in 0..a.len() {
-                    a[h] = if has(self.hands[0][h], card) { 0.0 } else { (a[h] - c * m0[h]) * deal.weight };
+                    a[h] = if has(self.hands[0][h], card) { 0.0 } else { (a[h] - (c + baseline) * m0[h]) * deal.weight };
                 }
                 for h in 0..b.len() {
-                    b[h] = if has(self.hands[1][h], card) { 0.0 } else { (b[h] - c * m1[h]) * deal.weight };
+                    b[h] = if has(self.hands[1][h], card) { 0.0 } else { (b[h] - (c + baseline) * m1[h]) * deal.weight };
                 }
                 (a, b)
             })
             .collect();
         let mut u0 = vec![0.0; self.n(0)];
         let mut u1 = vec![0.0; self.n(1)];
+        if baseline > 0.0 {
+            for (u, m) in u0.iter_mut().zip(self.compat(0, r1)) { *u = baseline * m; }
+            for (u, m) in u1.iter_mut().zip(self.compat(1, r0)) { *u = baseline * m; }
+        }
         for (a, b) in parts {
             for (x, y) in u0.iter_mut().zip(a) {
                 *x += y;
@@ -612,6 +619,10 @@ impl Ctx {
             }
         }
         (u0, u1)
+    }
+
+    fn baseline(&self, st: &Street, d: usize) -> f64 {
+        if self.deals[d].cards.len() + st.board.len() < 52 { st.tree.pot * 0.5 } else { 0.0 }
     }
 
     /// Один проход CFR+. iter == 0 — только оценка по средней стратегии, без обновления.
@@ -628,12 +639,13 @@ impl Ctx {
                     Next::Show(id) => self.showdown(id, pot, c[0], r0, r1),
                     Next::Deal(d) => {
                         let leaf = st.leaf_of[node];
-                        self.chance(&mut st.kids[leaf], d, c[0], r0, r1, iter, upd)
+                        let baseline = self.baseline(st, d);
+                        self.chance(&mut st.kids[leaf], d, c[0], baseline, r0, r1, iter, upd)
                     }
                     Next::Net(d) => {
                         let leaf = st.leaf_of[node];
                         if !st.kids[leaf].is_empty() {
-                            return self.chance(&mut st.kids[leaf], d, c[0], r0, r1, iter, upd);
+                            return self.chance(&mut st.kids[leaf], d, c[0], 0.0, r0, r1, iter, upd);
                         }
                         let net = self.net.as_ref().expect("для листа с сетью не передана сеть");
                         let (mut u0, mut u1) = self.net_leaf(net, d, &st.board, pot + 2.0 * c[0], st.tree.stack - c[0], r0, r1);
@@ -705,7 +717,8 @@ impl Ctx {
                 }
                 Next::Deal(d) | Next::Net(d) => {
                     let deal = &self.deals[d];
-                    let c = nd.c[0];
+                    let baseline = self.baseline(st, d);
+                    let c = nd.c[0] + baseline;
                     let kids = &st.kids[st.leaf_of[node]];
                     let parts: Vec<Vec<f64>> = kids
                         .par_iter()
@@ -722,6 +735,9 @@ impl Ctx {
                         })
                         .collect();
                     let mut out = vec![0.0; self.n(br)];
+                    if baseline > 0.0 {
+                        for (u, m) in out.iter_mut().zip(self.compat(br, r_opp)) { *u = baseline * m; }
+                    }
                     for v in parts {
                         for (x, y) in out.iter_mut().zip(v) {
                             *x += y;
@@ -1066,6 +1082,7 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("SOLVER_REVISION", 3)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_class::<ValueNet>()?;
     m.add_function(wrap_pyfunction!(leaf_features, m)?)?;

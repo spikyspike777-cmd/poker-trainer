@@ -80,6 +80,7 @@ def data_error(net_path: str, data_dir: str, limit: int = 3000) -> None:
         if done >= limit:
             break
     print(f"Ошибка предсказания на {done} примерах, % банка (среднее по рукам):")
+    groups["все позиции"] = [pair for group in groups.values() for pair in group]
     for name, v in groups.items():
         if v:
             errs, base = [x for x, _ in v], [y for _, y in v]

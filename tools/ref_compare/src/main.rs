@@ -16,6 +16,8 @@ struct Spot {
     stack: f64,
     street_sizes: String,    // например "33%,75%"
     river_sizes: String,     // для спотов тёрна
+    #[serde(default)]
+    raises: String,
     max_iters: u32,
     target_pct: f32,         // целевая эксплуатируемость, % банка
 }
@@ -73,7 +75,7 @@ fn solve_spot(s: &Spot) -> Out {
         river: if river { s.board[4] } else { NOT_DEALT },
     };
     let sizes = |b: &str| BetSizeOptions::try_from((b, "")).unwrap();     // без рейзов — как в нашем дереве сравнения
-    let street = sizes(&s.street_sizes);
+    let street = BetSizeOptions::try_from((s.street_sizes.as_str(), s.raises.as_str())).unwrap();
     let rv = sizes(&s.river_sizes);
     let none = sizes("");
     let tree_config = TreeConfig {

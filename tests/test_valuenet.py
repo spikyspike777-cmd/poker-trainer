@@ -68,3 +68,26 @@ def test_targets_and_features():
     assert abs(ctx[19:29].sum() - 1) < 1e-4 and abs(ctx[29:39].sum() - 1) < 1e-4   # распределения диапазонов по силе
     assert np.all(np.abs(feats[0][:, 0]) <= 1 + 1e-5) and np.all((feats[0][:, 4] >= 0) & (feats[0][:, 4] <= 1))
     assert abs(sum(weights[0]) - 1) < 1e-6 and len(hands[0]) <= gen.MAX_HANDS
+
+
+def test_packaged_continuation_net():
+    from poker_coach.solver import RustCFR
+    from poker_coach.state import to_eval7
+
+    solver = RustCFR.accurate()
+    assert solver.value_net is None
+    solver.value_net = valuenet.load()
+    assert solver.value_net is not None
+    board = to_eval7(["Kh", "7h", "2c", "9s"])
+    oop = [tuple(to_eval7(["Qh", "Qs"]))]
+    ip = [tuple(to_eval7(["Kd", "Kc"]))]
+    _, freq, ev, _ = solver.inspect(board, oop, ip, [1], [1], 20, 80, 0)
+    assert np.isfinite(ev).all()
+    assert np.sum(freq) == pytest.approx(1)
+
+
+def test_checkdown_targets_have_no_automatic_short_stack_shove():
+    board, _, _, hands, weights = gen.sample_spot(random.Random(27), 40)
+    _, _, targets = gen.solve_target(board, 20, 6, hands, weights, iters=3, river_sizes=())
+    for player in targets:
+        np.testing.assert_allclose(player, 0, atol=1e-6)

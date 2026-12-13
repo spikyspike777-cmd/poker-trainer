@@ -11,7 +11,7 @@ def default_solver() -> Solver:
     """
     if not RustCFR.available():
         return RiverCFR(iterations=300)
-    solver = RustCFR()
+    solver = RustCFR.accurate()
     from ..params import P
     if P.get("value_net"):
         from .. import valuenet

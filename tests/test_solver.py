@@ -157,3 +157,86 @@ def test_short_stack_cannot_raise_or_win_uncalled_chips():
         assert result.required == pytest.approx(5/20)
         assert result.action == "call" and result.amount == 5
     assert state.pot == 110
+
+
+def test_public_ranges_do_not_disclose_hero_cards():
+    from poker_coach import ranges
+    state = GameState(hero_cards="As 7s", hero_pos="BB", villain_pos="BTN",
+                      preflop_line="villain_open_hero_call", board="Kh 7h 2c", pot=8, stack=90)
+    public = ranges.flop_ranges(state)
+    assert public == ranges.flop_ranges(state.model_copy(update={"hero_cards": ["Kd", "Qd"]}))
+    assert any(set(c) & set(to_eval7(state.hero_cards)) for c in public[2])
+
+
+def test_flop_sampling_is_order_invariant_and_can_enumerate():
+    solver = RustCFR.accurate()
+    board = BOARD[:3]
+    shows, cards, *_ = solver._layout(board)
+    assert len(shows) == 144
+    assert cards == solver._layout(board[::-1])[1]
+    assert all(len(set(row)) == 12 for row in cards)
+    solver.flop_cards = 49
+    shows = solver._layout(board)[0]
+    assert len(set(map(tuple, shows))) == 49 * 48
+
+
+@pytest.mark.skipif(not RustCFR.available(), reason="расширение solver_rs не собрано")
+def test_blocked_sample_preserves_half_pot():
+    import eval7
+    solver = RustCFR(flop_cards=1, flop_sizes=(), flop_turn_sizes=(), flop_river_sizes=(), flop_iterations=1)
+    board = BOARD[:3]
+    turn = solver._layout(board)[0][0][3]
+    other = [c for c in eval7.Deck().cards if c not in board and c != turn]
+    _, _, ev, expl = solver.inspect(board, [(turn, other[0])], [tuple(other[1:3])], [1], [1], 10, 90, 0)
+    assert ev[0][0] == pytest.approx(5)
+    assert expl == pytest.approx(0)
+
+
+@pytest.mark.skipif(not RustCFR.available(), reason="расширение solver_rs не собрано")
+def test_accurate_river_allows_overbet_and_reraise():
+    s = RustCFR.accurate()
+    spot = _tiny_spot()
+    args = (BOARD, spot.hero_range, spot.villain_range, [1]*3, [1]*3, 12, 90, 0)
+    assert ("bet", 15) in s.inspect(*args)[0]
+    assert ("raise", 36) in s.inspect(*args, path=[(3, 4), (3, 12)])[0]
+
+
+@pytest.mark.parametrize("backend", [RiverCFR, RustCFR])
+def test_solver_blocks_only_at_private_hand(backend):
+    if backend is RustCFR and not RustCFR.available():
+        pytest.skip("расширение solver_rs не собрано")
+    spot = _tiny_spot()
+    spot.villain_range = [spot.hero, spot.villain_range[0]]
+    solver = backend(iterations=10)
+    result = solver.solve(spot)
+    assert result.villain_weights[0] == 0 < result.villain_weights[1]
+    spot.villain_range = [spot.hero, (spot.hero[0], spot.villain_range[1][0])]
+    with pytest.raises(ValueError, match="блокеров"):
+        solver.solve(spot)
+
+
+def test_unfinished_street_does_not_condition_ranges():
+    from poker_coach import ranges
+
+    class NoSearch:
+        def reach_after(self, *args, **kwargs):
+            pytest.fail("Incomplete history reached the solver")
+
+    state = GameState(hero_cards="As 7s", hero_pos="BB", villain_pos="BTN",
+                      preflop_line="villain_open_hero_call", board="Kh 7h 2c 9s", pot=8, stack=90,
+                      history=[("flop", "hero", "check")], history_amounts=[0])
+    assert ranges.solved_ranges(state, NoSearch()) is None
+
+
+def test_profile_preserves_relative_weights(monkeypatch):
+    from poker_coach import ranges
+    from poker_coach.profile import Adjust
+
+    state = GameState(hero_cards="As 7s", hero_pos="BB", villain_pos="BTN",
+                      preflop_line="villain_open_hero_call", board="Kh 7h 2c", pot=8, stack=90,
+                      villain_adj=Adjust(range_scale=1.5))
+    hands = _tiny_spot().villain_range
+    monkeypatch.setattr(ranges, "start_weighted", lambda *args: (hands, [1, .6, .2], "fixture"))
+    expanded, weights, _ = ranges.villain_start_weighted(state)
+    assert expanded[:3] == hands
+    assert weights == pytest.approx([1, .6, .2, .2])

@@ -103,7 +103,7 @@ def main() -> None:
                                         check=True).stdout)
         t_ref = time.time() - t
         same = RustCFR(max_raises=0, bet_sizes=(0.33, 0.75), turn_sizes=(0.66,), turn_river_sizes=(0.75,))
-        prod = RustCFR()
+        prod = RustCFR.accurate()
         stats = {"oop": [], "ip": []}
         expl_same, expl_prod, expl_ref, t_ours = [], [], [], 0.0
         for s, rf in zip(spots, ref):

@@ -39,7 +39,7 @@ class RiverCFR:
 
     def _bets(self, pot: float, stack: float, extra: float) -> list[float]:
         sizes = {min(round(pot * f, 1), stack) for f in self.bet_sizes}
-        if stack <= 1.5 * pot:
+        if self.bet_sizes and stack <= 1.5 * pot:
             sizes.add(stack)
         if extra > 0:
             sizes = {s for s in sizes if abs(s - extra) > 0.15 * extra}   # не дублируем близкий размер
@@ -86,7 +86,7 @@ class RiverCFR:
         vw = list(spot.villain_weights) if spot.villain_weights is not None else [1.0] * len(spot.villain_range)
         if not any(set(c) == set(spot.hero) for c in hero_range):
             hero_range.append(spot.hero)
-            hw.append(max(hw, default=1.0))
+            hw.append(max(hw, default=1.0) * 1e-6)
         ranges[hero_p], ranges[1 - hero_p] = hero_range, list(spot.villain_range)
         weights = [vw, hw] if hero_p else [hw, vw]
         # Строки матриц и веса зависят от порядка комбинаций.
@@ -120,7 +120,9 @@ class RiverCFR:
         values = self._action_values(node, reach, spot.pot, W, L, T, M)
         opp = reach[1 - hero_p]
         valid = M[hero_i] if hero_p == 0 else M[:, hero_i]
-        norm = float(valid @ opp) or 1.0
+        norm = float(valid @ opp)
+        if norm <= 0:
+            raise ValueError("После исключения блокеров у линии нет положительного веса")
         wins = (W[hero_i] if hero_p == 0 else L[:, hero_i]) @ opp
         ties = (T[hero_i] if hero_p == 0 else T[:, hero_i]) @ opp
         strat = self._avg(node)[hero_i]

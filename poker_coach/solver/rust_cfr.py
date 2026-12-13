@@ -62,12 +62,22 @@ class RustCFR:
         # сеть-оценщик «после тёрна» (poker_coach.valuenet.load): если задана, ривер внутри решения тёрна
         # не перебирается, его оценивает сеть
         self.value_net = value_net
-        # Поочерёдные обновления игроков сходятся в 2–3 раза быстрее (ниже эксплуатируемость), но совпадение
-        # с эталоном PokerBench с ними ниже (см. README), поэтому по умолчанию оба игрока обновляются за проход.
+        # Keep the low-level constructor compatible with RiverCFR and old benchmarks.
         self.alternate = False
-        self.quadratic = None      # усреднение итераций: None — квадратичное при поочерёдных обновлениях
-        self.max_raises = max_raises                     # рейзов подряд на текущей улице (2 — можно ответить ре-рейзом; медленнее, прироста точности не дало)
+        self.quadratic = None
+        self.max_raises = max_raises
+        self.river_raises = None
         self._cache: dict = {}
+
+    @classmethod
+    def accurate(cls):
+        """Application profile. Spend the larger tree budget on late streets."""
+        solver = cls(bet_sizes=(.33, .75, 1.25), turn_river_raise=True,
+                     flop_cards=12, flop_sampling="balanced",
+                     iterations=300, turn_iterations=80, flop_iterations=48)
+        solver.river_raises = 2
+        solver.alternate = True
+        return solver
 
     @staticmethod
     def available() -> bool:
@@ -89,18 +99,32 @@ class RustCFR:
             return [board], [], [], [], 0
         if len(board) == 4:
             return [board + [c] for c in deck], [[_idx(c) for c in deck]], [list(range(len(deck)))], [1 / 44], -1
-        rng = random.Random("".join(map(str, board)) + (str(self.flop_seed) if self.flop_seed else ""))   # одна выборка на флоп
+        # A flop is an unordered set. Keep the same sample on permutations of its cards.
+        seed = "".join(sorted(map(str, board))) if self.flop_sampling == "balanced" else "".join(map(str, board))
+        rng = random.Random(seed + (str(self.flop_seed) if self.flop_seed else ""))
+        if self.flop_cards < 1:
+            raise ValueError("Нужна хотя бы одна карта продолжения")
         k = min(self.flop_cards, len(deck))
-        pick = (lambda cards, off: _spread(cards, k, off)) if self.flop_sampling == "stratified" else \
-               (lambda cards, off: rng.sample(cards, k))
+
+        def pick(cards, off):
+            count = min(k, len(cards))
+            if self.flop_sampling == "balanced":
+                # Systematic sampling with random phase: equal inclusion probability
+                # even when the deck size is not divisible by the number of draws.
+                ordered = sorted(cards, key=lambda c: (c.rank, rng.random()))
+                phase = rng.randrange(len(cards))
+                return [ordered[(i * len(cards) + phase) // count] for i in range(count)]
+            if self.flop_sampling == "stratified":
+                return _spread(cards, count, off)
+            return rng.sample(cards, count)
         turns = pick(deck, 0)
         shows, cards, nexts, weights = [], [[_idx(c) for c in turns]], [[-(i + 2) for i in range(k)]], [49 / (k * 45)]
         for n, t in enumerate(turns):
             rest = [c for c in deck if c != t]
             rivers = pick(rest, n + 1)
             cards.append([_idx(c) for c in rivers])
-            nexts.append([len(shows) + j for j in range(k)])
-            weights.append(48 / (k * 44))
+            nexts.append([len(shows) + j for j in range(len(rivers))])
+            weights.append(48 / (len(rivers) * 44))
             shows += [board + [t, r] for r in rivers]
         return shows, cards, nexts, weights, -1
 
@@ -109,7 +133,8 @@ class RustCFR:
         board = list(board)
         n = len(board)
         if n == 5:
-            cfg = (list(self.bet_sizes), self.max_raises, [], [], self.iterations)
+            raises = self.max_raises if self.river_raises is None else self.river_raises
+            cfg = (list(self.bet_sizes), raises, [], [], self.iterations)
         elif n == 4:
             cfg = (list(self.turn_sizes), self.max_raises, [list(self.turn_river_sizes)],
                    [self.turn_river_raises if self.turn_river_raises is not None else (1 if self.turn_river_raise else 0)],
@@ -152,7 +177,9 @@ class RustCFR:
         hw = list(spot.hero_weights) if spot.hero_weights else [1.0] * len(hero_range)
         if not any(set(c) == set(spot.hero) for c in hero_range):
             hero_range.append(spot.hero)
-            hw.append(max(hw, default=1.0))
+            # Probe an off-range hand with negligible mass, so the opponent does
+            # not adapt to a hand the prior would almost never play.
+            hw.append(max(hw, default=1.0) * 1e-6)
         vw = list(spot.villain_weights) if spot.villain_weights else [1.0] * len(spot.villain_range)
         ranges, weights = [None, None], [None, None]
         ranges[hero_p], ranges[1 - hero_p] = hero_range, list(spot.villain_range)
@@ -183,7 +210,12 @@ class RustCFR:
                     if abs(call.ev - fold.ev) > 1e-8:
                         call.freq = float(call.ev > fold.ev)
                         fold.freq = 1 - call.freq
-        return SolverResult(actions, equity, ranges[1 - hero_p], list(w), self.name)
+        if sum(w) <= 0:
+            raise ValueError("После исключения блокеров у линии нет положительного веса")
+        name = self.name
+        if len(spot.board) == 4 and self.value_net is not None:
+            name += " с нейросетевой оценкой ривера"
+        return SolverResult(actions, equity, ranges[1 - hero_p], list(w), name)
 
     def reach_after(self, board, oop, ip, w_oop, w_ip, pot, stack, path, lead=True):
         """Веса рук обоих игроков после того, как на улице сыграна линия `path` (по средней стратегии)."""
