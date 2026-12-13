@@ -51,6 +51,11 @@ def apply_text(reading, rows, shape):
     in_bb = False
     for x, y, t, score in items:
         if y < 0.12 * h:
+            if re.search(r"(?<!no )(?<!pot )\blimit hold", t, re.IGNORECASE) and not re.search(
+                r"(no|pot)[ -]*limit", t, re.IGNORECASE
+            ):
+                reading.fixed_limit = True
+                reading.notes.append("Распознан Limit Hold’em. Авторазбор отключён, тренер рассчитан на No Limit.")
             m = re.search(r"([$€£S]?[\d.,]+)\s*/\s*([$€£S]?[\d.,]+)", t)
             if m:
                 sb, bb = [number(v.lstrip("S")) for v in m.groups()]

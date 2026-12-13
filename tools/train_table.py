@@ -149,7 +149,11 @@ def examples(folder):
 def train(folder):
     torch.manual_seed(7)
     random.seed(7)
-    x, y = examples(folder)
+    fit(*examples(folder))
+
+
+def fit(x, y, *, epochs=32, milestones=(22, 28), output="table_yolo.npz"):
+    """Train a detector on pre-sized windows and per-cell targets."""
     layers = []
     c = 3
     for channels, stride in [(12, 2), (20, 2), (32, 2), (40, 1), (40, 1)]:
@@ -157,11 +161,14 @@ def train(folder):
         c = channels
     model = nn.Sequential(*layers, nn.Conv2d(c, len(CLASSES) * 5, 1))
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.004)
-    for epoch in range(32):
-        if epoch in (22, 28):
+    for epoch in range(epochs):
+        if epoch in milestones:
             optimizer.param_groups[0]["lr"] *= 0.25
         for ids in torch.randperm(len(x)).split(12):
-            batch = x[ids] * (0.78 + 0.44 * torch.rand(len(ids), 3, 1, 1))
+            batch = x[ids].float()
+            if x.dtype == torch.uint8:
+                batch /= 255
+            batch = batch * (0.78 + 0.44 * torch.rand(len(ids), 3, 1, 1))
             pred = model(batch).reshape_as(y[ids])
             target = y[ids]
             obj = target[:, :, 0]
@@ -173,7 +180,7 @@ def train(folder):
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-        if epoch % 4 == 3:
+        if epoch == epochs - 1 or epoch % 2 == 1:
             print(epoch, loss.item(), flush=True)
             model.eval()
             data = {}
@@ -183,8 +190,8 @@ def train(folder):
                 )
                 data[f"w{i}"] = layer.weight.detach().numpy()
                 data[f"b{i}"] = layer.bias.detach().numpy()
-            if epoch == 31:
-                np.savez_compressed(OUT / "table_yolo.npz", **data)
+            if epoch == epochs - 1:
+                np.savez_compressed(OUT / output, **data)
             model.train()
 
 

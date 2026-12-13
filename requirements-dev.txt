@@ -7,3 +7,4 @@ pillow
 scikit-learn   # модель поверх солвера (poker_coach/calibrate.py)
 joblib
 torch          # обучение сети-оценщика (poker_coach/valuenet)
+py7zr>=1.1  # распаковка архива с обучающими снимками PokerStars

@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from . import table_net, table_reader, table_text
+from . import classic, table_net, table_reader, table_text
 
 import numpy as np
 from scipy import ndimage
@@ -241,6 +241,8 @@ class Reading:
     stack: float | None = None
     to_call: float | None = None
     pairs: list[list[str]] = field(default_factory=list)
+    observer: bool = False
+    fixed_limit: bool = False
     blind: float | None = None
     hero_pos: str = ""
     villain_pos: str = ""
@@ -678,10 +680,26 @@ def read(rgb: np.ndarray, *, ocr: bool = True) -> Reading:
         scale = 2400 / max(rgb.shape[:2])
         rgb = ndimage.zoom(rgb.astype(np.float32), (scale, scale, 1), order=1).clip(0, 255).astype(np.uint8)
     table = table_reader.analyze_table(rgb)
+    observer = False
+    if not table:
+        try:
+            table = classic.analyze(rgb)
+        except ImportError:
+            table = None
+        observer = bool(table)
     if table:
         boxes, seats, hits, pot, call = table
         hero, board, others, notes = assign(hits, pairs := [], cropped_hands=True)
+        if observer:
+            # Observer tables show opponents' hands at showdown. Never infer ownership.
+            hero = []
+            others = [c.card for c in hits if c.card not in board]
+            notes = [n for n in notes if "найдена дважды" in n]
+            notes.append("Стол наблюдателя. Выберите открытую руку или введите свои карты.")
+            if not board and any(c.height >= c.blob_box[2] for c in hits):
+                notes.append("Борд прочитан частично. Проверьте улицу.")
         reading = Reading(hero=hero, board=board, others=others, pot=pot, to_call=call, pairs=pairs,
+                          observer=observer,
                           cards=hits, notes=notes, scale=scale, boxes=boxes, seats=seats)
     else:
         hits = find_cards(rgb)

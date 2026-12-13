@@ -434,13 +434,16 @@ class ScreenshotDialog(QDialog):
             fields.addWidget(label(title, "fieldLabel"))
             fields.addWidget(field)
         lay.addLayout(fields)
-        if len(reading.pairs) > 1:
+        if len(reading.pairs) > 1 or (reading.observer and reading.pairs):
             choice = QComboBox()
+            if reading.observer:
+                choice.addItem("Выберите руку для разбора")
             choice.addItems(["Моя рука · " + " ".join(cards) for cards in reading.pairs])
             def select_hand(index):
                 from . import vision
                 from .table_reader import select_hand as choose
-                choose(reading, reading.pairs[index])
+                index -= int(reading.observer)
+                choose(reading, reading.pairs[index] if index >= 0 else [])
                 self.show_table()
                 if reading.hero_pos:
                     self.hero_pos.setCurrentText(self.position(reading.hero_pos))
@@ -458,7 +461,7 @@ class ScreenshotDialog(QDialog):
         if reading.cards and min(c.score for c in reading.cards) < 0.6:
             low = ", ".join(c.card for c in reading.cards if c.score < 0.6)
             notes.append(f"Неуверенно распознаны: {low}")
-        if reading.others:
+        if reading.others and not reading.observer:
             notes.append(f"Другие открытые карты на столе (не учитываются): {' '.join(reading.others)}")
         if reading.pot is None and reading.board:
             notes.append("Банк прочитать не удалось — впишите его сами")
@@ -978,7 +981,7 @@ class TrainerTab(QWidget):
         self.hero_pos.setCurrentText(dialog.hero_pos.currentText())
         self.vil_pos.setCurrentText(dialog.vil_pos.currentText())
         self.apply_reading(reading, dialog.pot.value() if dialog.pot.text() else None)
-        if ask and len(reading.hero) == 2 and self.pot.value():
+        if ask and not reading.fixed_limit and len(reading.hero) == 2 and self.pot.value():
             self.run(None)
         return reading
 

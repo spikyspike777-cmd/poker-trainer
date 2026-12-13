@@ -61,9 +61,9 @@ def classify(gray):
     return SYMBOLS[index], float(1 / np.exp(logits - logits[index]).sum())
 
 
-def detect(rgb):
+def detect(rgb, model="table_yolo"):
     """Anchor-free YOLO head. Each 8 px cell predicts presence and xywh for each class."""
-    params = weights("table_yolo")
+    params = weights(model)
     if params is None:
         return []
     from PySide6.QtCore import Qt
@@ -102,3 +102,36 @@ def detect(rgb):
         ):
             keep.append(b)
     return keep
+
+
+def classic_card(crop):
+    """Classify a complete four-colour index, including the two-digit ten."""
+    params = weights("classic_cards")
+    if params is None or min(crop.shape[:2]) < 8:
+        return None, 0.0
+    import cv2
+
+    if (crop.min(2) > 180).mean() < 0.32:
+        return None, 0.0
+    x = 1 - cv2.resize(crop, (16, 28)).astype(np.float32) / 255
+    for i in range(2):
+        x = np.maximum(0, conv(x, params, i, 2))
+    logits = params["w2"] @ x.transpose(2, 0, 1).ravel() + params["b2"]
+    index = int(logits.argmax())
+    confidence = float(1 / np.exp(logits - logits[index]).sum())
+    # Verify the rank separately. A dominant suit icon can hide differences
+    # between similar ranks when matching a whole card index.
+    gray = cv2.resize(crop, (26, 52)).astype(np.float32).min(2)[:30]
+    templates = params["refs"].reshape(52, 38, 19, 3)[:, :19].astype(np.float32).min(3)
+    ranks = (
+        np.array([cv2.minMaxLoc(cv2.matchTemplate(gray, t, cv2.TM_CCOEFF_NORMED))[1] for t in templates])
+        .reshape(13, 4)
+        .max(1)
+    )
+    top, second = np.argsort(ranks)[-2:][::-1]
+    if ranks[top] < 0.63:
+        return None, 0.0
+    if ranks[top] > 0.89 and ranks[top] - ranks[second] > 0.055 and index // 4 != top:
+        index = 4 * top + index % 4
+        confidence = float(ranks[top])
+    return str(params["deck"][index]), confidence
