@@ -273,6 +273,7 @@ struct Ctx {
     deals: Vec<Deal>,
     raise_mult: f64,
     quadratic: bool,
+    response_lock: Option<(usize, f64)>,
     net: Option<std::sync::Arc<Net>>,
 }
 
@@ -665,7 +666,22 @@ impl Ctx {
             Kind::Decision => {}
         }
         let n_me = self.n(player);
-        let strat = strategy(&st.store, node, n_me, n_acts, iter == 0);
+        let mut strat = strategy(&st.store, node, n_me, n_acts, iter == 0);
+        // Constrain the response at facing-bet nodes. Positive values reserve
+        // probability for folding, negative for calling. Average strategy
+        // already includes the constraint, so never apply it on evaluation.
+        let mut fixed = None;
+        if let Some((seat, bias)) = self.response_lock {
+            if iter > 0 && seat == player && st.tree.nodes[node].acts[0].0 == FOLD {
+                let action = if bias > 0.0 { 0 } else { 1 };
+                let mass = bias.abs().min(1.0);
+                for row in strat.chunks_exact_mut(n_acts) {
+                    for p in row.iter_mut() { *p *= 1.0 - mass; }
+                    row[action] += mass;
+                }
+                fixed = Some((action, mass));
+            }
+        }
         let mut utils: Vec<Vec<f64>> = Vec::with_capacity(n_acts);
         let mut other = vec![0.0; self.n(1 - player)];
         let reach_me = if player == 0 { r0 } else { r1 };
@@ -689,7 +705,12 @@ impl Ctx {
             for h in 0..n_me {
                 for a in 0..n_acts {
                     let i = h * n_acts + a;
-                    st.store.regret[node][i] = (st.store.regret[node][i] + utils[a][h] - mine[h]).max(0.0);
+                    // Each feasible pure deviation must also honour the reserved mass.
+                    let deviation = match fixed {
+                        Some((k, m)) => (1.0 - m) * utils[a][h] + m * utils[k][h],
+                        None => utils[a][h],
+                    };
+                    st.store.regret[node][i] = (st.store.regret[node][i] + deviation - mine[h]).max(0.0);
                     st.store.ssum[node][i] += w * reach_me[h] * strat[i];
                 }
             }
@@ -847,7 +868,7 @@ type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64,
 #[pyo3(signature = (hands0, hands1, w0, w1, strengths0, strengths1, deal_cards, deal_next, deal_weight, root_next,
                     pot, stack, sizes, root_raises, deeper_sizes, deeper_raises, raise_mult, extra_bet, oop_can_lead,
                     iterations, hero_player, hero_index, path, want_reach, want_expl, want_all, alternate, board,
-                    want_values, net=None, quadratic=None))]
+                    want_values, net=None, quadratic=None, response_lock=None))]
 #[allow(clippy::too_many_arguments)]
 fn solve(
     py: Python<'_>,
@@ -882,6 +903,7 @@ fn solve(
     want_values: bool,
     net: Option<PyRef<ValueNet>>,
     quadratic: Option<bool>,
+    response_lock: Option<(usize, f64)>,
 ) -> PyResult<Answer> {
     let n = [hands0.len(), hands1.len()];
     let hands = [hands0, hands1];
@@ -913,7 +935,7 @@ fn solve(
     if uses_net && net.is_none() {
         return Err(pyo3::exceptions::PyValueError::new_err("в раскладке есть листья с сетью, но сеть не передана"));
     }
-    let ctx = Ctx { hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), net };
+    let ctx = Ctx { hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), response_lock, net };
     let observed: Vec<f64> = path.iter().filter(|(k, _)| *k >= BET).map(|(_, a)| *a).collect();
     let mut last = 0.0;
     let mut increment = 0.0;
@@ -1073,7 +1095,7 @@ fn leaf_features(
     }
     let next = (0..cards.len()).map(Next::Show).collect();
     let weight = 1.0 / (52 - board.len() - 4) as f64;
-    let ctx = Ctx { hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, net: None };
+    let ctx = Ctx { hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, response_lock: None, net: None };
     let lf = ctx.leaf_features(0, &board, pot, stack, &w0, &w1);
     let [f0, f1] = lf.f;
     let [e0, e1] = lf.e;
@@ -1082,7 +1104,7 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 3)?;
+    m.add("SOLVER_REVISION", 4)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_class::<ValueNet>()?;
     m.add_function(wrap_pyfunction!(leaf_features, m)?)?;

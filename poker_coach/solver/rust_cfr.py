@@ -129,7 +129,7 @@ class RustCFR:
         return shows, cards, nexts, weights, -1
 
     def _run(self, board, ranges, weights, pot, stack, extra, lead, hero_p, hero_i, path, want_reach=False,
-             want_expl=False, want_all=False):
+             want_expl=False, want_all=False, response_lock=None):
         board = list(board)
         n = len(board)
         if n == 5:
@@ -146,7 +146,7 @@ class RustCFR:
         net = self.value_net if n == 4 else None
         key = (tuple(board), tuple(ranges[0]), tuple(ranges[1]), tuple(weights[0]), tuple(weights[1]),
                pot, stack, extra, lead, hero_p, hero_i, tuple(path), want_reach, want_expl, want_all, iters,
-               self.flop_cards, self.flop_sampling, self.flop_seed, self.alternate, self.quadratic, id(net),
+               self.flop_cards, self.flop_sampling, self.flop_seed, self.alternate, self.quadratic, id(net), response_lock,
                tuple(sizes), root_raise, tuple(map(tuple, deeper_sizes)), tuple(deeper_raise), self.raise_mult)
         result = self._cache.get(key)
         if result is not None:
@@ -165,7 +165,7 @@ class RustCFR:
             cards, nexts, dweights, root_next, float(pot), float(stack), sizes, root_raise,
             deeper_sizes, deeper_raise, self.raise_mult, float(extra), lead, iters, hero_p, hero_i,
             [(int(k), float(a)) for k, a in path], want_reach, want_expl, want_all, self.alternate,
-            [_idx(c) for c in board], False, net, self.quadratic)
+            [_idx(c) for c in board], False, net, self.quadratic, *(() if response_lock is None else (response_lock,)))
         self._cache[key] = result
         return result
 
@@ -196,8 +196,13 @@ class RustCFR:
         else:
             path = []
         extra = next((a for k, a in path if k == BET), 0.0)      # первая ставка линии должна быть в дереве
+        lock = None
+        if spot.response_bias:
+            if getattr(solver_rs, "SOLVER_REVISION", 0) < 4:
+                raise RuntimeError("Для ограничений стратегии пересоберите solver_rs")
+            lock = (1 - hero_p, spot.response_bias)
         acts, equity, w, *_rest = self._run(spot.board, ranges, weights, spot.pot, spot.stack, extra,
-                                              spot.oop_can_lead, hero_p, hero_i, path)
+                                              spot.oop_can_lead, hero_p, hero_i, path, response_lock=lock)
         actions = [ActionFreq(_KINDS[k], amt, f, ev) for k, amt, f, ev in acts]
         if len(spot.board) == 3 and sum(w) > 0:
             # Дерево торговли использует выборку, но для одной руки доступны все выходы.
@@ -212,7 +217,7 @@ class RustCFR:
                         fold.freq = 1 - call.freq
         if sum(w) <= 0:
             raise ValueError("После исключения блокеров у линии нет положительного веса")
-        name = self.name
+        name = self.name + (" · ограничение ответов соперника" if lock else "")
         if len(spot.board) == 4 and self.value_net is not None:
             name += " с нейросетевой оценкой ривера"
         return SolverResult(actions, equity, ranges[1 - hero_p], list(w), name)

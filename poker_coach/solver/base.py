@@ -32,6 +32,7 @@ class Spot:
     # действия на текущей улице до хода героя, по порядку: (1, 0) чек, (2, 0) колл, (3, сумма) ставка или рейз;
     # None — линия восстанавливается по facing_bet
     path: list[tuple[int, float]] | None = None
+    response_bias: float = 0.0
 
 
 @dataclass

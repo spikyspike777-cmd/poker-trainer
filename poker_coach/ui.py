@@ -1676,7 +1676,7 @@ class MainWindow(QMainWindow):
         self.nav = QListWidget()
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.nav.setObjectName("nav")
-        for name in ("Игра", "Разбор ситуации", "Разбор сессии", "Обучение"):
+        for name in ("Игра", "Разбор ситуации", "Разбор сессии", "Обучение", "Игровая сессия"):
             self.nav.addItem(name)
         sl.addWidget(self.nav, 1)
         sl.addWidget(label("Оформление", "sidebarFooter"))
@@ -1696,7 +1696,9 @@ class MainWindow(QMainWindow):
         overlay.table.clicked.connect(self.resume_table)
         self.session = SessionTab()
         self.learn = LearnTab()
-        for w in (self.game_tab, self.trainer, self.session, self.learn):
+        from .session_ui import LiveSession
+        self.live_session = LiveSession()
+        for w in (self.game_tab, self.trainer, self.session, self.learn, self.live_session):
             self.tabs.addWidget(w)
         lay.addWidget(self.tabs, 1)
         self.setCentralWidget(central)

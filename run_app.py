@@ -22,7 +22,7 @@ def selftest() -> int:
     theme.apply("light")
     w = MainWindow()
     w.show()
-    for i in range(4):                              # все разделы
+    for i in range(w.tabs.count()):  # все разделы
         w.tabs.setCurrentIndex(i)
         app.processEvents()
     t = w.trainer

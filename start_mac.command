@@ -11,7 +11,7 @@ fi
 echo "Проверяю библиотеки..."
 uv pip install --quiet --python .venv/bin/python -r requirements.txt
 # Солвер на Rust: собирается, только если на компьютере есть Rust; без него приложение тоже работает.
-if ! .venv/bin/python -c "import solver_rs; assert solver_rs.SOLVER_REVISION >= 3" 2>/dev/null && command -v cargo >/dev/null; then
+if ! .venv/bin/python -c "import solver_rs; assert solver_rs.SOLVER_REVISION >= 4" 2>/dev/null && command -v cargo >/dev/null; then
   echo "Собираю солвер на Rust — это нужно один раз..."
   uv pip install --quiet --python .venv/bin/python maturin
   .venv/bin/python -m maturin build --release -m solver_rs/Cargo.toml -o solver_rs/dist -i .venv/bin/python

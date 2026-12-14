@@ -101,6 +101,7 @@ class GameState(BaseModel):
         default=None, description="Явно заданная позиция относительно оппонента (для столов больше шести игроков)")
     preflop_actions: str | None = Field(
         default=None, description="Префлоп-действия до героя в нотации PokerBench: 'UTG/2.0bb/BTN/call'")
+    response_bias: float = Field(default=0, ge=-1, le=1)
     villain_adj: Adjust | None = Field(default=None, description="Поправки на профиль оппонента")
 
     @field_validator("hero_cards", "board", mode="before")

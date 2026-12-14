@@ -23,7 +23,7 @@ uv pip install --quiet --python ".venv\Scripts\python.exe" -r requirements.txt
 if errorlevel 1 goto :fail
 
 rem Солвер на Rust: собирается, только если на компьютере есть Rust; без него приложение тоже работает.
-".venv\Scripts\python.exe" -c "import solver_rs; assert solver_rs.SOLVER_REVISION >= 3" >nul 2>nul
+".venv\Scripts\python.exe" -c "import solver_rs; assert solver_rs.SOLVER_REVISION >= 4" >nul 2>nul
 if errorlevel 1 (
     where cargo >nul 2>nul
     if not errorlevel 1 (

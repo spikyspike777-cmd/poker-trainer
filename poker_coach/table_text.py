@@ -85,6 +85,13 @@ def apply_text(reading, rows, shape):
     if in_bb:
         reading.blind = 1.0
     for s in reading.seats:
+        # Only accept a single name-shaped token in the seat header.
+        names = [t for x, y, t, score in items if abs(x-s.x) < 110*unit and
+                 -50*unit < y-s.y < 8*unit and score >= .9 and
+                 re.fullmatch(r"[\w.-]{2,24}", t) and any(c.isalpha() for c in t)
+                 and t.lower() not in ("fold", "call", "raise", "bet", "check", "all-in", "dealer", "bb")]
+        if len(names) == 1:
+            s.nickname = names[0]
         value = near(s.x, s.y + 23 * unit, 80, 19)
         if value is not None:
             s.stack = value

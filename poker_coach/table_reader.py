@@ -20,6 +20,7 @@ class Seat:
     dealer: bool = False
     position: str = ""
     hero: bool = False
+    nickname: str = ""
 
 
 def number(text):
