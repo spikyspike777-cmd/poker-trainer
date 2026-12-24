@@ -105,7 +105,7 @@ def inspect(parent, a, initial_key=None):
     grid.setVerticalSpacing(12)
     grid.setHorizontalSpacing(12)
     col.addLayout(grid)
-    for j, name in enumerate(("Ход", "" if a.modeled else "Частота", "EV", "От лучшего")):
+    for j, name in enumerate(("Ход", "Частота" if a.has_frequencies else "", "EV", "От лучшего")):
         grid.addWidget(label(name, "caption"), 0, j)
     pal = current()
     for i, (kind, amount, freq, ev) in enumerate(rows):
@@ -114,7 +114,7 @@ def inspect(parent, a, initial_key=None):
             name += f" {amount:g}"
         gap = ev - rows[0][3]
         grid.addWidget(QLabel(name), 2 * i + 1, 0)
-        if not a.modeled:
+        if a.has_frequencies:
             grid.addWidget(QLabel(f"{freq:.1%}"), 2 * i + 1, 1)
         value = QLabel(f"{ev:+.3f}")
         value.setStyleSheet("color:" + (pal.green if abs(gap) < 1e-6 else pal.text))
@@ -131,6 +131,10 @@ def inspect(parent, a, initial_key=None):
         grid.addWidget(bar, 2 * i + 2, 0, 1, 4)
     if not rows:
         col.addWidget(label("Для этого решения нет оценок EV.", "caption"))
+    if a.sensitivity:
+        col.addWidget(label("Чувствительность · отрыв двух лучших EV", "caption"))
+        for text in a.sensitivity:
+            col.addWidget(label(text, "caption", wrap=True))
     col.addStretch()
     col.addWidget(
         label(
@@ -142,6 +146,11 @@ def inspect(parent, a, initial_key=None):
             + (
                 " Справа показана ваша рука. Карта слева усредняет EV стратегии по мастям с учётом весов. На флопе используется выборка выходов."
                 if a.hand_ev
+                else ""
+            )
+            + (
+                " Частоты относятся к группе похожих рук. EV рассчитано для ваших карт."
+                if a.has_frequencies and a.source.startswith("Мультивей · MCCFR+")
                 else ""
             )
             + (" Модель фолда и колла без дальнейших ставок." if a.modeled else ""),

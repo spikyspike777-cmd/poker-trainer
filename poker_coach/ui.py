@@ -1295,7 +1295,7 @@ class TrainerTab(QWidget):
                 if a.all_actions:
                     for move, amount, freq, ev in a.all_actions:
                         if move in ("bet", "raise", "allin") and amount is not None and abs(amount-size) < 1e-5:
-                            if not a.modeled:
+                            if a.has_frequencies:
                                 note += f" · частота {freq:.1%}"
                             note += f" · EV {ev:+.2f} {a.unit}"
                             break
@@ -1972,9 +1972,11 @@ class MainWindow(QMainWindow):
         self.solve_mode = QComboBox()
         for key, profile in PROFILES.items():
             self.solve_mode.addItem(profile.title, key)
-            self.solve_mode.setItemData(self.solve_mode.count() - 1,
-                f"Цель ≤ {profile.tolerance:.1%} банка · до {profile.iterations[0]} / "
-                f"{profile.iterations[1]} / {profile.iterations[2]} итераций", Qt.ItemDataRole.ToolTipRole)
+            flop, turn, river = profile.iterations
+            hint = f"Цель ≤ {profile.tolerance:.1%} банка · до {flop} / {turn} / {river} итераций"
+            if key in ("accurate", "maximum"):
+                hint += f" · до {2 * turn} на тёрне при ререйзах с перебором риверов"
+            self.solve_mode.setItemData(self.solve_mode.count() - 1, hint, Qt.ItemDataRole.ToolTipRole)
         self.solve_mode.setCurrentIndex(self.solve_mode.findData(self.calculation.mode))
         sl.addWidget(self.solve_mode)
         self.extended = Switch("Лимит ×2")
@@ -2038,8 +2040,10 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Расчёт", "Дождитесь завершения хода за игровым столом.")
             return
         self.calculation = settings
-        self.rake_button.setText(f"Рейк · {settings.rake_pct:g}%" if settings.rake_pct else "Настроить рейк")
-        self.rake_button.setToolTip(settings.rake_label + " · изменить условия покер-рума")
+        self.rake_button.setText(
+            f"Настройки · рейк {settings.rake_pct:g}%" if settings.rake_pct else "Настройки и рейк"
+        )
+        self.rake_button.setToolTip(settings.rake_label + " · настройки солвера и покер-рума")
         self.trainer.calculation = self.live_session.calculation = settings
         self.game_tab.game.calculation = self.session.calculation = settings
         if initial:
@@ -2056,9 +2060,38 @@ class MainWindow(QMainWindow):
 
     def edit_rake(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Рейк покер-рума")
-        dialog.setMinimumWidth(380)
+        dialog.setWindowTitle("Настройки солвера")
+        dialog.setMinimumWidth(465)
         layout = QVBoxLayout(dialog)
+        layout.addWidget(label("Расчёт решений", "section"))
+        controls = {}
+        for key, title, note in (
+            (
+                "multiway_cfr",
+                "Мультивей MCCFR+ во всех режимах",
+                "Игра до ривера для 3–9 игроков по фишкам. В точном и максимальном режимах включена автоматически.",
+            ),
+            (
+                "turn_net",
+                "Нейросеть на тёрне",
+                "Экспериментальный режим один на один без рейка. Заменяет перебор риверов и отключает проверку сходимости.",
+            ),
+            (
+                "sensitivity",
+                "Проверять чувствительность ±10%",
+                "До шести дополнительных расчётов с изменением банка, стека и колла. Результаты в «Диапазоны и EV».",
+            ),
+            (
+                "disk_cache",
+                "Сохранять расчёты на диске",
+                "До 64 МБ в локальном кэше. Расчёты и карты хранятся без шифрования.",
+            ),
+        ):
+            toggle = Switch(title)
+            toggle.setChecked(getattr(self.calculation, key))
+            controls[key] = toggle
+            layout.addWidget(toggle)
+            layout.addWidget(label(note, "caption", wrap=True))
         layout.addWidget(label("Рейк покер-рума", "section"))
         form = QFormLayout()
         rate, cap = QDoubleSpinBox(), QDoubleSpinBox()
@@ -2086,8 +2119,15 @@ class MainWindow(QMainWindow):
         row.addWidget(apply)
         layout.addLayout(row)
         if dialog.exec():
-            self.apply_calculation(Calculation(mode=self.calculation.mode, extended=self.calculation.extended, rake_pct=rate.value(),
-                                               cap_bb=cap.value() or None))
+            self.apply_calculation(
+                Calculation(
+                    mode=self.calculation.mode,
+                    extended=self.calculation.extended,
+                    rake_pct=rate.value(),
+                    cap_bb=cap.value() or None,
+                    **{k: b.isChecked() for k, b in controls.items()},
+                )
+            )
         dialog.deleteLater()
 
     def toggle_overlay(self, source):

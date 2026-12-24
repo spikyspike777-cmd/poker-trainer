@@ -30,6 +30,10 @@ class Calculation(BaseModel):
     model_config = ConfigDict(frozen=True, allow_inf_nan=False)
     mode: Mode = "standard"
     extended: bool = False
+    multiway_cfr: bool = False
+    turn_net: bool = False
+    disk_cache: bool = False
+    sensitivity: bool = False
     rake_pct: float = Field(0, ge=0, lt=100)
     cap_bb: float | None = Field(None, gt=0)
 

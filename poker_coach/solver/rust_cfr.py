@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import random
 from copy import copy
+from functools import lru_cache
 
 import eval7
 
@@ -21,6 +22,13 @@ try:
         solver_rs = None
 except ImportError:                      # расширение не собрано
     solver_rs = None
+
+@lru_cache(maxsize=1)
+def _bundled_turn_net():
+    from .. import valuenet
+
+    return valuenet.load()
+
 
 _KINDS = {0: "fold", 1: "check", 2: "call", 3: "bet", 4: "raise", 5: "allin"}
 CHECK, CALL, BET = (1, 0.0), (2, 0.0), 3
@@ -171,6 +179,14 @@ class RustCFR:
             shows += [board + [t, r] for r in rivers]
         return shows, cards, nexts, weights, -1
 
+    def _network(self, street):
+        cfg = self.calculation
+        if street != 4 or (cfg and cfg.rake_pct):
+            return None
+        if self.value_net is not None:
+            return self.value_net
+        return _bundled_turn_net() if cfg and cfg.turn_net else None
+
     def _run(self, board, ranges, weights, pot, stack, extra, lead, hero_p, hero_i, path, want_reach=False,
              want_expl=False, want_all=False, response_lock=None, requested_size=None):
         board = list(board)
@@ -187,7 +203,7 @@ class RustCFR:
                    [0, 0], self.flop_iterations)
         sizes, root_raise, deeper_sizes, deeper_raise, iters = cfg
         settings = self.calculation
-        net = self.value_net if n == 4 and not (settings and settings.rake_pct) else None
+        net = self._network(n)
         raises, rake, tolerance = (), None, 0.
         if settings:
             prof = settings.profile
@@ -197,12 +213,27 @@ class RustCFR:
             raises = prof.raises
             tolerance = prof.tolerance if net is None else 0.
             rake = (settings.rake_pct / 100, settings.cap_bb or pot + 2 * stack)
-            # Only the current street branches over several raise sizes. Keep
-            # sampled continuation trees compact, especially at deep stacks.
-            if n == 4 and settings.mode in ("accurate", "maximum"):
-                deeper_sizes = [[.5, 1.25]]
-            if n == 3 and settings.mode == "maximum" and max(map(len, ranges)) <= 150:
-                deeper_sizes = [[.33, .75], [.75]]
+            # Bound dense future trees by the range widths. A river
+            # subtree is allocated per path *and* chance outcome.
+            if n < 5 and settings.mode in ("accurate", "maximum"):
+                width = max(map(len, ranges))
+                maximum = settings.mode == "maximum"
+                if n == 4:
+                    deeper_sizes = [[0.33, 0.75, 1.25] if maximum and width <= 240 else [0.5, 1.25]]
+                    if width <= 180:
+                        root_raise = 2
+                        if net is None:
+                            # More traversals for the extra raise level, still
+                            # subject to the same early stopping threshold.
+                            iters *= 2
+                elif width <= (100 if maximum else 180):
+                    deeper_sizes = [[0.33, 0.75], [0.75]]
+                    if maximum and width <= 45:
+                        deeper_raise = [1, 0]
+                    elif not maximum and width <= 90:
+                        deeper_sizes[1] = [0.5, 1.25]
+                elif maximum and width <= 240:
+                    deeper_sizes[0] = [0.33, 0.75]
         key = (tuple(board), tuple(ranges[0]), tuple(ranges[1]), tuple(weights[0]), tuple(weights[1]),
                pot, stack, extra, lead, hero_p, hero_i, tuple(path), want_reach, want_expl, want_all, iters,
                self.flop_cards, self.flop_sampling, self.flop_seed, self.alternate, self.quadratic, id(net), response_lock,
@@ -281,7 +312,7 @@ class RustCFR:
         if sum(w) <= 0:
             raise ValueError("После исключения блокеров у линии нет положительного веса")
         name = self.name + (" · ограничение ответов соперника" if lock else "")
-        if len(spot.board) == 4 and self.value_net is not None and not (self.calculation and self.calculation.rake_pct):
+        if self._network(len(spot.board)) is not None:
             name += " с нейросетевой оценкой ривера"
         by_hand = {}
         if spot.collect_ev:

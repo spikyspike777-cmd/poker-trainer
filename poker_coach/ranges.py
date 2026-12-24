@@ -325,7 +325,7 @@ def missing_history(state):
                 not any(st != state.street for st, _, _ in state.history))
 
 
-def line_weights(state):
+def _paths(state):
     """Approximate posterior over preflop paths, integrating unknown earlier bet sizes."""
     from math import exp, log
 
@@ -339,11 +339,18 @@ def line_weights(state):
         and POSITIONS.index(state.hero_pos) < POSITIONS.index(state.villain_pos)
     ):
         three = min(0.55, max(0.04, state.villain_adj.three_bet * 2.4))
-    # Pot multipliers of a checked street or a called 1/3, 3/4 or pot-sized bet.
-    paths = [(1.0, 1.0)]
-    for _ in range(len(state.board) - 3):
+    from .calculation import texture
+
+    paths = [(1.0, 1.0, ())]
+    board = to_eval7(state.board)
+    for count in range(3, len(board)):
+        # Only the public board as it was on that street is available.
+        wet = texture(board[:count]) == "wet"
+        priors = (0.32, 0.18, 0.28, 0.16, 0.06) if wet else (0.42, 0.28, 0.19, 0.08, 0.03)
         paths = [
-            (x * m, w * q) for x, w in paths for m, q in ((1.0, 0.4), (1.66, 0.25), (2.5, 0.25), (3.0, 0.1))
+            (x * (1 + 2 * size), w * q, (*sizes, size))
+            for x, w, sizes in paths
+            for size, q in zip((0.0, 1 / 3, 0.75, 1.0, 1.5), priors)
         ]
     probs = {}
     for key, base, prior in (
@@ -355,11 +362,29 @@ def line_weights(state):
         if key == "four" and depth < 16:
             continue
         center = min(base, max(2.0, depth * 1.35))
-        probs[key] = prior * sum(w * exp(-0.5 * (log(pot / (center * x)) / 0.32) ** 2) for x, w in paths)
+        for x, w, sizes in paths:
+            probs[key, sizes] = prior * w * exp(-0.5 * (log(pot / (center * x)) / 0.32) ** 2)
     total = sum(probs.values())
     if not total:
-        return {"open": 1.0}
+        return {("open", (0.0,) * max(0, len(board) - 3)): 1.0}
     return {k: v / total for k, v in probs.items()}
+
+
+def line_weights(state):
+    result = {}
+    for (line, _), weight in _paths(state).items():
+        result[line] = result.get(line, 0.0) + weight
+    return result
+
+
+def _street_pressure(state):
+    # A large river pot may come from preflop raises or from later
+    # barrels. Integrate each street separately, retaining check-throughs.
+    pressures = [0.0] * (len(state.board) - 3)
+    for (_, sizes), weight in _paths(state).items():
+        for i, size in enumerate(sizes):
+            pressures[i] += weight * size / (0.35 + size)
+    return pressures
 
 
 def three_bet_share(state):
@@ -410,20 +435,19 @@ def inferred_starts(state):
 def _past_weights(combos, weights, board, state):
     # Smooth likelihood of continuing on *previous* boards, with a nonzero
     # floor for checks/bluffs. No current-street bet or private hero blockers.
-    pot = state.pot - state.to_call - 2 * state.hero_invested
-    base = (
-        sum(
-            {"limp": 2.4, "open": 5.6, "three": 18.5, "four": 43.0}[k] * w
-            for k, w in line_weights(state).items()
-        )
-        if state.infer_line
-        else (18.5 if state.preflop_line in (L.HERO_3BET_VILLAIN_CALL, L.VILLAIN_3BET_HERO_CALL) else 5.5)
-    )
-    pressure = max(0., min(1., (pot / base - 1.) / max(1, len(board) - 3)))
-    if not pressure or len(board) <= 3:
+    if len(board) <= 3:
+        return weights
+    if state.infer_line:
+        pressures = _street_pressure(state)
+    else:
+        pot = state.pot - state.to_call - 2 * state.hero_invested
+        base = 18.5 if state.preflop_line in (L.HERO_3BET_VILLAIN_CALL, L.VILLAIN_3BET_HERO_CALL) else 5.5
+        pressure = max(0.0, min(1.0, (pot / base - 1.0) / (len(board) - 3)))
+        pressures = [pressure] * (len(board) - 3)
+    if not any(pressures):
         return weights
     out = list(weights)
-    for count in range(3, len(board)):
+    for count,pressure in enumerate(pressures,3):
         past = board[:count]
         values = [eval7.evaluate([*c, *past]) for c in combos]
         mass = {}

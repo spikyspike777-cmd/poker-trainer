@@ -38,6 +38,7 @@ class Analysis:
     converged: bool | None = None
     diagnostics: str = ""
     modeled: bool = False
+    sensitivity: list[str] = field(default_factory=list)
     hero_key: str = ""
     hand_ev: dict[str, tuple[float, float]] = field(default_factory=dict)
     unit: str = "BB"
@@ -45,6 +46,10 @@ class Analysis:
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
     # ^ смешанная стратегия солвера: (действие, размер, частота, EV в bb)
+
+    @property
+    def has_frequencies(self) -> bool:
+        return not self.modeled and any(f > 0 for _, _, f, _ in self.all_actions)
 
     @property
     def headline(self) -> str:
@@ -83,10 +88,27 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     if fast:
         token = ranges.fast_mode.set(True)
         try:
-            settings = state.calculation.model_copy(update={"mode": "fast", "extended": False})
+            settings = state.calculation.model_copy(update={"mode": "fast", "extended": False, "disk_cache":False, "sensitivity":False,"multiway_cfr":False,"turn_net":False})
             return analyze(state.model_copy(update={"calculation": settings}), use_table, heuristic=heuristic)
         finally:
             ranges.fast_mode.reset(token)
+    cfg = state.calculation
+    if not heuristic and (state.board or state.contest) and (cfg.sensitivity or cfg.disk_cache):
+        from .solver import storage, sensitivity
+
+        def compute(query):
+            local = cfg.model_copy(update={"sensitivity": False, "disk_cache": False})
+            return analyze(query.model_copy(update={"calculation": local}), use_table)
+
+        def run(query):
+            if cfg.disk_cache:
+                return storage.remember(query, SOLVER, use_table, lambda: compute(query))
+            return compute(query)
+
+        base = run(state)
+        if cfg.sensitivity and base.all_actions:
+            return sensitivity.check(state, base, run)
+        return base
     if state.contest is not None:
         from .contest import estimate
 

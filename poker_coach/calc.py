@@ -143,6 +143,38 @@ def joint_deals(hero, ranges, board, iters, seed=0, weights=None):
         pools.append((live, list(accumulate(mass))))
     deck = [c for c in eval7.Deck().cards if c not in dead]
     need = 5 - len(board)
+    if len(pools) >= 7:
+        # Many tight ranges can require hundreds of trials per valid deal.
+        # Vectorize whole-deal rejection, keeping independent products and
+        # seat order. One bit per physical card fits in a uint64.
+        import numpy as np
+
+        random_state = np.random.default_rng(seed)
+        masks = [
+            np.array([sum(1 << (4 * c.rank + c.suit) for c in h) for h in hs], dtype=np.uint64)
+            for hs, _ in pools
+        ]
+        remaining = iters
+        for _ in range(max(1, (iters * 1024 + 8191) // 8192)):
+            used = np.zeros(8192, dtype=np.uint64)
+            valid = np.ones(8192, dtype=bool)
+            picks = []
+            for (_, cdf), mask in zip(pools, masks):
+                index = np.searchsorted(cdf, random_state.random(8192) * cdf[-1], side="right").clip(
+                    max=len(cdf) - 1
+                )
+                cards = mask[index]
+                valid &= (used & cards) == 0
+                used |= cards
+                picks.append(index)
+            for i in np.flatnonzero(valid)[:remaining]:
+                hands = [hs[idx[i]] for (hs, _), idx in zip(pools, picks)]
+                seen = {card for h in hands for card in h}
+                yield hands, list(board) + rng.sample([c for c in deck if c not in seen], need)
+                remaining -= 1
+            if remaining == 0:
+                return
+        raise ValueError("Слишком мало совместимых рук. Проверьте диапазоны игроков")
     done = 0
     for _ in range(max(500, iters * 100)):
         hands, used = [], set()

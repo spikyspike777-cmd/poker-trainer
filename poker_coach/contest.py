@@ -1,4 +1,4 @@
-"""One betting decision followed by showdown. All money except prizes is in BB."""
+"""Multiway and tournament decisions. All money except prizes is in BB."""
 
 from __future__ import annotations
 
@@ -211,6 +211,26 @@ def estimate(state, a, preview=False):
         raise ValueError("Проверьте число активных соперников")
     hero_cards, board = to_eval7(state.hero_cards), to_eval7(state.board)
     n = 400 if preview else SAMPLES[state.calculation.mode] * (2 if state.calculation.extended else 1)
+    use_cfr = state.calculation.multiway_cfr or state.calculation.mode in ("accurate", "maximum")
+    fallback = ""
+    if (
+        board
+        and use_cfr
+        and not preview
+        and len(players) > 2
+        and not table.payouts
+        and sum(p.stack > 0 for p in players) > 1
+    ):
+        from .solver.rust_cfr import solver_rs
+        from .solver import multiway
+
+        if hasattr(solver_rs, "multiway"):
+            try:
+                return multiway.solve(state, a, players, list(candidates(state, players, high)), n)
+            except ValueError as exc:
+                fallback = f"MCCFR+ недоступен для этой позиции · {exc}"
+        else:
+            fallback = "Для MCCFR+ обновите расширение Rust до ревизии 6."
     views = [player_range(state, p, i) for i, p in enumerate(players[1:], 1)]
     a.villain, a.opponents = views[0], [(p.name, v) for p, v in zip(players[1:], views)]
     scores = np.empty((n, len(players)), dtype=np.int64)
@@ -339,6 +359,8 @@ def estimate(state, a, preview=False):
         "Модель одного решения. Ответы соперников — фолд или колл, затем вскрытие без новых ставок. "
         "Учитываются разные стеки и побочные банки."
     )
+    if fallback:
+        a.reasons.append(fallback)
     if not board:
         a.reasons.append(
             "Префлоп · продолжения по чартам с учётом позиции и доступной суммы колла. Ререйзы сведены к коллам."

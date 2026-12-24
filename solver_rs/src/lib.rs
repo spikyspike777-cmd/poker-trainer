@@ -7,6 +7,7 @@
 //! Вскрытие считается за O(n) на узел: руки отсортированы по силе, а пересечения по картам
 //! вычитаются через суммы «по карте».
 
+mod multiway;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
@@ -89,6 +90,14 @@ fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg:
                 let to = opp * mult;
                 targets.push(if to > 0.6 * stack { stack } else { to });
             }
+        }
+        // Preserve the usual 3x option, but offer a pot-relative re-raise
+        // when there is room to play another bet behind.
+        if raises > 0 && raises < cfg.max_raises && cfg.raises.len() >= 2 {
+            let after_call = t.pot + 2.0 * opp;
+            let fraction = if stack - opp < 1.5 * after_call { 0.5 } else { 0.75 };
+            let to = ((opp + fraction * after_call) * 10.0).round() / 10.0;
+            targets.push(if to >= stack * 0.8 {stack} else {to.max(2.0 * opp - me).min(stack)});
         }
         // Keep played and requested sizes exact even if the preset would shove.
         if let Some(amount) = observed { targets.push(amount); }
@@ -309,6 +318,39 @@ fn has(h: (u8, u8), card: u8) -> bool {
     h.0 == card || h.1 == card
 }
 
+// Reuse compatibility storage. No horizontal reductions, so order of
+// accumulation and rounding are identical on scalar and SIMD paths.
+fn payoff_vector(mut out: Vec<f64>, win: &[f64], lose: &[f64], pot: f64, c: f64) -> Vec<f64> {
+    let mut start = 0;
+    #[cfg(target_arch="x86_64")]
+    if out.len() >= 16 && std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: gated CPU feature. chunks_exact guarantees four elements
+        // for every load and store, even with an unaligned allocator.
+        start = unsafe { payoff_avx2(&mut out, win, lose, pot, c) };
+    }
+    for i in start..out.len() {
+        out[i] = (pot+c)*win[i] - c*lose[i] + pot/2.0*(out[i]-win[i]-lose[i]);
+    }
+    out
+}
+
+#[cfg(target_arch="x86_64")]
+#[target_feature(enable="avx2")]
+unsafe fn payoff_avx2(out: &mut [f64], win: &[f64], lose: &[f64], pot: f64, c: f64) -> usize {
+    use std::arch::x86_64::*;
+    let (a,b,h) = (_mm256_set1_pd(pot+c), _mm256_set1_pd(c), _mm256_set1_pd(pot/2.));
+    let mut n = 0;
+    for ((o,w),l) in out.chunks_exact_mut(4).zip(win.chunks_exact(4)).zip(lose.chunks_exact(4)) {
+        let w = _mm256_loadu_pd(w.as_ptr());
+        let l = _mm256_loadu_pd(l.as_ptr());
+        let ties = _mm256_sub_pd(_mm256_sub_pd(_mm256_loadu_pd(o.as_ptr()), w), l);
+        let decisive = _mm256_sub_pd(_mm256_mul_pd(a,w), _mm256_mul_pd(b,l));
+        _mm256_storeu_pd(o.as_mut_ptr(), _mm256_add_pd(decisive,_mm256_mul_pd(h,ties)));
+        n+=4;
+    }
+    n
+}
+
 impl Ctx {
     fn fee(&self, pot: f64) -> f64 {
         (pot * self.rake.0).min(self.rake.1)
@@ -323,6 +365,22 @@ impl Ctx {
                    after: Next, deeper: &[StreetCfg], observed: &[f64]) -> Street {
         let n = [self.n(0), self.n(1)];
         let root = board.len() == self.root_len;
+        // Adapt future sizings only in application profiles. Benchmarks and
+        // training targets with explicit fixed trees must stay reproducible.
+        let adjusted;
+        let sizes = if !root && self.root_raises.len() >= 2 && !sizes.is_empty() {
+            let last = *board.last().unwrap();
+            let paired = board[..board.len()-1].iter().any(|c| c/4 == last/4);
+            let flush = board.iter().filter(|c| *c%4 == last%4).count() >= 3;
+            adjusted = if stack <= pot * 1.5 {
+                vec![0.33, 0.66]
+            } else if paired || flush {
+                vec![0.33, 0.75, 1.25]
+            } else {
+                vec![0.75, 1.25, 0.5]
+            };
+            &adjusted[..sizes.len().min(adjusted.len())]
+        } else { sizes };
         let tree = build(pot, stack, sizes, extra, lead, &Cfg {
             raise_mult: self.raise_mult, max_raises, observed,
             raises: if root { &self.root_raises } else { &[] },
@@ -348,7 +406,8 @@ impl Ctx {
                     }
                     let row: Vec<Street> = self.deals[d]
                         .next
-                        .iter()
+                        .par_iter()
+                        .with_min_len(4)
                         .zip(&self.deals[d].cards)
                         .map(|(nx, card)| {
                             let mut b = board.to_vec();
@@ -597,9 +656,7 @@ impl Ctx {
     fn show_value(&self, sh: &Show, me: usize, pot: f64, c: f64, opp: &[f64]) -> Vec<f64> {
         let comp = self.compat(me, opp);
         let (win, lose) = self.win_lose(me, sh, opp);
-        (0..self.n(me))
-            .map(|h| (pot + c) * win[h] - c * lose[h] + pot / 2.0 * (comp[h] - win[h] - lose[h]))
-            .collect()
+        payoff_vector(comp, &win, &lose, pot, c)
     }
 
     fn fold(&self, folder: usize, pot: f64, c: [f64; 2], r0: &[f64], r1: &[f64]) -> Util {
@@ -1037,8 +1094,8 @@ fn solve(
         requested: requested_size.map(|to| (last, to.min(stack))),
     };
     let extra = observed.first().copied().unwrap_or(extra_bet);
-    let mut root = ctx.make_street(&board, pot, stack, &sizes, extra, oop_can_lead, root_raises,
-                                   to_next(root_next), &deeper, &observed);
+    let mut root = py.allow_threads(|| ctx.make_street(&board, pot, stack, &sizes, extra,
+        oop_can_lead, root_raises, to_next(root_next), &deeper, &observed));
 
     let mut expl = -1.0;
     let mut used = iterations;
@@ -1191,7 +1248,8 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 5)?;
+    m.add("SOLVER_REVISION", 6)?;
+    m.add_function(wrap_pyfunction!(multiway::multiway, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_class::<ValueNet>()?;
     m.add_function(wrap_pyfunction!(leaf_features, m)?)?;
