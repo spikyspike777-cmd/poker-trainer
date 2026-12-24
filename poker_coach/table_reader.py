@@ -26,16 +26,20 @@ class Seat:
 def number(text):
     """Parse 1,250.50 / 1 250,50 / 1250 BB, without conflating the units."""
     text = re.sub(r"(?i)[$€£₽\s]|bb$|бб$", "", text.strip())
+    suffix = text[-1:].lower()
+    multiplier = {"k": 1_000, "к": 1_000, "m": 1_000_000, "м": 1_000_000}.get(suffix, 1)
+    if multiplier > 1:
+        text = text[:-1]
     if len(text) > 16 or not re.fullmatch(r"\d+(?:[.,]\d+)*", text):
         return None
     parts = re.split("[.,]", text)
     if len(parts) == 1:
-        return float(text)
+        return float(text) * multiplier
     decimal = len(parts[-1]) <= 2 or parts[0] == "0"
     whole = parts[:-1] if decimal else parts
     if any(len(part) != 3 for part in whole[1:]):
         return None
-    return float("".join(whole) + ("." + parts[-1] if decimal else ""))
+    return float("".join(whole) + ("." + parts[-1] if decimal else "")) * multiplier
 
 
 def read_amount(rgb, x, y, width, height, *, pot=False, muted=False):

@@ -88,3 +88,18 @@ def test_stack_and_controls():
     hits = [vision.CardHit(c,1,(x,30,20,20),0,100,(x,30,70,100)) for c,x in [('Th',25),('As',100)]]
     assert vision.read_stack(a,hits,['Th','As']) == 1550
     assert vision.read_controls(a,hits,[]) == (50,250)
+
+
+def test_no_stack_from_mixed_alphabet_pot(monkeypatch):
+    import numpy as np
+    hits = [vision.CardHit(card, .95, (x, 60, 16, 20), 0, 50, (x, 60, 35, 50))
+            for card, x in zip(["As", "Kh"], (50, 90))]
+    monkeypatch.setattr(vision, "_numbers", lambda *args: [(80, .96, 85, 55, "рot.80")])
+    assert vision.read_stack(np.zeros((200, 200, 3)), hits, ["As", "Kh"]) is None
+
+
+def test_suit_network_cannot_override_clear_template(monkeypatch):
+    import numpy as np
+    monkeypatch.setattr(vision, "_best", lambda *args, **kw: ("c", .92, .13))
+    monkeypatch.setattr(vision.table_net, "classify", lambda gray: ("s", .99))
+    assert vision.classify_suit(np.zeros((20, 20)), np.array([10, 10, 10]))[0] == "c"

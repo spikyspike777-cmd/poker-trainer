@@ -236,6 +236,11 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         raise ValueError("Повтор карты на снимке")
     if seats and not all(s.position for s in seats):
         notes.append("Позиции определены частично. Укажите дилера в разделе «Банк и позиции»")
+    observed = any(p.active and not p.hero for p in seats)
+    anchored = seats and seats[t["hero"]].hero and all(
+        not src.nickname or not dst["name"] or src.nickname == dst["name"]
+        for src, dst in zip(seats, t["seats"])
+    )
     for i, src in enumerate(seats):
         dst = t["seats"][i]
         prefix = f"{i}."
@@ -251,8 +256,12 @@ def merge(old, r, blind, *, replace=False, unpin=False):
             put(dst, "pos", src.position, prefix)
         if src.position and src.position == r.villain_pos and i != t["hero"]:
             put(t, "villain", i)
-        if not old["seen"] and not old["events"] and any(p.active and not p.hero for p in seats):
-            put(dst, "active", src.active or src.hero, prefix)
+        if observed and not old["seen"] and not old["events"]:
+            put(dst, "active", src.active or i == t["hero"], prefix)
+        elif observed and anchored and i != t["hero"] and dst["active"] and not src.active:
+            put(dst, "active", False, prefix)
+            if not dst["active"]:
+                notes.append(f"{title(t, i)} · на снимке не видно карт. Проверьте фолд")
     put(t["seats"][t["hero"]], "stack", bb(r.stack), f"{t['hero']}.")
     put(t, "pot", bb(r.pot))
     due = max(s["bet"] for s in t["seats"]) - t["seats"][t["hero"]]["bet"]

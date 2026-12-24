@@ -214,3 +214,20 @@ def test_real_dialog_flow(tmp_path):
         fn()
     assert tab.hid == 2
     tab.close()
+
+
+def test_confirmed_fold_on_following_screenshot():
+    r = reading()
+    r.seats[1].position = "SB"
+    r.seats.append(Seat(4, 14, 900, 0, True, False, "BB", False, "Pat"))
+    t, _, _ = live.merge(live.fresh(), r, 10)
+    assert len(live.state(t).extra_villains) == 1
+    r.seats[2].active = False
+    updated, notes, _ = live.merge(t, r, 10)
+    assert not live.state(updated).extra_villains
+    assert any("фолд" in note for note in notes)
+    t["pins"] = ["1.active", "2.active"]
+    assert live.merge(t, r, 10)[0]["seats"] == t["seats"]
+    r.seats[1].active = False
+    t["pins"] = []
+    assert live.merge(t, r, 10)[0]["seats"] == t["seats"]

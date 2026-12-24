@@ -132,3 +132,38 @@ def test_seat_selection_uses_contributions():
     seats[2].bet = 5
     select_hand(r, ["As", "5d"])
     assert r.villain_pos == ""
+
+
+def test_split_amount_and_abbreviations():
+    def item(x, y, text):
+        return ([[x, y]] * 4, text, .98)
+
+    r = vision.Reading(seats=[Seat(500, 700)])
+    rows = [item(850, 410, "Общий банк:"), item(985, 410, "12,5 ББ"),
+            item(500, 723, "1.25K"), item(1100, 900, "Колл 2,5 ББ")]
+    table_text.apply_text(r, rows, (1080, 1920))
+    assert (r.blind, r.pot, r.to_call, r.seats[0].stack) == (1, 12.5, 2.5, 1250)
+    assert number("1.2M") == 1200000
+    assert number("12KK") is None
+
+
+def test_unknown_layout_uses_separate_nickname_and_stack_rows():
+    def item(x, y, text):
+        return ([[x, y]] * 4, text, .98)
+
+    hand = ["As", "Kd"]
+    hits = [vision.CardHit(card, .95, (x, 240, 16, 20), 0, 70, (x, 240, 52, 70))
+            for card, x in zip(hand, (70, 125))]
+    r = vision.Reading(hero=hand, pairs=[hand], cards=hits)
+    rows = [item(110, 340, "River42"), item(110, 360, "81 BB"),
+            item(890, 340, "Lime"), item(890, 360, "52,5 BB"),
+            item(800, 700, "Call"), item(800, 720, "4 BB")]
+    table_text.apply_text(r, rows, (800, 1000))
+    vision.table_reader.select_hand(r, hand)
+    assert [(s.nickname, s.stack, s.hero) for s in r.seats] == [
+        ("River42", 81, True), ("Lime", 52.5, False)]
+    assert r.stack == 81 and r.notes
+    # A single plausible label is not sufficient to rebuild the table.
+    ambiguous = vision.Reading(hero=hand, pairs=[hand], cards=hits)
+    table_text.apply_text(ambiguous, rows[:2], (800, 1000))
+    assert ambiguous.seats == []

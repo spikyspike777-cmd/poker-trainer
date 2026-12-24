@@ -199,9 +199,9 @@ def _hue(rgb: np.ndarray) -> str:
 def classify_suit(gray: np.ndarray, color: np.ndarray) -> tuple[str, float]:
     """Масть по форме значка, уточнённая по цвету. -> (масть, сходство формы)."""
     allowed = {"red": "hd", "blue": "d", "green": "c", "dark": "sc"}.get(_hue(color), SUITS)
-    suit, score, _m = _best(suit_bank(), gray, (24, 24), allowed=allowed)
+    suit, score, margin = _best(suit_bank(), gray, (24, 24), allowed=allowed)
     neural, confidence = table_net.classify(gray)
-    if neural in allowed and confidence > .95 and score < .94:
+    if neural in allowed and confidence > .95 and (score < .7 or margin < .05):
         return neural, max(score, .8)
     return suit, score
 
@@ -373,6 +373,37 @@ def _merge(a: dict, b: dict) -> dict:
     return dict(y0=y0, y1=y1, x0=x0, x1=x1, h=y1 - y0, w=x1 - x0, mask=g > 0.3, gray=g, color=a["color"])
 
 
+def _split_index(c, height):
+    """Отделяем масть, коснувшуюся нижнего края буквы, только при двух уверенных совпадениях."""
+    if not (c["y0"] < .28 * height and .42 * height < c["h"] <= .71 * height
+            and .08 * height < c["w"] < .38 * height):
+        return [c]
+    g = c["gray"]
+    best, parts = .0, [c]
+    for cut in range(int(.42 * len(g)), int(.72 * len(g)), 2):
+        if cut > .42 * height or len(g) - cut > .32 * height:
+            continue
+        if c["mask"][cut].sum() > .54 * c["w"]:
+            continue
+        split = []
+        for start, end in ((0, cut), (cut, len(g))):
+            mask = c["mask"][start:end]
+            xs = np.flatnonzero(mask.any(axis=0))
+            if not len(xs):
+                break
+            left, right = xs[0], xs[-1] + 1
+            split.append(dict(c, gray=g[start:end, left:right], mask=mask[:, left:right],
+                              y0=c["y0"] + start, y1=c["y0"] + end, h=end-start,
+                              x0=c["x0"] + left, x1=c["x0"] + right, w=right-left))
+        if len(split) == 2:
+            _, rank, margin = classify_rank(split[0]["gray"])
+            _, suit = classify_suit(split[1]["gray"], c["color"])
+            score = rank + suit + min(margin, .1)
+            if min(rank, suit) > .67 and score > best:
+                best, parts = score, split
+    return parts
+
+
 def _read_blob(rgb, ink, strength, H):
     """-> [(рамка индекса на увеличенной карте, карта, уверенность)]."""
     lab, objs, _n = _components(ink)
@@ -387,6 +418,7 @@ def _read_blob(rgb, ink, strength, H):
         dil = ndimage.binary_dilation(m, iterations=1)
         comps.append(dict(y0=y0, y1=y1, x0=x0, x1=x1, h=y1 - y0, w=x1 - x0, mask=m,
                           gray=np.where(dil, strength[sl], 0.0), color=np.median(rgb[sl][m], axis=0)))
+    comps = [part for c in comps for part in _split_index(c, H)]
     comps.sort(key=lambda c: c["x0"])
     # «1» и «0» в «10» — два знака рядом: объединяем
     merged, used = [], set()
@@ -425,10 +457,10 @@ def _read_blob(rgb, ink, strength, H):
         for j, c in enumerate(merged):
             if j == i or j in taken or c["h"] < 0.06 * H or c["h"] > 0.32 * H:
                 continue
-            below = (r["y1"] - 2 <= c["y0"] <= r["y1"] + 0.2 * H and c["x0"] < r["x1"] + 0.06 * H
+            below = (r["y1"] - 0.035 * H <= c["y0"] <= r["y1"] + 0.2 * H and c["x0"] < r["x1"] + 0.06 * H
                      and c["x1"] > r["x0"] - 0.06 * H)
             right = (0 <= c["x0"] - r["x1"] <= 0.12 * H
-                     and abs((c["y0"] + c["y1"]) / 2 - (r["y0"] + r["y1"]) / 2) < 0.12 * H)
+                     and abs((c["y0"] + c["y1"]) / 2 - (r["y0"] + r["y1"]) / 2) < 0.16 * H)
             if below or right:
                 cands.append((j, c))
         if not cands:                                  # маленькой масти нет — берём крупную в теле карты
@@ -618,6 +650,12 @@ def _is_call(raw):
     return any(token in raw.translate(str.maketrans("саоі", "caoi")) for token in ("call", "кoлл", "ca11", "caii"))
 
 
+def _is_pot(raw):
+    # Кириллические буквы часто совпадают с латиницей в банке шаблонов.
+    normalized = raw.lower().translate(str.maketrans("рот", "pot"))
+    return "pot" in normalized or "банк" in raw.lower()
+
+
 def read_stack(rgb, hits, hero):
     hand = [h for h in hits if h.card in hero]
     if len(hand) != 2:
@@ -630,7 +668,7 @@ def read_stack(rgb, hits, hero):
     for y0, y1 in [(top-H, top), (bottom, bottom+H)]:
         region = (max(0, cx-H), max(0, y0), cx+H, max(0, y1))
         for value, score, x, y, raw in _numbers(rgb, hits, H, region):
-            if score >= 0.7 and value and not _is_call(raw) and "pot" not in raw:
+            if score >= 0.7 and value and not _is_call(raw) and not _is_pot(raw):
                 candidates.append(("bb" not in raw, abs(cx-x) + min(abs(top-y), abs(bottom-y)), value))
     return min(candidates)[2] if candidates else None
 
@@ -649,7 +687,7 @@ def read_controls(rgb, hits, board):
             if score >= POT_MIN:
                 if _is_call(raw):
                     call = value
-                elif "pot" in raw or "банк" in raw:
+                elif _is_pot(raw):
                     pot = value
     return call, pot
 
