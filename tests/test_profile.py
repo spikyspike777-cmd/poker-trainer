@@ -79,3 +79,18 @@ def test_bots_differ(monkeypatch):
     fold = lambda s: s.folded_to_bet / s.faced_bet
     assert fold(seen["station"]) < 0.15 < 0.3 < fold(seen["nit"])
     assert "редко сбрасывает" in seen["station"].adjust().label
+
+
+def test_station_rarely_folds_even_when_base_strategy_folds():
+    from poker_coach import bots
+
+    rng = random.Random(37)
+    decisions = [
+        bots.restyle(
+            bots.STYLES["station"], rng, preflop=False, kind="fold", to=0,
+            cards=["7h", "2s"], equity=.1, pot=10, cur_bet=4, to_call=4, raises=0,
+        )[0]
+        for _ in range(5000)
+    ]
+    assert set(decisions) == {"call", "fold"}
+    assert 0.05 < decisions.count("fold") / len(decisions) < 0.15

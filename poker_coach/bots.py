@@ -29,7 +29,7 @@ STYLES = {s.key: s for s in [
     Style("nit", "Тайтовый", "Играет мало рук, ставит только с силой, легко сбрасывает.",
           pre_drop=0.55, scared_fold=0.5, slow=0.45),
     Style("station", "Телефон", "Входит в игру слишком часто, почти не сбрасывает и редко ставит сам.",
-          pre_add=0.6, hero_call=0.75, slow=0.5),
+          pre_add=0.6, hero_call=0.90, slow=0.5),
     Style("lag", "Агрессор", "Играет много рук, много ставит и блефует.",
           pre_add=0.4, pre_reraise=0.35, bluff_bet=0.5, bluff_raise=0.2),
 ]}
