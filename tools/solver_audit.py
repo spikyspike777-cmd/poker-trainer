@@ -9,7 +9,8 @@ import subprocess
 
 import eval7
 from compare_ref import REF, idx, node_stats
-from poker_coach.solver import RustCFR
+from poker_coach.calculation import PROFILES, Calculation
+from poker_coach.solver import RustCFR, Spot
 
 
 def cases(street, count, seed):
@@ -60,7 +61,8 @@ def audit(spots, expanded=False):
             turn_iterations=60 if alternate else 120,
         )
         if expanded:
-            solver = RustCFR.accurate()
+            # Keep the fixed reference tree independent of UI profiles and early stopping.
+            solver = RustCFR(bet_sizes=(0.33, 0.75, 1.25), max_raises=2)
             solver.iterations = 300 if alternate else 600
         solver.alternate = alternate
         metrics = []
@@ -141,13 +143,39 @@ def audit_flop(spots):
     )
 
 
+def audit_profiles(spots, rake_pct, cap_bb):
+    """Report within-tree convergence per budget, without requiring the reference binary."""
+    for mode in PROFILES:
+        cfg = Calculation(mode=mode, rake_pct=rake_pct, cap_bb=cap_bb)
+        solver = RustCFR.for_mode(mode).configured(cfg)
+        results = []
+        for board, oop, ip, w0, w1, pot, stack in spots:
+            spot = Spot(oop[0], board, oop, ip, pot, stack, False, hero_weights=w0, villain_weights=w1)
+            result = solver.solve(spot)
+            results.append((result.iterations, result.converged, 100 * result.gap_bb / pot))
+        used, met, gap = zip(*results)
+        print(
+            f"{len(spots[0][0])} cards, {mode}, {sum(met)}/{len(met)} met target, "
+            f"median iterations {statistics.median(used):g}, median half NashConv {statistics.median(gap):.4f}% pot",
+            flush=True,
+        )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--seed", type=int, default=173)
     parser.add_argument("--river", type=int, default=32)
     parser.add_argument("--turn", type=int, default=12)
     parser.add_argument("--flop", type=int, default=24)
+    parser.add_argument("--profiles", action="store_true", help="Run the four application profiles only")
+    parser.add_argument("--rake-pct", type=float, default=0)
+    parser.add_argument("--cap-bb", type=float)
     args = parser.parse_args()
+    if args.profiles:
+        for street, n in [(5, args.river), (4, args.turn), (3, args.flop)]:
+            if n:
+                audit_profiles(list(cases(street, n, args.seed)), args.rake_pct, args.cap_bb)
+        raise SystemExit(0)
     if args.flop:
         audit_flop(list(cases(3, args.flop, args.seed)))
     for street, n in [(5, args.river), (4, args.turn)]:

@@ -14,6 +14,7 @@ import eval7
 
 from . import bots, calc, charts, preflop_gto
 from .coach import Analysis, analyze, matches
+from .calculation import Calculation, bet_sizes
 from .profile import BASE_VPIP, PlayerStats
 from .state import POSITIONS, RANKS, SUITS, GameState, PreflopLine as L, classify_preflop, to_eval7
 
@@ -79,6 +80,7 @@ class Player:
 class Game:
     def __init__(self, n_players: int = 6, styles: str | list[str] = "standard",
                  rng: random.Random | None = None, use_profile: bool = True, adaptive: bool = False):
+        self.calculation = Calculation()
         self.rng = rng or random.Random()
         self.use_profile = use_profile          # учитывает ли тренер профили ботов в советах герою
         self.adaptive = adaptive                # подстраиваются ли боты под героя
@@ -190,7 +192,7 @@ class Game:
         p = self.players[i]
         pos = model_pos(p.pos)
         to_call = max(0.0, round(min(self.cur - p.inv, p.stack), 2))
-        common = dict(hero_cards=p.cards, board=self.board, hero_pos=pos, pot=max(self.pot, to_call + 0.1),
+        common = dict(calculation=self.calculation, hero_cards=p.cards, board=self.board, hero_pos=pos, pot=max(self.pot, to_call + 0.1),
                       to_call=to_call, stack=p.stack)
         if self.street == "preflop":
             actions = "/".join(self.pre_tokens)
@@ -236,6 +238,8 @@ class Game:
                 call = a.equity >= a.required
                 a.action, a.amount, a.sizing, a.mix = ("call" if call else "fold"), (st.to_call if call else None), "", []
                 a.source = "эквити против шансов банка"
+                if st.board and st.calculation.rake_pct:
+                    a.source += " · " + st.calculation.rake_label
                 a.reasons = [f"Оппонент в олл-ине. Ваше эквити против его диапазона — {a.equity:.0%}, "
                              f"для колла нужно {a.required:.0%}: " + ("колл выгоден." if call else "колл в минус.")]
         return a
@@ -266,12 +270,22 @@ class Game:
             elif self.raises == 2:
                 sizes.append(("4-бет", round(self.cur * 2.3, 1)))
         elif self.cur == 0:
-            sizes += [(f"Бет {int(f * 100)}%", round(self.pot * f, 1)) for f in (0.33, 0.5, 0.75, 1.25)]
+            fractions = bet_sizes(to_eval7(self.board), self.pot, p.stack, self.calculation.profile)
+            for fraction in fractions:
+                amount = max(1., int(self.pot * fraction * 10 + .5) / 10)
+                sizes.append((f"Бет {fraction:.0%}", amount))
         else:
-            sizes.append(("Рейз 3×", round(self.cur * 3, 1)))
+            multipliers = self.calculation.profile.raises if not p.inv else (3.,)
+            for mult in multipliers:
+                amount = round(self.cur * mult, 2)
+                if amount <= allin_to * .6:
+                    sizes.append((f"Рейз {mult:g}×", amount))
+        limit = allin_to * .8 if self.street == "preflop" else allin_to
+        seen = set()
         for name, to in sizes:
-            if self.cur < to < allin_to * 0.8:
+            if self.cur < to < limit and to not in seen:
                 opts.append(Option(f"{name} {to:g}", "raise", to))
+                seen.add(to)
         opts.append(Option(f"Олл-ин {allin_to:g}", "raise", allin_to))
         return opts
 

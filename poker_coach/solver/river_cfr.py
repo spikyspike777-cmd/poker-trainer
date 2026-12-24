@@ -5,11 +5,13 @@
 """
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass, field
 
 import eval7
 import numpy as np
 
+from ..calculation import bet_sizes
 from .base import ActionFreq, SolverResult, Spot
 
 
@@ -31,6 +33,13 @@ class RiverCFR:
     def __init__(self, bet_sizes=(0.33, 0.75), raise_mult: float = 3.0, iterations: int = 150):
         self.bet_sizes, self.raise_mult, self.iterations = bet_sizes, raise_mult, iterations
         self._cache: dict = {}
+        self.calculation = None
+
+    def configured(self, settings):
+        solver = copy(self)
+        solver.calculation = settings
+        solver.iterations = settings.profile.iterations[2]
+        return solver
 
     def supports(self, spot: Spot) -> bool:
         return len(spot.board) == 5 and spot.stack > 0 and spot.facing_bet <= spot.stack
@@ -38,7 +47,7 @@ class RiverCFR:
     # ---------- дерево ----------
 
     def _bets(self, pot: float, stack: float, extra: float) -> list[float]:
-        sizes = {min(round(pot * f, 1), stack) for f in self.bet_sizes}
+        sizes = {min(max(1., round(pot * f, 1)), stack) for f in self.bet_sizes}
         if self.bet_sizes and stack <= 1.5 * pot:
             sizes.add(stack)
         if extra > 0:
@@ -46,7 +55,7 @@ class RiverCFR:
             sizes.add(extra)
         return sorted(s for s in sizes if s > 0)
 
-    def _build(self, pot: float, stack: float, extra: float, oop_can_lead: bool = True) -> _Node:
+    def _build(self, pot: float, stack: float, extra: float, oop_can_lead: bool = True, requested=None) -> _Node:
         def facing(player: int, c, raised: bool) -> _Node:
             me, opp = c[player], c[1 - player]
             n = _Node(player, c)
@@ -54,20 +63,25 @@ class RiverCFR:
             n.children = [_Node(terminal=f"fold{player}", c=c),
                           _Node(terminal="show", c=(opp, opp))]
             if not raised and opp < stack:
-                to = min(opp * self.raise_mult, stack)
-                if to > 0.6 * stack:
-                    to = stack
-                nc = (to, c[1]) if player == 0 else (c[0], to)
-                n.kinds.append("allin" if to == stack else "raise")
-                n.amounts.append(to)
-                n.children.append(facing(1 - player, nc, True))
+                mults = self.calculation.profile.raises if self.calculation else [self.raise_mult]
+                targets = {stack if opp * m > .6 * stack else opp * m for m in mults}
+                if requested and extra == opp and (2 * opp <= requested <= stack or requested == stack):
+                    targets.add(requested)
+                for to in sorted(targets):
+                    nc = (to, c[1]) if player == 0 else (c[0], to)
+                    n.kinds.append("allin" if to == stack else "raise")
+                    n.amounts.append(to)
+                    n.children.append(facing(1 - player, nc, True))
             return n
 
         def opening(player: int) -> _Node:
             n = _Node(player)
             n.kinds, n.amounts = ["check"], [0.0]
             n.children = [opening(1) if player == 0 else _Node(terminal="show")]
-            for b in (self._bets(pot, stack, extra) if player == 1 or oop_can_lead else []):
+            sizes = self._bets(pot, stack, extra)
+            if requested and not extra and requested <= stack:
+                sizes = sorted(set(sizes + [requested]))
+            for b in (sizes if player == 1 or oop_can_lead else []):
                 c = (b, 0.0) if player == 0 else (0.0, b)
                 n.kinds.append("allin" if b == stack else "bet")
                 n.amounts.append(b)
@@ -79,6 +93,12 @@ class RiverCFR:
     # ---------- CFR ----------
 
     def solve(self, spot: Spot) -> SolverResult:
+        if spot.requested_size is not None:
+            minimum = max(1., 2 * spot.facing_bet)
+            if not min(minimum, spot.stack) <= spot.requested_size <= spot.stack or spot.requested_size <= spot.facing_bet:
+                raise ValueError("Недопустимый размер ответа")
+        if self.calculation:
+            self.bet_sizes = bet_sizes(spot.board, spot.pot, spot.stack, self.calculation.profile)
         hero_p = 1 if spot.hero_in_position else 0
         ranges = [None, None]
         hero_range = list(spot.hero_range)
@@ -92,7 +112,7 @@ class RiverCFR:
         # Строки матриц и веса зависят от порядка комбинаций.
         key = (tuple(spot.board), tuple(ranges[0]), tuple(ranges[1]), tuple(weights[0]), tuple(weights[1]),
                spot.pot, spot.stack, spot.facing_bet, spot.oop_can_lead, tuple(self.bet_sizes),
-               self.raise_mult, self.iterations)
+               self.raise_mult, self.iterations, self.calculation, spot.requested_size)
         reach = [np.asarray(w, dtype=np.float32) for w in weights]
         result = self._cache.get(key)
         if result is None:
@@ -100,7 +120,7 @@ class RiverCFR:
             if len(self._cache) >= 16:
                 self._cache.clear()
             self._cache[key] = result
-        root, W, L, T, M = result
+        root, W, L, T, M, used, gap, target = result
         hero_i = next(i for i, c in enumerate(ranges[hero_p]) if set(c) == set(spot.hero))
 
         # идём к узлу решения героя, перемножая вероятности действий по средней стратегии
@@ -129,7 +149,7 @@ class RiverCFR:
         acts = [ActionFreq(k, a, float(strat[i]), float(values[i][hero_i]) / norm)
                 for i, (k, a) in enumerate(zip(node.kinds, node.amounts))]
         w = (opp * valid).tolist()
-        return SolverResult(acts, float(wins + 0.5 * ties) / norm, ranges[1 - hero_p], w, self.name)
+        return SolverResult(acts, float(wins + 0.5 * ties) / norm, ranges[1 - hero_p], w, self.name, used, gap, target, self.bet_sizes)
 
     @staticmethod
     def _find(node: _Node, kind: str, amt: float) -> int:
@@ -152,7 +172,7 @@ class RiverCFR:
         W = M * (s[0][:, None] > s[1][None, :])
         L = M * (s[0][:, None] < s[1][None, :])
         T = M - W - L
-        root = self._build(spot.pot, spot.stack, spot.facing_bet, spot.oop_can_lead)
+        root = self._build(spot.pot, spot.stack, spot.facing_bet, spot.oop_can_lead, spot.requested_size)
         n = [len(ranges[0]), len(ranges[1])]
 
         def init(node: _Node) -> None:
@@ -164,13 +184,26 @@ class RiverCFR:
                 init(ch)
 
         init(root)
+        gap = None
+        target = self.calculation.profile.tolerance * spot.pot if self.calculation else None
+        interval = max(4, self.iterations // 5)
         for it in range(1, self.iterations + 1):
             self._cfr(root, reach[0], reach[1], spot.pot, W, L, T, M, it)
-        return root, W, L, T, M
+            if target and (it % interval == 0 or it == self.iterations):
+                pairs = float(reach[0] @ (M @ reach[1]))
+                if pairs > 0:
+                    args = (root, *reach, spot.pot, W, L, T, M)
+                    base = self._eval(*args)
+                    improvement = sum(float(reach[i] @ (self._eval(*args, br=i)[i] - base[i])) for i in (0, 1))
+                    gap = max(0., improvement / (2 * pairs))
+                    if gap <= target:
+                        break
+        return root, W, L, T, M, it, gap, target
 
-    @staticmethod
-    def _terminal(node: _Node, p0, p1, pot, W, L, T, M):
+    def _terminal(self, node: _Node, p0, p1, pot, W, L, T, M):
         c0, c1 = node.c
+        if self.calculation:
+            pot -= self.calculation.fee(pot + 2 * min(c0, c1))
         if node.terminal == "fold0":
             return -c0 * (M @ p1), (pot + c0) * (M.T @ p0)
         if node.terminal == "fold1":
@@ -203,19 +236,21 @@ class RiverCFR:
         node.strat_sum += it * (p0 if me == 0 else p1)[:, None] * strat       # линейное усреднение
         return (mine, other) if me == 0 else (other, mine)
 
-    def _eval(self, node: _Node, p0, p1, pot, W, L, T, M):
+    def _eval(self, node: _Node, p0, p1, pot, W, L, T, M, br=None):
         """Ценности обоих игроков при игре по средней стратегии."""
         if node.terminal:
             return self._terminal(node, p0, p1, pot, W, L, T, M)
         strat, me = self._avg(node), node.player
-        mine, other = 0, 0
+        mine, other = (-np.inf if me == br else 0), 0
         for a, ch in enumerate(node.children):
             if me == 0:
-                u0, u1 = self._eval(ch, p0 * strat[:, a], p1, pot, W, L, T, M)
-                mine, other = mine + strat[:, a] * u0, other + u1
+                u0, u1 = self._eval(ch, p0 * strat[:, a], p1, pot, W, L, T, M, br)
+                mine = np.maximum(mine, u0) if me == br else mine + strat[:, a] * u0
+                other += u1
             else:
-                u0, u1 = self._eval(ch, p0, p1 * strat[:, a], pot, W, L, T, M)
-                mine, other = mine + strat[:, a] * u1, other + u0
+                u0, u1 = self._eval(ch, p0, p1 * strat[:, a], pot, W, L, T, M, br)
+                mine = np.maximum(mine, u1) if me == br else mine + strat[:, a] * u1
+                other += u0
         return (mine, other) if me == 0 else (other, mine)
 
     def _action_values(self, node: _Node, reach, pot, W, L, T, M):

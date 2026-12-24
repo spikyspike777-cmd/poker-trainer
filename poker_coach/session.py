@@ -367,6 +367,7 @@ def state(t, history=True):
         raise ValueError("Соперник в олл-ине, решений больше нет")
     return GameState(
         hero_cards=t["cards"],
+        infer_line=bool(t["board"] and not t["line"] and not pre),
         board=t["board"],
         pot=t["pot"],
         to_call=t["call"],

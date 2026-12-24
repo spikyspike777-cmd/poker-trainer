@@ -47,6 +47,7 @@ from . import ranges, table_text, vision
 from . import session as model
 from . import session_profile as profile
 from .coach import analyze
+from .calculation import Calculation
 from .state import LINE_LABELS, PREFLOP_DECISIONS
 from .ui import CardPicker, CoachPanel, NumberField, _Job, image_task, page, page_header
 from .ui_widgets import RangeMatrix, label, panel, Switch, TableView
@@ -199,6 +200,7 @@ class LiveSession(QWidget):
             )
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / "sessions.sqlite3"
+        self.calculation = Calculation()
         self.store = model.Journal(path)
         self.job = None
         self.tags = {}
@@ -409,6 +411,9 @@ class LiveSession(QWidget):
         if self.rows[j]["report"]:
             report = json.loads(self.rows[j]["report"])
             tag = ["База", "Адаптивный", "Эксплойт"][report["options"][0]]
+            if len(report["options"]) > 6:
+                previous = Calculation(**report["options"][6])
+                tag += f" · {previous.profile.title} · {previous.rake_label}"
             self.coach.show_message(report["headline"], "Сохранённый расчёт · " + tag + "\n" + report["text"])
 
         self.sync_overlay()
@@ -903,7 +908,7 @@ class LiveSession(QWidget):
         mode = self.mode.currentIndex()
         t = self.t
         try:
-            base = model.state(t, history)
+            base = model.state(t, history).model_copy(update={"calculation": self.calculation})
         except ValueError as exc:
             return self.warn(exc)
         s = t["seats"][t["villain"]]
@@ -936,7 +941,7 @@ class LiveSession(QWidget):
             }
         )
         fid = self.fid
-        opts = [mode, history, use_past, use_hud, neural, compare]
+        opts = [mode, history, use_past, use_hud, neural, compare, self.calculation.model_dump()]
 
         def work():
             try:
@@ -955,7 +960,9 @@ class LiveSession(QWidget):
         def done():
             self.run.setEnabled(True)
             result = self.job.result
-            if fid != self.fid or opts != [self.mode.currentIndex(), *[w.isChecked() for w in self.options]]:
+            if fid != self.fid or opts != [
+                self.mode.currentIndex(), *[w.isChecked() for w in self.options], self.calculation.model_dump()
+            ]:
                 return
             if isinstance(result, str):
                 self.coach.show_message("Ошибка расчёта", result)
@@ -1010,6 +1017,7 @@ class LiveSession(QWidget):
 
     def batch(self, pending):
         """Fill only missing reports. SQLite stays on the GUI thread."""
+        settings = self.calculation
         progress = QProgressDialog("Базовый разбор…", "Остановить после решения", 0, len(pending), self)
         progress.setWindowModality(Qt.WindowModality.ApplicationModal)
         progress.setMinimumDuration(0)
@@ -1037,13 +1045,13 @@ class LiveSession(QWidget):
 
             def work():
                 try:
-                    a = analyze(model.state(t))
+                    a = analyze(model.state(t).model_copy(update={"calculation": settings}))
                     return json.dumps(
                         dict(
                             headline=a.headline,
                             text="\n".join(a.reasons + [a.source]),
                             actions=a.all_actions,
-                            options=[0, True, False, False, False, False],
+                            options=[0, True, False, False, False, False, settings.model_dump()],
                         ),
                         ensure_ascii=False,
                     )

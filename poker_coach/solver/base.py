@@ -33,6 +33,7 @@ class Spot:
     # None — линия восстанавливается по facing_bet
     path: list[tuple[int, float]] | None = None
     response_bias: float = 0.0
+    requested_size: float | None = None
 
 
 @dataclass
@@ -50,6 +51,23 @@ class SolverResult:
     villain_combos: list[Combo] = field(default_factory=list)
     villain_weights: list[float] = field(default_factory=list)   # с какой частотой оппонент доходит сюда
     name: str = ""
+    iterations: int = 0
+    gap_bb: float | None = None
+    target_bb: float | None = None
+    sizes: tuple[float, ...] = ()
+
+    @property
+    def converged(self):
+        if self.gap_bb is None or self.target_bb is None:
+            return None
+        return self.gap_bb <= self.target_bb
+
+    def diagnostics(self, pot):
+        if self.converged is None:
+            return f"{self.iterations} ит. · сходимость не измерена"
+        status = "порог достигнут" if self.converged else "лимит итераций"
+        return (f"{self.iterations} ит. · {status} · ½ NashConv {self.gap_bb / pot:.2%} банка "
+                f"(цель ≤ {self.target_bb / pot:.2%})")
 
 
 class Solver(Protocol):

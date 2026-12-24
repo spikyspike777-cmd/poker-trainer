@@ -33,6 +33,10 @@ class Analysis:
     villain: ranges.VillainRange | None = None
     reasons: list[str] = field(default_factory=list)
     source: str = ""                     # откуда совет: чарт, эвристика или солвер
+    iterations: int = 0
+    gap_bb: float | None = None
+    converged: bool | None = None
+    diagnostics: str = ""
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
     # ^ смешанная стратегия солвера: (действие, размер, частота, EV в bb)
@@ -74,7 +78,8 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     if fast:
         token = ranges.fast_mode.set(True)
         try:
-            return analyze(state, use_table, heuristic=heuristic)
+            settings = state.calculation.model_copy(update={"mode": "fast"})
+            return analyze(state.model_copy(update={"calculation": settings}), use_table, heuristic=heuristic)
         finally:
             ranges.fast_mode.reset(token)
     # В банке один на один излишек ставки возвращается оппоненту.
@@ -87,14 +92,17 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
         state = state.model_copy(update={"pot": state.pot - excess, "to_call": state.stack,
                                          "history_amounts": amounts})
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
-    vr = ranges.villain_range(state)
+    prior = ranges.flop_ranges(state) if (state.infer_line and state.preflop_actions is None
+                                          and ranges.missing_history(state)) else None
+    vr = ranges.villain_range(state, prior)
+    fee = state.calculation.fee(state.pot + state.to_call) if board else 0
     a = Analysis(action="fold", villain=vr, spr=calc.spr(state.stack, state.pot),
-                 required=calc.pot_odds(state.pot, state.to_call))
+                 required=calc.pot_odds(state.pot - fee, state.to_call))
     multiway = bool(board and state.extra_villains and vr is not None)
     if multiway:
         a.equity = calc.equity_multiway(hero, [vr.combos] + ranges.extra_ranges(state), board)
     elif vr is not None:
-        a.equity = calc.equity_vs_range(hero, vr.combos, board)
+        a.equity = calc.equity_vs_range(hero, vr.combos, board, weights=vr.weights)
     if board:
         a.hand = calc.hand_name(hero, board)
         a.outs = calc.outs(hero, board)
@@ -108,9 +116,16 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
         elif adj is not None and adj.exploit:
             _exploit(state, a, adj)          # солвер считает оппонента равновесным — тут он не подходит
         elif not heuristic and SOLVER is not None and (state.hero_invested == 0 or getattr(SOLVER, "supports_path", False)):
-            _solve(state, a, hero, board)
+            _solve(state, a, hero, board, prior)
     else:
         _preflop(state, a, use_table)
+    if state.calculation.rake_pct:
+        if not board:
+            a.source += " · префлоп без пересчёта рейка"
+        else:
+            a.source += " · " + state.calculation.rake_label
+            if not a.all_actions:
+                a.source += " (только шансы банка)"
     return a
 
 
@@ -483,11 +498,11 @@ def _calibrate(s: GameState, a: Analysis, pot0: float) -> bool:
         kind = "allin"
     a.action = kind
     a.amount = s.to_call if kind == "call" else amount if kind in ("bet", "raise") else None
-    a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else ("3× ставки" if kind == "raise" else "")
+    a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else (f"{amount / max(1e-9, s.to_call + s.hero_invested):.2f}× ставки" if kind == "raise" else "")
     return True
 
 
-def _solve(s: GameState, a: Analysis, hero, board) -> None:
+def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
     """Если солвер умеет этот спот — заменить эвристический совет равновесной стратегией."""
     path = None
     cur = [(k, amt) for (st, _w, k), amt in zip(s.history, s.history_amounts) if st == s.street] \
@@ -498,10 +513,11 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
         path = [(1, 0.0) if k == "check" else (2, 0.0) if k == "call" else (3, amt) for k, amt in cur]
     pot0 = s.pot - s.to_call - 2 * s.hero_invested   # банк на начало улицы
     stack0 = s.stack + s.hero_invested               # стек героя на начало улицы
-    solved = ranges.solved_ranges(s, SOLVER) if P["solved_ranges"] and not ranges.fast_mode.get() else None
+    solver = SOLVER.configured(s.calculation) if hasattr(SOLVER, "configured") else SOLVER
+    solved = ranges.solved_ranges(s, solver) if P["solved_ranges"] and not ranges.fast_mode.get() else None
     chained = solved is not None
-    if not chained and not any(st != s.street for st, _, _ in s.history):
-        solved = ranges.flop_ranges(s)  # без прошлых улиц — взвешенный префлоп-диапазон
+    if not chained and ranges.missing_history(s):
+        solved = prior or ranges.flop_ranges(s)  # без прошлых улиц — взвешенный префлоп-диапазон
     if solved:
         h_range, h_w, v_range, v_w = solved
     else:
@@ -509,13 +525,15 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
     lead = _oop_can_lead(s) or bool(path and path[0][0] == 3)
     spot = Spot(hero=tuple(hero), board=board, hero_range=h_range, villain_range=v_range, pot=pot0, stack=stack0,
                 hero_in_position=s.in_position, facing_bet=s.to_call if path is None else 0.0, oop_can_lead=lead,
-                hero_weights=h_w, villain_weights=v_w, path=path, response_bias=s.response_bias)
-    if not SOLVER.supports(spot) or not spot.villain_range:
+                hero_weights=h_w, villain_weights=v_w, path=path, response_bias=s.response_bias, requested_size=s.requested_size)
+    if pot0 <= 0 or not solver.supports(spot) or not spot.villain_range:
         return
     try:
-        res = SOLVER.solve(spot)
+        res = solver.solve(spot)
     except ValueError:
         return                                       # сыгранной линии нет в дереве солвера — остаётся эвристика
+    a.iterations, a.gap_bb, a.converged = res.iterations, res.gap_bb, res.converged
+    a.diagnostics = res.diagnostics(pot0)
     a.all_actions = [(x.kind, x.amount, x.freq, x.ev) for x in res.actions]
     acts = [x for x in res.actions if x.freq >= 0.05] or res.actions
     total = sum(x.freq for x in acts)
@@ -524,7 +542,7 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
               x.freq / total, round(x.ev, 2) + 0.0) for x in acts]
     kind, amount, freq, _ev = a.mix[0]
     a.action, a.amount = kind, amount
-    a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else ("3× ставки" if kind == "raise" else "")
+    a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else (f"{amount / max(1e-9, s.to_call + s.hero_invested):.2f}× ставки" if kind == "raise" else "")
     a.equity = res.equity
     live = [(c, w) for c, w in zip(res.villain_combos, res.villain_weights) if w > 0]
     a.villain.combos = [c for c, _ in live]
@@ -555,9 +573,14 @@ def _solve(s: GameState, a: Analysis, hero, board) -> None:
     else:
         r.append("Фолд: против его диапазона ставки эта рука выигрывает слишком редко.")
     r.append(f"Вы {'в позиции' if s.in_position else 'без позиции'}; SPR (стек к банку) = {a.spr:.1f}.")
+    if prior and not chained:
+        r.append(f"Префлоп неизвестен. Вес линии с 3-бетом {ranges.three_bet_share(s):.0%}, остальное — опен и колл.")
+    if solved and not chained and len(board) > 3:
+        r.append("Без истории веса рук на прошлых улицах оценены по росту банка, силе рук и дро.")
     a.reasons = r
-    a.source = f"{res.name}; диапазоны на входе — " + (
+    a.source = f"{res.name} · {s.calculation.profile.title} · {a.diagnostics} · диапазоны — " + (
         "из решения солвером прошлых улиц" if chained else
+        "оценка без истории" if solved and (prior or len(board) > 3) else
         "взвешенные префлоп-диапазоны" if solved else "по префлоп-чартам и ставкам на прошлых улицах")
 
 

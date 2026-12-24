@@ -644,9 +644,15 @@ def advice_html(a, extra: str = "") -> str:
     """Причины совета и источник — для QTextBrowser. Заголовок совета показывается отдельно."""
     pal = current()
     rows = "".join(f'<p style="margin:0 0 9px 0; line-height:140%;">{escape(r)}</p>' for r in a.reasons)
+    source = a.source
+    progress = ""
+    if a.diagnostics:
+        color = pal.orange if a.converged is False else pal.secondary
+        progress = f'<p style="margin:0 0 9px 0; color:{color};">{escape(a.diagnostics)}</p>'
+        source = source.replace(f" · {a.diagnostics}", "")
     src = (f'<p style="margin:12px 0 0 0; color:{pal.tertiary}; font-size:12px;">'
-           f'Источник: {escape(a.source)}</p>') if a.source else ""
-    return f'<div style="color:{pal.text}; font-size:13px;">{rows}{src}{extra}</div>'
+           f'Источник: {escape(source)}</p>') if source else ""
+    return f'<div style="color:{pal.text}; font-size:13px;">{progress}{extra}{rows}{src}</div>'
 
 
 def summary_html(lines: list[tuple[bool, str]], title: str, result: str) -> str:

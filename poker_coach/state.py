@@ -7,6 +7,7 @@ import eval7
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from .profile import Adjust
+from .calculation import Calculation
 
 POSITIONS = ["UTG", "HJ", "CO", "BTN", "SB", "BB"]
 # Порядок хода на постфлопе: кто правее, тот в позиции.
@@ -101,6 +102,9 @@ class GameState(BaseModel):
         default=None, description="Явно заданная позиция относительно оппонента (для столов больше шести игроков)")
     preflop_actions: str | None = Field(
         default=None, description="Префлоп-действия до героя в нотации PokerBench: 'UTG/2.0bb/BTN/call'")
+    calculation: Calculation = Field(default_factory=Calculation)
+    infer_line: bool = False  # preflop line is a placeholder for screenshot/manual input
+    requested_size: float | None = Field(None, gt=0, allow_inf_nan=False)
     response_bias: float = Field(default=0, ge=-1, le=1)
     villain_adj: Adjust | None = Field(default=None, description="Поправки на профиль оппонента")
 

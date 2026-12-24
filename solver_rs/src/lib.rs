@@ -42,12 +42,14 @@ struct Tree {
 #[derive(Clone, Copy)]
 struct Cfg<'a> {
     observed: &'a [f64],
+    raises: &'a [f64],
+    requested: Option<(f64, f64)>,
     raise_mult: f64,
     max_raises: u8, // сколько рейзов подряд разрешено на улице (0 — без рейзов)
 }
 
 fn bets(pot: f64, stack: f64, sizes: &[f64], extra: f64) -> Vec<f64> {
-    let mut v: Vec<f64> = sizes.iter().map(|f| ((pot * f * 10.0).round() / 10.0).min(stack)).collect();
+    let mut v: Vec<f64> = sizes.iter().map(|f| ((pot * f * 10.0).round() / 10.0).max(1.0).min(stack)).collect();
     if !sizes.is_empty() && stack <= 1.5 * pot {
         v.push(stack);
     }
@@ -78,19 +80,32 @@ fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg:
     let observed = cfg.observed.get(index..index + 2)
         .filter(|pair| (pair[0] - opp).abs() < 1e-8)
         .map(|pair| pair[1]);
-    if (raises < cfg.max_raises || observed.is_some()) && opp < stack - 1e-9 {
-        let mut to = (opp * cfg.raise_mult).min(stack);
-        if to > 0.6 * stack {
-            to = stack;
+    if opp < stack - 1e-9 {
+        let mut targets = Vec::new();
+        if raises < cfg.max_raises {
+            let default = [cfg.raise_mult];
+            let mults = if raises == 0 && !cfg.raises.is_empty() { cfg.raises } else { &default };
+            for mult in mults {
+                let to = opp * mult;
+                targets.push(if to > 0.6 * stack { stack } else { to });
+            }
         }
-        if let Some(amount) = observed {
-            to = amount;
+        // Keep played and requested sizes exact even if the preset would shove.
+        if let Some(amount) = observed { targets.push(amount); }
+        if let Some((facing, to)) = cfg.requested {
+            if (opp - facing).abs() < 1e-8 && (to >= 2.0 * opp - me - 1e-8 || to == stack) {
+                targets.push(to);
+            }
         }
-        let mut nc = c;
-        nc[player] = to;
-        let ch = facing(t, 1 - player, nc, raises + 1, stack, cfg);
-        acts.push((if to >= stack - 1e-9 { ALLIN } else { RAISE }, to));
-        children.push(ch);
+        targets.sort_by(f64::total_cmp);
+        targets.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+        for to in targets {
+            let mut nc = c;
+            nc[player] = to;
+            let ch = facing(t, 1 - player, nc, raises + 1, stack, cfg);
+            acts.push((if to >= stack - 1e-9 { ALLIN } else { RAISE }, to));
+            children.push(ch);
+        }
     }
     t.nodes[id].acts = acts;
     t.nodes[id].children = children;
@@ -107,7 +122,14 @@ fn opening(t: &mut Tree, player: usize, stack: f64, sizes: &[f64], extra: f64, l
     };
     let mut children = vec![first];
     if stack > 1e-9 && (player == 1 || lead) {
-        for b in bets(t.pot, stack, sizes, extra) {
+        let mut amounts = bets(t.pot, stack, sizes, extra);
+        if let Some((0.0, to)) = cfg.requested {
+            if !amounts.iter().any(|a| (*a-to).abs() < 1e-9) {
+                amounts.push(to);
+                amounts.sort_by(f64::total_cmp);
+            }
+        }
+        for b in amounts {
             let mut c = [0.0, 0.0];
             c[player] = b;
             let ch = facing(t, 1 - player, c, 0, stack, cfg);
@@ -267,6 +289,10 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 
 /// Неизменяемая часть задачи.
 struct Ctx {
+    rake: (f64, f64),
+    root_raises: Vec<f64>,
+    requested: Option<(f64, f64)>,
+    root_len: usize,
     hands: [Vec<(u8, u8)>; 2],
     same: [Vec<Option<usize>>; 2], // индекс такой же комбинации в диапазоне оппонента
     shows: Vec<Show>,
@@ -284,6 +310,10 @@ fn has(h: (u8, u8), card: u8) -> bool {
 }
 
 impl Ctx {
+    fn fee(&self, pot: f64) -> f64 {
+        (pot * self.rake.0).min(self.rake.1)
+    }
+
     fn n(&self, p: usize) -> usize {
         self.hands[p].len()
     }
@@ -292,7 +322,12 @@ impl Ctx {
     fn make_street(&self, board: &[u8], pot: f64, stack: f64, sizes: &[f64], extra: f64, lead: bool, max_raises: u8,
                    after: Next, deeper: &[StreetCfg], observed: &[f64]) -> Street {
         let n = [self.n(0), self.n(1)];
-        let tree = build(pot, stack, sizes, extra, lead, &Cfg { raise_mult: self.raise_mult, max_raises, observed });
+        let root = board.len() == self.root_len;
+        let tree = build(pot, stack, sizes, extra, lead, &Cfg {
+            raise_mult: self.raise_mult, max_raises, observed,
+            raises: if root { &self.root_raises } else { &[] },
+            requested: if root { self.requested } else { None },
+        });
         let store = Store::new(&tree, n);
         let mut leaf_of = vec![usize::MAX; tree.nodes.len()];
         let mut kids = vec![];
@@ -555,6 +590,7 @@ impl Ctx {
 
     fn showdown(&self, id: usize, pot: f64, c: f64, r0: &[f64], r1: &[f64]) -> Util {
         let sh = &self.shows[id];
+        let pot = pot - self.fee(pot + 2.0 * c);
         let mut out: [Vec<f64>; 2] = [vec![], vec![]];
         for me in 0..2 {
             let opp_reach = if me == 0 { r1 } else { r0 };
@@ -571,6 +607,8 @@ impl Ctx {
     fn fold(&self, folder: usize, pot: f64, c: [f64; 2], r0: &[f64], r1: &[f64]) -> Util {
         let c0 = self.compat(0, r1);
         let c1 = self.compat(1, r0);
+        // The uncalled part of a bet is returned before the room takes rake.
+        let pot = pot - self.fee(pot + 2.0 * c[folder]);
         if folder == 0 {
             (c0.iter().map(|m| -c[0] * m).collect(), c1.iter().map(|m| (pot + c[0]) * m).collect())
         } else {
@@ -623,7 +661,7 @@ impl Ctx {
     }
 
     fn baseline(&self, st: &Street, d: usize) -> f64 {
-        if self.deals[d].cards.len() + st.board.len() < 52 { st.tree.pot * 0.5 } else { 0.0 }
+        if self.deals[d].cards.len() + st.board.len() < 52 { (st.tree.pot - self.fee(st.tree.pot)) * 0.5 } else { 0.0 }
     }
 
     /// Один проход CFR+. iter == 0 — только оценка по средней стратегии, без обновления.
@@ -771,13 +809,21 @@ impl Ctx {
                 let na = nd.acts.len();
                 if nd.player == br {
                     let mut best = vec![f64::MIN; self.n(br)];
-                    for &ch in &nd.children {
+                    let lock = self.response_lock.filter(|(seat, _)| *seat == br && nd.acts[0].0 == FOLD);
+                    let mut fixed = None;
+                    for (i, &ch) in nd.children.iter().enumerate() {
                         let v = self.best_response(st, ch, br, r_opp);
+                        if let Some((_, bias)) = lock {
+                            if i == usize::from(bias < 0.0) { fixed = Some((v.clone(), bias.abs().min(1.0))); }
+                        }
                         for (b, x) in best.iter_mut().zip(v) {
                             if x > *b {
                                 *b = x;
                             }
                         }
+                    }
+                    if let Some((v, mass)) = fixed {
+                        for (b, x) in best.iter_mut().zip(v) { *b += mass * (x - *b); }
                     }
                     best
                 } else {
@@ -795,6 +841,21 @@ impl Ctx {
                 }
             }
         }
+    }
+
+    // Half NashConv: average unilateral gain against the current average policy.
+    // With rake the sum of utilities is strategy-dependent, not the initial pot.
+    fn gap(&self, st: &mut Street, w0: &[f64], w1: &[f64]) -> f64 {
+        let dot = |u: &[f64], w: &[f64]| u.iter().zip(w).map(|(x, y)| x*y).sum::<f64>();
+        let pairs = dot(&self.compat(0, w1), w0);
+        if pairs <= 0.0 { return -1.0; }
+        let v0 = dot(&self.best_response(st, 0, 0, w1), w0);
+        let v1 = dot(&self.best_response(st, 0, 1, w0), w1);
+        let base = if self.rake.0 > 0.0 {
+            let (a, b) = self.cfr(st, 0, w0, w1, 0, 2);
+            dot(&a, w0) + dot(&b, w1)
+        } else { st.tree.pot * pairs };
+        ((v0 + v1 - base) / (2.0 * pairs)).max(0.0)
     }
 
     /// (сумма выигрышей, сумма весов) руки героя против достижимостей оппонента по всем продолжениям борда.
@@ -848,7 +909,7 @@ fn to_next(x: i64) -> Next {
     }
 }
 
-type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64, Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<f64>, Vec<f64>);
+type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64, Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<f64>, Vec<f64>, usize);
 
 /// Решить спот.
 ///
@@ -868,7 +929,8 @@ type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64,
 #[pyo3(signature = (hands0, hands1, w0, w1, strengths0, strengths1, deal_cards, deal_next, deal_weight, root_next,
                     pot, stack, sizes, root_raises, deeper_sizes, deeper_raises, raise_mult, extra_bet, oop_can_lead,
                     iterations, hero_player, hero_index, path, want_reach, want_expl, want_all, alternate, board,
-                    want_values, net=None, quadratic=None, response_lock=None))]
+                    want_values, net=None, quadratic=None, response_lock=None, rake=None,
+                    tolerance=0.0, raise_options=None, requested_size=None))]
 #[allow(clippy::too_many_arguments)]
 fn solve(
     py: Python<'_>,
@@ -904,6 +966,10 @@ fn solve(
     net: Option<PyRef<ValueNet>>,
     quadratic: Option<bool>,
     response_lock: Option<(usize, f64)>,
+    rake: Option<(f64, f64)>,
+    tolerance: f64,
+    raise_options: Option<Vec<f64>>,
+    requested_size: Option<f64>,
 ) -> PyResult<Answer> {
     let n = [hands0.len(), hands1.len()];
     let hands = [hands0, hands1];
@@ -935,7 +1001,13 @@ fn solve(
     if uses_net && net.is_none() {
         return Err(pyo3::exceptions::PyValueError::new_err("в раскладке есть листья с сетью, но сеть не передана"));
     }
-    let ctx = Ctx { hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), response_lock, net };
+    let rake = rake.unwrap_or((0.0, 0.0));
+    let root_raises_list = raise_options.unwrap_or_default();
+    if !(0.0..1.0).contains(&rake.0) || !rake.1.is_finite() || rake.1 < 0.0 ||
+        !tolerance.is_finite() || tolerance < 0.0 || (uses_net && rake.0 > 0.0) ||
+        root_raises_list.iter().any(|m| !m.is_finite() || *m < 2.0) {
+        return Err(pyo3::exceptions::PyValueError::new_err("Проверьте рейк, порог и размеры рейзов"));
+    }
     let observed: Vec<f64> = path.iter().filter(|(k, _)| *k >= BET).map(|(_, a)| *a).collect();
     let mut last = 0.0;
     let mut increment = 0.0;
@@ -947,11 +1019,25 @@ fn solve(
         increment = amount - last;
         last = amount;
     }
+    if let Some(to) = requested_size {
+        if !to.is_finite() || to <= last || to > stack + 1e-8 ||
+            (to < stack - 1e-8 && to - last < increment - 1e-8) {
+            return Err(pyo3::exceptions::PyValueError::new_err("Недопустимый размер ответа"));
+        }
+    }
+    let ctx = Ctx {
+        hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), response_lock, net,
+        rake, root_raises: root_raises_list, root_len: board.len(),
+        requested: requested_size.map(|to| (last, to.min(stack))),
+    };
     let extra = observed.first().copied().unwrap_or(extra_bet);
     let mut root = ctx.make_street(&board, pot, stack, &sizes, extra, oop_can_lead, root_raises,
                                    to_next(root_next), &deeper, &observed);
 
+    let mut expl = -1.0;
+    let mut used = iterations;
     py.allow_threads(|| {
+        let interval = (iterations / 5).max(4);
         for it in 1..=iterations {
             if alternate {
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 0); // поочерёдные обновления: сначала один игрок,
@@ -959,21 +1045,16 @@ fn solve(
             } else {
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 2); // оба игрока за один проход
             }
+            let checkpoint = tolerance > 0.0 && (it == iterations || (it >= interval && it % interval == 0));
+            if !uses_net && (checkpoint || (want_expl && it == iterations)) {
+                expl = ctx.gap(&mut root, &w0, &w1);
+                if tolerance > 0.0 && expl >= 0.0 && expl <= tolerance * pot {
+                    used = it;
+                    break;
+                }
+            }
         }
     });
-
-    // эксплуатируемость: сколько в среднем теряет наша стратегия против лучшего ответа (в bb)
-    let mut expl = -1.0;
-    if want_expl && !uses_net {
-        let br0 = ctx.best_response(&root, 0, 0, &w1);
-        let br1 = ctx.best_response(&root, 0, 1, &w0);
-        let pairs: f64 = ctx.compat(0, &w1).iter().zip(&w0).map(|(m, w)| m * w).sum();
-        if pairs > 0.0 {
-            let v0: f64 = br0.iter().zip(&w0).map(|(v, w)| v * w).sum::<f64>() / pairs;
-            let v1: f64 = br1.iter().zip(&w1).map(|(v, w)| v * w).sum::<f64>() / pairs;
-            expl = (v0 + v1 - pot) / 2.0;
-        }
-    }
 
     // ценности всех рук обоих игроков в корне при игре по средней стратегии
     let (mut val0, mut val1) = (vec![], vec![]);
@@ -1024,7 +1105,7 @@ fn solve(
     }
     if want_reach {
         let [a, b] = reach;
-        return Ok((vec![], 0.0, vec![], a, b, expl, vec![], vec![], val0, val1));
+        return Ok((vec![], 0.0, vec![], a, b, expl, vec![], vec![], val0, val1, used));
     }
     let nd = root.tree.nodes[node].clone();
     if nd.kind != Kind::Decision || nd.player != hero_player {
@@ -1056,7 +1137,7 @@ fn solve(
         .map(|(&h, r)| if has(h, hero_hand.0) || has(h, hero_hand.1) { 0.0 } else { *r })
         .collect();
     let [a, b] = reach;
-    Ok((actions, equity, weights, a, b, expl, all_freq, all_ev, val0, val1))
+    Ok((actions, equity, weights, a, b, expl, all_freq, all_ev, val0, val1, used))
 }
 
 /// Признаки листа для генератора обучающих данных — тот же расчёт, что внутри солвера.
@@ -1095,7 +1176,7 @@ fn leaf_features(
     }
     let next = (0..cards.len()).map(Next::Show).collect();
     let weight = 1.0 / (52 - board.len() - 4) as f64;
-    let ctx = Ctx { hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, response_lock: None, net: None };
+    let ctx = Ctx { rake: (0.0, 0.0), root_raises: vec![], requested: None, root_len: 0, hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, response_lock: None, net: None };
     let lf = ctx.leaf_features(0, &board, pot, stack, &w0, &w1);
     let [f0, f1] = lf.f;
     let [e0, e1] = lf.e;
@@ -1104,7 +1185,7 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 4)?;
+    m.add("SOLVER_REVISION", 5)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_class::<ValueNet>()?;
     m.add_function(wrap_pyfunction!(leaf_features, m)?)?;

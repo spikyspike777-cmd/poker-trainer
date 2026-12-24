@@ -8,7 +8,7 @@ import eval7
 
 from . import calc, charts, preflop_gto, range_data
 from .params import P
-from .state import GameState, PreflopLine as L, to_eval7
+from .state import GameState, POSITIONS, PreflopLine as L, to_eval7
 
 fast_mode = ContextVar("fast_mode", default=False)
 
@@ -187,7 +187,19 @@ def extra_ranges(state: GameState) -> list[list[calc.Combo]]:
     return out
 
 
-def villain_range(state: GameState) -> VillainRange | None:
+def villain_range(state: GameState, prior=None) -> VillainRange | None:
+    if prior:
+        # The preview uses the same public prior as CFR. Remove private blockers
+        # and condition on the current bet only in this heuristic copy.
+        hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
+        combos = calc.live_combos(prior[2], hero)
+        weights = dict(zip(prior[2], prior[3]))
+        if state.history:
+            combos = _through_history(combos, state, "villain", not state.in_position, True)
+        elif state.to_call > 0:
+            combos = narrow(combos, board, "bet", not state.in_position, _scales(state)[1])
+        return VillainRange(combos, "оценка опена и 3-бета по позициям и банку",
+                            100 * len(prior[2]) / 1326, True, [weights[c] for c in combos])
     start = _start(state)
     if start is None:
         return None
@@ -307,20 +319,90 @@ def solved_ranges(state: GameState, solver):
     return tuple(out)
 
 
+def missing_history(state):
+    return bool(state.board and not state.extra_villains and
+                not any(st != state.street for st, _, _ in state.history))
+
+
+def three_bet_share(state):
+    """Prior, not an observed action. Subtract the current street before estimating pot growth."""
+    pot = state.pot - state.to_call - 2 * state.hero_invested
+    previous = len(state.board) - 3
+    typical = pot / (1.65 ** previous)
+    # A single raise typically leaves ~5–7 bb; a 3-bet ~18–24 bb.
+    estimate = min(.94, max(.04, (typical - 5) / 15))
+    return (estimate + .3 * previous * .25) / (1 + .3 * previous)
+
+
+def inferred_starts(state):
+    """Marginalize the two plausible preflop paths for each player separately."""
+    if not state.infer_line or state.preflop_actions is not None:
+        return (start_weighted(state.preflop_line, state.hero_pos, state.villain_pos, state.hero_tight),
+                villain_start_weighted(state))
+    first = POSITIONS.index(state.hero_pos) < POSITIONS.index(state.villain_pos)
+    single = L.HERO_OPEN_VILLAIN_CALL if first else L.VILLAIN_OPEN_HERO_CALL
+    three = L.VILLAIN_3BET_HERO_CALL if first else L.HERO_3BET_VILLAIN_CALL
+    share = three_bet_share(state)
+    priors = [{}, {}]
+    for line, prob in ((single, 1 - share), (three, share)):
+        candidate = state.model_copy(update={"preflop_line": line})
+        pair = (start_weighted(line, state.hero_pos, state.villain_pos, state.hero_tight),
+                villain_start_weighted(candidate))
+        for output, got in zip(priors, pair):
+            if not got or sum(got[1]) <= 0:
+                continue
+            total = sum(got[1])
+            for combo, w in zip(*got[:2]):
+                key = tuple(sorted(combo, key=str))
+                output[key] = output.get(key, 0.) + prob * w / total
+    return tuple((list(d), list(d.values()), "оценка без истории") if d else None for d in priors)
+
+
+def _past_weights(combos, weights, board, state):
+    # Smooth likelihood of continuing on *previous* boards, with a nonzero
+    # floor for checks/bluffs. No current-street bet or private hero blockers.
+    pot = state.pot - state.to_call - 2 * state.hero_invested
+    base = 5.5 + 13 * three_bet_share(state) if state.infer_line else (
+        18.5 if state.preflop_line in (L.HERO_3BET_VILLAIN_CALL, L.VILLAIN_3BET_HERO_CALL) else 5.5)
+    pressure = max(0., min(1., (pot / base - 1.) / max(1, len(board) - 3)))
+    if not pressure or len(board) <= 3:
+        return weights
+    out = list(weights)
+    for count in range(3, len(board)):
+        past = board[:count]
+        values = [eval7.evaluate([*c, *past]) for c in combos]
+        mass = {}
+        for v, w in zip(values, out):
+            mass[v] = mass.get(v, 0.) + w
+        total, below = sum(out), 0.
+        percentile = {}
+        for v, w in sorted(mass.items()):
+            percentile[v] = (below + w / 2) / total
+            below += w
+        for i, combo in enumerate(combos):
+            made = percentile[values[i]]
+            draw = min(1., calc.count_outs(calc.outs(list(combo), past)) / 9)
+            out[i] *= 1 - .8 * pressure * (1 - max(made, .75 * draw))
+    return out
+
+
 def flop_ranges(state: GameState):
     """Взвешенные стартовые диапазоны без действий прошлых улиц: (руки героя, веса, руки оппонента, веса) или None."""
-    if state.extra_villains or not P["data_ranges"]:
+    if state.extra_villains or not state.villain_pos:
         return None
-    sh = start_weighted(state.preflop_line, state.hero_pos, state.villain_pos, state.hero_tight)
-    sv = villain_start_weighted(state)
+    sh, sv = inferred_starts(state)
     if sh is None or sv is None:
         return None
-    board = set(to_eval7(state.board))
-    dead = {0: board, 1: board}
+    board = to_eval7(state.board)
+    dead = {0: set(board), 1: set(board)}
     out = []
     for i, (combos, weights, _label) in enumerate((sh, sv)):
         keep = [k for k, c in enumerate(combos) if c[0] not in dead[i] and c[1] not in dead[i]]
         if len(keep) < 2:
             return None
-        out += [[combos[k] for k in keep], [weights[k] for k in keep]]
+        live = [combos[k] for k in keep]
+        ws = [weights[k] for k in keep]
+        if missing_history(state):
+            ws = _past_weights(live, ws, board, state)
+        out += [live, ws]
     return tuple(out)

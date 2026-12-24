@@ -6,8 +6,11 @@
 from __future__ import annotations
 
 import random
+from copy import copy
 
 import eval7
+
+from ..calculation import Calculation, bet_sizes
 
 from ..calc import equity_vs_range
 from .base import ActionFreq, SolverResult, Spot
@@ -68,26 +71,47 @@ class RustCFR:
         self.max_raises = max_raises
         self.river_raises = None
         self._cache: dict = {}
+        self.calculation = None
+
+    @classmethod
+    def for_mode(cls, mode):
+        settings = Calculation(mode=mode)
+        prof = settings.profile
+        flop, turn, river = prof.iterations
+        solver = cls(turn_river_raise=mode != "fast", flop_cards=prof.draws,
+                     flop_sampling="balanced", iterations=river, turn_iterations=turn, flop_iterations=flop)
+        solver.river_raises = 1 if mode == "fast" else 2
+        solver.alternate = True
+        solver.calculation = settings
+        return solver
 
     @classmethod
     def accurate(cls):
-        """Application profile. Spend the larger tree budget on late streets."""
-        solver = cls(bet_sizes=(.33, .75, 1.25), turn_river_raise=True,
-                     flop_cards=12, flop_sampling="balanced",
-                     iterations=300, turn_iterations=80, flop_iterations=48)
-        solver.river_raises = 2
-        solver.alternate = True
+        return cls.for_mode("accurate")
+
+    def configured(self, settings):
+        """Keep per-job settings isolated, sharing only fully keyed immutable results."""
+        if settings == self.calculation:
+            return self
+        if self.calculation is None or settings.mode != self.calculation.mode:
+            solver = self.for_mode(settings.mode)
+            solver.solve_flop = self.solve_flop
+            solver.value_net = self.value_net
+            solver._cache = self._cache
+        else:
+            solver = copy(self)
+        solver.calculation = settings
         return solver
 
     @staticmethod
     def available() -> bool:
-        return solver_rs is not None
+        return getattr(solver_rs, "SOLVER_REVISION", 0) >= 5
 
     supports_path = True      # умеет решать споты, где герой уже ставил на этой улице
 
     def supports(self, spot: Spot) -> bool:
         streets = (3, 4, 5) if self.solve_flop else (4, 5)
-        return (solver_rs is not None and len(spot.board) in streets and spot.stack > 0
+        return (self.available() and len(spot.board) in streets and spot.stack > 0
                 and spot.facing_bet <= spot.stack and len(spot.villain_range) >= 2)
 
     # ---------- раскладка продолжений борда ----------
@@ -129,7 +153,7 @@ class RustCFR:
         return shows, cards, nexts, weights, -1
 
     def _run(self, board, ranges, weights, pot, stack, extra, lead, hero_p, hero_i, path, want_reach=False,
-             want_expl=False, want_all=False, response_lock=None):
+             want_expl=False, want_all=False, response_lock=None, requested_size=None):
         board = list(board)
         n = len(board)
         if n == 5:
@@ -143,11 +167,25 @@ class RustCFR:
             cfg = (list(self.flop_sizes), self.max_raises, [list(self.flop_turn_sizes), list(self.flop_river_sizes)],
                    [0, 0], self.flop_iterations)
         sizes, root_raise, deeper_sizes, deeper_raise, iters = cfg
-        net = self.value_net if n == 4 else None
+        settings = self.calculation
+        net = self.value_net if n == 4 and not (settings and settings.rake_pct) else None
+        raises, rake, tolerance = (), None, 0.
+        if settings:
+            prof = settings.profile
+            sizes = list(bet_sizes(board, pot, stack, prof))
+            raises = prof.raises
+            tolerance = prof.tolerance if net is None else 0.
+            rake = (settings.rake_pct / 100, settings.cap_bb or pot + 2 * stack)
+            # Only the current street branches over several raise sizes. Keep
+            # sampled continuation trees compact, especially at deep stacks.
+            if n == 4 and settings.mode in ("accurate", "maximum"):
+                deeper_sizes = [[.5, 1.25]]
+            if n == 3 and settings.mode == "maximum" and max(map(len, ranges)) <= 150:
+                deeper_sizes = [[.33, .75], [.75]]
         key = (tuple(board), tuple(ranges[0]), tuple(ranges[1]), tuple(weights[0]), tuple(weights[1]),
                pot, stack, extra, lead, hero_p, hero_i, tuple(path), want_reach, want_expl, want_all, iters,
                self.flop_cards, self.flop_sampling, self.flop_seed, self.alternate, self.quadratic, id(net), response_lock,
-               tuple(sizes), root_raise, tuple(map(tuple, deeper_sizes)), tuple(deeper_raise), self.raise_mult)
+               tuple(sizes), raises, tolerance, rake, requested_size, root_raise, tuple(map(tuple, deeper_sizes)), tuple(deeper_raise), self.raise_mult)
         result = self._cache.get(key)
         if result is not None:
             return result
@@ -165,7 +203,7 @@ class RustCFR:
             cards, nexts, dweights, root_next, float(pot), float(stack), sizes, root_raise,
             deeper_sizes, deeper_raise, self.raise_mult, float(extra), lead, iters, hero_p, hero_i,
             [(int(k), float(a)) for k, a in path], want_reach, want_expl, want_all, self.alternate,
-            [_idx(c) for c in board], False, net, self.quadratic, *(() if response_lock is None else (response_lock,)))
+            [_idx(c) for c in board], False, net, self.quadratic, response_lock, rake, tolerance, list(raises), requested_size)
         self._cache[key] = result
         return result
 
@@ -196,13 +234,15 @@ class RustCFR:
         else:
             path = []
         extra = next((a for k, a in path if k == BET), 0.0)      # первая ставка линии должна быть в дереве
+        if not extra and spot.requested_size is not None and spot.requested_size < min(1., spot.stack):
+            raise ValueError("Недопустимый размер ответа")
         lock = None
         if spot.response_bias:
             if getattr(solver_rs, "SOLVER_REVISION", 0) < 4:
                 raise RuntimeError("Для ограничений стратегии пересоберите solver_rs")
             lock = (1 - hero_p, spot.response_bias)
         acts, equity, w, *_rest = self._run(spot.board, ranges, weights, spot.pot, spot.stack, extra,
-                                              spot.oop_can_lead, hero_p, hero_i, path, response_lock=lock)
+                                              spot.oop_can_lead, hero_p, hero_i, path, response_lock=lock, requested_size=spot.requested_size)
         actions = [ActionFreq(_KINDS[k], amt, f, ev) for k, amt, f, ev in acts]
         if len(spot.board) == 3 and sum(w) > 0:
             # Дерево торговли использует выборку, но для одной руки доступны все выходы.
@@ -211,16 +251,22 @@ class RustCFR:
                 fold, call = sorted(actions, key=lambda a: a.kind == "call")
                 if abs(call.amount - spot.stack) < 1e-8:
                     # После колла олл-ина больше нет решений. EV от начала улицы.
-                    call.ev = equity * (spot.pot + 2 * call.amount) - call.amount
+                    total = spot.pot + 2 * call.amount
+                    fee = self.calculation.fee(total) if self.calculation else 0.
+                    call.ev = equity * (total - fee) - call.amount
                     if abs(call.ev - fold.ev) > 1e-8:
                         call.freq = float(call.ev > fold.ev)
                         fold.freq = 1 - call.freq
         if sum(w) <= 0:
             raise ValueError("После исключения блокеров у линии нет положительного веса")
         name = self.name + (" · ограничение ответов соперника" if lock else "")
-        if len(spot.board) == 4 and self.value_net is not None:
+        if len(spot.board) == 4 and self.value_net is not None and not (self.calculation and self.calculation.rake_pct):
             name += " с нейросетевой оценкой ривера"
-        return SolverResult(actions, equity, ranges[1 - hero_p], list(w), name)
+        gap = _rest[2]
+        prof = self.calculation.profile if self.calculation else None
+        return SolverResult(actions, equity, ranges[1 - hero_p], list(w), name, _rest[-1],
+                            gap if gap >= 0 else None, prof.tolerance * spot.pot if prof else None,
+                            bet_sizes(spot.board, spot.pot, spot.stack, prof) if prof else ())
 
     def reach_after(self, board, oop, ip, w_oop, w_ip, pot, stack, path, lead=True):
         """Веса рук обоих игроков после того, как на улице сыграна линия `path` (по средней стратегии)."""

@@ -6,10 +6,10 @@ from html import escape
 from pathlib import Path
 
 from pydantic import ValidationError
-from PySide6.QtCore import QLocale, QRectF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QSettings, QLocale, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QMessageBox, QProgressDialog, QAbstractButton, QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
+    QMessageBox, QProgressDialog, QAbstractButton, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
     QSizePolicy, QSlider, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from . import charts, ranges, theory
 from .bots import STYLES
 from .context import with_context
+from .calculation import Calculation, PROFILES
 from .coach import Analysis, analyze
 from .engine import STREET_RU, Game, H
 from .hh import review_session
@@ -644,6 +645,7 @@ class TrainerTab(QWidget):
     def __init__(self):
         super().__init__()
         self.analysis: Analysis | None = None
+        self.calculation = Calculation()
         self.revision = 0
         self.worker = None
         self.overlay = None
@@ -766,7 +768,8 @@ class TrainerTab(QWidget):
         self.inputs.addWidget(box)
 
         box, bl = panel("Самопроверка", margins=13, spacing=7)
-        self.quick = Switch("Быстрый ответ")
+        self.quick = Switch("Сначала эвристика")
+        self.quick.setToolTip("Показать предварительную оценку, пока работает солвер")
         self.quick.setChecked(True)
         self.quiz_mode = Switch("Сначала отвечаю сам, потом смотрю разбор")
         self.quiz_mode.setChecked(False)
@@ -788,7 +791,8 @@ class TrainerTab(QWidget):
         sizes.addLayout(line)
         sizes.addWidget(self.raise_slider)
         line = QHBoxLayout()
-        for text, value in (("Мин.", 0), ("½ банка", .5), ("¾ банка", .75), ("Банк", 1), ("Олл-ин", None)):
+        for text, value in (("Мин.", 0), ("33%", .33), ("50%", .5), ("75%", .75),
+                            ("100%", 1), ("125%", 1.25), ("Олл-ин", None)):
             b = QPushButton(text)
             b.setObjectName("plain")
             b.clicked.connect(lambda _, v=value: self._preset(v))
@@ -996,6 +1000,7 @@ class TrainerTab(QWidget):
             else:
                 line = PreflopLine.UNOPENED
         base = dict(
+            calculation=self.calculation, infer_line=self.line.currentData() is None,
             hero_cards=self.picker.hero, board=self.picker.board, hero_pos=self.hero_pos.currentText(),
             villain_pos=None if line == PreflopLine.UNOPENED else self.vil_pos.currentText(),
             preflop_line=line, pot=self.pot.value()/bb, to_call=self.to_call.value()/bb, stack=self.stack.value()/bb)
@@ -1147,6 +1152,8 @@ class TrainerTab(QWidget):
         if answer == "aggressive":
             self._set_amount(self.raise_amount.value())
             answer = (answer, self.raise_amount.value() / self.blind.value())
+            if st.board:
+                st = st.model_copy(update={"requested_size": answer[1]})
         self.pending = (self.revision, st, answer, self.quick.isChecked())
         self.coach.show_message("Считаю…")
         if self.overlay and self.overlay.review:
@@ -1178,7 +1185,9 @@ class TrainerTab(QWidget):
             return
         self.analysis = a
         note = ""
-        if self.line.currentIndex() == 0:
+        if st.infer_line and st.board and not st.history and a.all_actions:
+            note = f"<p>Позиции · {st.hero_pos} / {st.villain_pos} · префлоп оценён по банку</p>"
+        elif self.line.currentIndex() == 0:
             note = f"<p>Допущение · {LINE_LABELS[st.preflop_line]} ({st.hero_pos} / {st.villain_pos or '—'})</p>"
         headline = a.headline
         if self.blind.value() != 1 and a.action in ("bet", "raise", "call", "allin"):
@@ -1202,8 +1211,11 @@ class TrainerTab(QWidget):
             note += "</p>"
         self.coach.show_analysis(a, headline, extra=note)
         status = "Эвристика · считаю…" if preliminary else "Солвер" if a.all_actions else "Эвристика" if st.board else "Префлоп"
+        style = "accent"
+        if a.converged is False:
+            status, style = "Лимит CFR+", "warn"
         if self.overlay and self.overlay.review:
-            self.overlay.show_advice(headline, a, status, "accent")
+            self.overlay.show_advice(headline, a, status, style)
         self.matrix.set_data(ranges.matrix(a.villain), charts.hand_key(st.hero_cards))
         if a.villain:
             self.range_label.setText(f"{a.villain.label[:1].upper()}{a.villain.label[1:]}.\n\n"
@@ -1211,7 +1223,7 @@ class TrainerTab(QWidget):
         else:
             self.range_label.setText("До вас все сбросили — оппонента пока нет.")
         if answer is None or preliminary:
-            self.coach.pill.show_status(status, "accent")
+            self.coach.pill.show_status(status, style)
             return
         kind = {"fold": "fold", "check": "passive", "call": "passive"}.get(a.action, "aggressive")
         if answer == "different_size":
@@ -1269,7 +1281,7 @@ class GameTab(QWidget):
         self.table = TableView()
         left.addStretch(1)
         left.addWidget(self.table)
-        self.actions = QHBoxLayout()
+        self.actions = QGridLayout()
         self.actions.setSpacing(8)
         actions_row = QHBoxLayout()
         actions_row.addStretch()
@@ -1457,17 +1469,13 @@ class GameTab(QWidget):
             if w:
                 w.setParent(None)
                 w.deleteLater()
-        caption_added = False
-        for opt in g.options():
+        options = g.options()
+        cols = (len(options) + 1) // 2 if len(options) > 6 else 6
+        for index, opt in enumerate(options):
             words = opt.label.split()
             is_size = opt.kind == "raise" and words[0] == "Бет" and len(words) == 3
-            if is_size and not caption_added:            # «Бет» один раз, на кнопках — только размер
-                cap = label("Бет", "caption")
-                cap.setContentsMargins(6, 0, 0, 0)
-                self.actions.addWidget(cap)
-                caption_added = True
             if is_size:
-                text = f"{words[1]}\n{words[2]} bb"
+                text = f"Бет {words[1]}\n{words[2]} bb"
             elif opt.kind in ("raise",) and words[-1].replace(".", "", 1).isdigit():
                 text = f"{' '.join(words[:-1])}\n{words[-1]} bb"
             else:
@@ -1479,7 +1487,7 @@ class GameTab(QWidget):
             b.setStyleSheet("padding: 5px 12px; border-radius: 10px; font-size: 13px;")
             b.setEnabled(not self.busy)
             b.clicked.connect(lambda _=False, o=opt: self.act(o))
-            self.actions.addWidget(b)
+            self.actions.addWidget(b, index // cols, index % cols)
         if not self.busy:
             self.waiting.setText(g.result if g.finished else "")
         self.btn_hint.setEnabled(not g.finished and not self.busy)
@@ -1622,7 +1630,8 @@ class Overlay(QWidget):
         self.headline.setText(title)
         self.pill.show_status(status, kind)
         self.bar.set_values(a.equity, a.required)
-        self.body.setText("\n\n".join(a.reasons[:2]))
+        details = [a.diagnostics] if a.diagnostics else []
+        self.body.setText("\n\n".join(details + a.reasons[:2]))
         self._fit()
 
     def show_text(self, title: str) -> None:
@@ -1663,6 +1672,7 @@ class SessionTab(QWidget):
 
     def __init__(self):
         super().__init__()
+        self.calculation = Calculation()
         self.items: list = []
         self.hands: list = []
         self.loaded = False
@@ -1735,7 +1745,7 @@ class SessionTab(QWidget):
         self.load_text(self.SAMPLE.read_text(encoding="utf-8"))
 
     def load_text(self, text: str) -> None:
-        self.hands = review_session(text)
+        self.hands = review_session(text, self.calculation)
         self.loaded = True
         self.fill()
 
@@ -1858,6 +1868,24 @@ class MainWindow(QMainWindow):
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.nav.setObjectName("nav")
         sl.addWidget(self.nav, 1)
+        sl.addWidget(label("Расчёт CFR+", "sidebarFooter"))
+        self.preferences = QSettings("PokerTrainer", "Calculation")
+        try:
+            self.calculation = Calculation.model_validate_json(self.preferences.value("settings", "{}"))
+        except (ValueError, TypeError):
+            self.calculation = Calculation()
+        self.solve_mode = QComboBox()
+        for key, profile in PROFILES.items():
+            self.solve_mode.addItem(profile.title, key)
+            self.solve_mode.setItemData(self.solve_mode.count() - 1,
+                f"Цель ≤ {profile.tolerance:.1%} банка · до {profile.iterations[0]} / "
+                f"{profile.iterations[1]} / {profile.iterations[2]} итераций", Qt.ItemDataRole.ToolTipRole)
+        self.solve_mode.setCurrentIndex(self.solve_mode.findData(self.calculation.mode))
+        sl.addWidget(self.solve_mode)
+        self.rake_button = QPushButton()
+        self.rake_button.setObjectName("tinted")
+        self.rake_button.clicked.connect(self.edit_rake)
+        sl.addWidget(self.rake_button)
         sl.addWidget(label("Оформление", "sidebarFooter"))
         self.appearance = Segmented(["Авто", "Светлое", "Тёмное"], small=True)
         self.appearance.changed.connect(lambda i: theme.apply(["auto", "light", "dark"][i]))
@@ -1888,9 +1916,74 @@ class MainWindow(QMainWindow):
         self.overlay.calculate.clicked.connect(self.calculate)
         lay.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
+        self.apply_calculation(self.calculation, initial=True)
+        self.solve_mode.currentIndexChanged.connect(self.change_mode)
         self.nav.setCurrentRow(0)
         self.resize(1360, 860)
         self.setMinimumSize(1180, 760)
+
+    def change_mode(self):
+        self.apply_calculation(self.calculation.model_copy(update={"mode": self.solve_mode.currentData()}))
+
+    def apply_calculation(self, settings, initial=False):
+        if not initial and self.game_tab.busy:
+            self.solve_mode.blockSignals(True)
+            self.solve_mode.setCurrentIndex(self.solve_mode.findData(self.calculation.mode))
+            self.solve_mode.blockSignals(False)
+            QMessageBox.information(self, "Расчёт", "Дождитесь завершения хода за игровым столом.")
+            return
+        self.calculation = settings
+        self.rake_button.setText(f"Рейк · {settings.rake_pct:g}%" if settings.rake_pct else "Настроить рейк")
+        self.rake_button.setToolTip(settings.rake_label + " · изменить условия покер-рума")
+        self.trainer.calculation = self.live_session.calculation = settings
+        self.game_tab.game.calculation = self.session.calculation = settings
+        if initial:
+            return
+        self.preferences.setValue("settings", settings.model_dump_json())
+        self.trainer.reset_result()
+        self.live_session.clear()
+        if self.game_tab._hint is not None:
+            self.game_tab._hint = None
+            self.game_tab.coach.show_analysis(None)
+        self.game_tab.refresh()
+        if self.session.loaded:
+            self.session.summary.setText("Настройки изменились. Для пересчёта загрузите историю заново.")
+
+    def edit_rake(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Рейк покер-рума")
+        dialog.setMinimumWidth(380)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(label("Рейк покер-рума", "section"))
+        form = QFormLayout()
+        rate, cap = QDoubleSpinBox(), QDoubleSpinBox()
+        for box, limit, value, unit in ((rate, 99.99, self.calculation.rake_pct, " %"),
+                                        (cap, 1e6, self.calculation.cap_bb or 0, " BB")):
+            box.setRange(0, limit)
+            box.setDecimals(2)
+            box.setSingleStep(.25)
+            box.setSuffix(unit)
+            box.setValue(value)
+        rate.setSpecialValueText("Без рейка")
+        cap.setSpecialValueText("Без лимита")
+        form.addRow("Процент банка", rate)
+        form.addRow("Максимум за раздачу", cap)
+        layout.addLayout(form)
+        layout.addWidget(label("Укажите банк до вычета рейка. Солвер вычитает комиссию один раз "
+                               "из уравненного банка после флопа. Префлоп-чарты и баланс игры не меняются.",
+                               "caption", wrap=True))
+        row = QHBoxLayout()
+        cancel, apply = QPushButton("Отмена"), QPushButton("Применить")
+        apply.setObjectName("primary")
+        cancel.clicked.connect(dialog.reject)
+        apply.clicked.connect(dialog.accept)
+        row.addWidget(cancel)
+        row.addWidget(apply)
+        layout.addLayout(row)
+        if dialog.exec():
+            self.apply_calculation(Calculation(mode=self.calculation.mode, rake_pct=rate.value(),
+                                               cap_bb=cap.value() or None))
+        dialog.deleteLater()
 
     def toggle_overlay(self, source):
         if self.overlay.isVisible() and self.overlay.mode == source:
