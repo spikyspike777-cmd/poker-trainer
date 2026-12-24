@@ -18,6 +18,7 @@ BASE_VPIP = 0.24          # как часто входит в игру за ст
 
 class Adjust(BaseModel):
     """Поправки для тренера. Значения 1.0 и None означают «как у стандартного игрока»."""
+    three_bet: float | None = Field(None, ge=0, le=1)
     range_scale: float = 1.0            # во сколько раз его префлоп-диапазон шире нормы
     bluff_scale: float = 1.0            # во сколько раз больше блефов в его ставках
     fold_to_bet: float | None = None    # оценка частоты фолда на ставку

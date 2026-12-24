@@ -74,6 +74,42 @@ def parse_cards_token(card: str) -> str:
     return parsed[0]
 
 
+class TablePlayer(BaseModel):
+    model_config = {"allow_inf_nan": False}
+    name: str
+    pos: str
+    stack: float = Field(ge=0)
+    bet: float = Field(0, ge=0)
+    ante_paid: float = Field(0, ge=0)  # common money, used only to break simultaneous bust ties
+    prior: float = Field(0, ge=0)  # verified contributions before this street
+    active: bool = True
+    adjustment: Adjust | None = None
+
+
+class Contest(BaseModel):
+    """Hero first, then primary opponent, other active players and folded seats."""
+
+    model_config = {"allow_inf_nan": False}
+    players: list[TablePlayer] = Field(min_length=2, max_length=9)
+    tournament: bool = False
+    payouts: list[float] = Field(default_factory=list)
+    ante: float = Field(0, ge=0)
+
+    @model_validator(mode="after")
+    def check_table(self):
+        if not all(p.active for p in self.players[:2]) or self.players[0].stack <= 0:
+            raise ValueError("Проверьте героя и главного соперника")
+        if self.payouts and (
+            not self.tournament
+            or len(self.payouts) > len(self.players)
+            or min(self.payouts) < 0
+            or self.payouts[0] <= 0
+            or self.payouts != sorted(self.payouts, reverse=True)
+        ):
+            raise ValueError("Укажите призы по убыванию, не больше числа игроков")
+        return self
+
+
 class GameState(BaseModel):
     hero_cards: list[str]
     board: list[str] = Field(default_factory=list)
@@ -102,6 +138,7 @@ class GameState(BaseModel):
         default=None, description="Явно заданная позиция относительно оппонента (для столов больше шести игроков)")
     preflop_actions: str | None = Field(
         default=None, description="Префлоп-действия до героя в нотации PokerBench: 'UTG/2.0bb/BTN/call'")
+    contest: Contest | None = None
     calculation: Calculation = Field(default_factory=Calculation)
     infer_line: bool = False  # preflop line is a placeholder for screenshot/manual input
     requested_size: float | None = Field(None, gt=0, allow_inf_nan=False)

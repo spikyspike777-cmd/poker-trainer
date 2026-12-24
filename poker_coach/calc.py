@@ -122,34 +122,55 @@ def is_weak_showdown(cards, board) -> bool:
     return pair_rank < board_ranks[-2]
 
 
-def equity_multiway(hero, ranges: list[list[Combo]], board, iters: int = 2500, seed: int = 0) -> float:
-    """Эквити героя против нескольких диапазонов сразу (Монте-Карло). Ничья делит банк поровну."""
+def joint_deals(hero, ranges, board, iters, seed=0, weights=None):
+    """Sample the product of ranges conditioned on no collisions, including private blockers."""
     import random
+    from bisect import bisect
+    from itertools import accumulate
+
     rng = random.Random(seed)
-    base_dead = set(hero) | set(board)
-    ranges = [live_combos(r, base_dead) for r in ranges]
-    if any(not r for r in ranges):
-        raise ValueError("В диапазоне одного из оппонентов не осталось рук")
-    deck = [c for c in eval7.Deck().cards if c not in base_dead]
-    need, score, done = 5 - len(board), 0.0, 0
-    for _ in range(iters):
-        used, hands = set(), []
-        for r in ranges:
-            for _try in range(8):
-                c = r[rng.randrange(len(r))]
-                if c[0] not in used and c[1] not in used:
-                    used.update(c)
-                    hands.append(c)
-                    break
-        if len(hands) < len(ranges):
-            continue
-        rest = [c for c in deck if c not in used]
-        full = board + rng.sample(rest, need)
-        hv = eval7.evaluate(hero + full)
-        best = max(eval7.evaluate(list(h) + full) for h in hands)
-        done += 1
-        if hv > best:
-            score += 1
-        elif hv == best:
-            score += 0.5
-    return score / max(done, 1)
+    dead = set(hero) | set(board)
+    pools = []
+    for hands, ws in zip(ranges, weights or [None] * len(ranges), strict=True):
+        pairs = [
+            (h, w)
+            for h, w in zip(hands, ws if ws is not None else [1.0] * len(hands), strict=True)
+            if w > 0 and not dead.intersection(h)
+        ]
+        if not pairs:
+            raise ValueError("В диапазоне одного из оппонентов не осталось рук")
+        live, mass = zip(*pairs)
+        pools.append((live, list(accumulate(mass))))
+    deck = [c for c in eval7.Deck().cards if c not in dead]
+    need = 5 - len(board)
+    done = 0
+    for _ in range(max(500, iters * 100)):
+        hands, used = [], set()
+        for live, cum in pools:
+            hand = live[bisect(cum, rng.random() * cum[-1], hi=len(cum) - 1)]
+            if hand[0] in used or hand[1] in used:
+                break  # discard the whole deal, not just the later seat
+            used.update(hand)
+            hands.append(hand)
+        else:
+            full = list(board)
+            if need:
+                full += rng.sample([c for c in deck if c not in used], need)
+            yield hands, full
+            done += 1
+            if done == iters:
+                return
+    raise ValueError("Слишком мало совместимых рук. Проверьте диапазоны игроков")
+
+
+def equity_multiway(
+    hero, ranges: list[list[Combo]], board, iters: int = 2500, seed: int = 0, *, weights=None
+) -> float:
+    """Доля общего банка с учётом всех участников ничьей."""
+    score = 0.0
+    for hands, full in joint_deals(hero, ranges, board, iters, seed, weights):
+        hv = eval7.evaluate(list(hero) + full)
+        other = [eval7.evaluate(list(h) + full) for h in hands]
+        if hv >= max(other):
+            score += 1 / (1 + other.count(hv))
+    return score / iters

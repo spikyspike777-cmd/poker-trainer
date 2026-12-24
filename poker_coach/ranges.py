@@ -198,7 +198,7 @@ def villain_range(state: GameState, prior=None) -> VillainRange | None:
             combos = _through_history(combos, state, "villain", not state.in_position, True)
         elif state.to_call > 0:
             combos = narrow(combos, board, "bet", not state.in_position, _scales(state)[1])
-        return VillainRange(combos, "оценка опена и 3-бета по позициям и банку",
+        return VillainRange(combos, "оценка по позициям, стеку и банку",
                             100 * len(prior[2]) / 1326, True, [weights[c] for c in combos])
     start = _start(state)
     if start is None:
@@ -250,10 +250,7 @@ def solved_ranges(state: GameState, solver):
     past = [s for s in ("flop", "turn") if s != state.street and STREETS_ORDER.index(s) < STREETS_ORDER.index(state.street)]
     if not past or len(amts) != len(hist) or state.extra_villains or not hasattr(solver, "reach_after"):
         return None
-    start_h = start_weighted(state.preflop_line, state.hero_pos, state.villain_pos, state.hero_tight)
-    start_v = villain_start_weighted(state)
-    if start_h is None or start_v is None:
-        return None
+    initial = state.model_copy(update={"pot":state.pot, "to_call":0., "hero_invested":0.})
     # сколько каждый вложил на каждой улице
     inv = {s: {"hero": 0.0, "villain": 0.0} for s in STREETS_ORDER}
     for (street, actor, kind), amount in zip(hist, amts):
@@ -270,6 +267,10 @@ def solved_ranges(state: GameState, solver):
     if pot <= 0:
         return None
     board = to_eval7(state.board)
+    initial = initial.model_copy(update={"board": state.board[:3], "pot": pot, "stack": stack})
+    start_h, start_v = inferred_starts(initial)
+    if start_h is None or start_v is None:
+        return None
     hero_ip = state.in_position
     combos = {"hero": list(start_h[0]), "villain": list(start_v[0])}
     weights = {"hero": list(start_h[1]), "villain": list(start_v[1])}
@@ -324,30 +325,78 @@ def missing_history(state):
                 not any(st != state.street for st, _, _ in state.history))
 
 
+def line_weights(state):
+    """Approximate posterior over preflop paths, integrating unknown earlier bet sizes."""
+    from math import exp, log
+
+    pot = max(0.1, state.pot - state.to_call - 2 * state.hero_invested)
+    depth = state.stack + state.hero_invested + pot / 2
+    blind = state.hero_pos in ("BB", "SB") or state.villain_pos in ("BB", "SB")
+    three = 0.19
+    if (
+        state.villain_adj
+        and state.villain_adj.three_bet is not None
+        and POSITIONS.index(state.hero_pos) < POSITIONS.index(state.villain_pos)
+    ):
+        three = min(0.55, max(0.04, state.villain_adj.three_bet * 2.4))
+    # Pot multipliers of a checked street or a called 1/3, 3/4 or pot-sized bet.
+    paths = [(1.0, 1.0)]
+    for _ in range(len(state.board) - 3):
+        paths = [
+            (x * m, w * q) for x, w in paths for m, q in ((1.0, 0.4), (1.66, 0.25), (2.5, 0.25), (3.0, 0.1))
+        ]
+    probs = {}
+    for key, base, prior in (
+        ("limp", 2.4, 0.15 if blind else 0.055),
+        ("open", 5.6, 0.65),
+        ("three", 18.5, three),
+        ("four", 43.0, 0.035),
+    ):
+        if key == "four" and depth < 16:
+            continue
+        center = min(base, max(2.0, depth * 1.35))
+        probs[key] = prior * sum(w * exp(-0.5 * (log(pot / (center * x)) / 0.32) ** 2) for x, w in paths)
+    total = sum(probs.values())
+    if not total:
+        return {"open": 1.0}
+    return {k: v / total for k, v in probs.items()}
+
+
 def three_bet_share(state):
-    """Prior, not an observed action. Subtract the current street before estimating pot growth."""
-    pot = state.pot - state.to_call - 2 * state.hero_invested
-    previous = len(state.board) - 3
-    typical = pot / (1.65 ** previous)
-    # A single raise typically leaves ~5–7 bb; a 3-bet ~18–24 bb.
-    estimate = min(.94, max(.04, (typical - 5) / 15))
-    return (estimate + .3 * previous * .25) / (1 + .3 * previous)
+    return line_weights(state).get("three", 0.)
 
 
 def inferred_starts(state):
-    """Marginalize the two plausible preflop paths for each player separately."""
+    """Mix public weighted priors for each seat. Preserve user-specified lines."""
     if not state.infer_line or state.preflop_actions is not None:
         return (start_weighted(state.preflop_line, state.hero_pos, state.villain_pos, state.hero_tight),
                 villain_start_weighted(state))
     first = POSITIONS.index(state.hero_pos) < POSITIONS.index(state.villain_pos)
     single = L.HERO_OPEN_VILLAIN_CALL if first else L.VILLAIN_OPEN_HERO_CALL
     three = L.VILLAIN_3BET_HERO_CALL if first else L.HERO_3BET_VILLAIN_CALL
-    share = three_bet_share(state)
+    paths = line_weights(state)
     priors = [{}, {}]
-    for line, prob in ((single, 1 - share), (three, share)):
+    for key, prob in paths.items():
+        if prob < 0.002:
+            continue
+        line = three if key in ("three", "four") else single
         candidate = state.model_copy(update={"preflop_line": line})
         pair = (start_weighted(line, state.hero_pos, state.villain_pos, state.hero_tight),
                 villain_start_weighted(candidate))
+        if key in ("limp", "four"):
+            built = []
+            for side, pos in enumerate((state.hero_pos, state.villain_pos)):
+                pool = (
+                    charts.combos("QQ+, AKs, AKo, A5s")
+                    if key == "four"
+                    else charts.combos(
+                        "JJ-22, AQs-A2s, KQs-K5s, QJs-Q7s, JTs-J7s, T9s-T6s, 98s, 87s, 76s, 65s, 54s, AQo-A7o, KQo-K9o, QJo, JTo"
+                    )
+                )
+                scale = _scales(state)[0] if side else 1.0
+                pool = charts.scale_range(pool, scale * (1.3 if pos == "BB" and key == "limp" else 1.0))
+                built.append((pool, [1.0] * len(pool)))
+            pair = built
         for output, got in zip(priors, pair):
             if not got or sum(got[1]) <= 0:
                 continue
@@ -362,8 +411,14 @@ def _past_weights(combos, weights, board, state):
     # Smooth likelihood of continuing on *previous* boards, with a nonzero
     # floor for checks/bluffs. No current-street bet or private hero blockers.
     pot = state.pot - state.to_call - 2 * state.hero_invested
-    base = 5.5 + 13 * three_bet_share(state) if state.infer_line else (
-        18.5 if state.preflop_line in (L.HERO_3BET_VILLAIN_CALL, L.VILLAIN_3BET_HERO_CALL) else 5.5)
+    base = (
+        sum(
+            {"limp": 2.4, "open": 5.6, "three": 18.5, "four": 43.0}[k] * w
+            for k, w in line_weights(state).items()
+        )
+        if state.infer_line
+        else (18.5 if state.preflop_line in (L.HERO_3BET_VILLAIN_CALL, L.VILLAIN_3BET_HERO_CALL) else 5.5)
+    )
     pressure = max(0., min(1., (pot / base - 1.) / max(1, len(board) - 3)))
     if not pressure or len(board) <= 3:
         return weights

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QSlider, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from . import charts, ranges, theory
+from . import charts, ranges, theory, analysis_ui
 from .bots import STYLES
 from .context import with_context
 from .calculation import Calculation, PROFILES
@@ -287,6 +287,11 @@ class CoachPanel(QFrame):
         self.sep = sep
         self.text = text_view()
         lay.addWidget(self.text, 1)
+        self.details = QPushButton("Диапазоны и EV")
+        self.details.setObjectName("tinted")
+        self.details.hide()
+        self.details.clicked.connect(lambda: analysis_ui.inspect(self, self.analysis))
+        lay.addWidget(self.details)
         self.analysis: Analysis | None = None
         self.extra = ""
         self.placeholder = placeholder
@@ -294,6 +299,8 @@ class CoachPanel(QFrame):
         self.rerender()
 
     def show_analysis(self, a: Analysis | None, headline: str | None = None, extra: str = "") -> None:
+        self.details.setVisible(bool(a and (a.villain or a.all_actions)))
+        self.details.setEnabled(bool(a))
         self.analysis, self.extra = a, extra
         if a is None:
             self.headline.setText(headline or self.placeholder)
@@ -306,6 +313,7 @@ class CoachPanel(QFrame):
         self.rerender()
 
     def show_message(self, headline: str, text: str = "") -> None:
+        self.details.hide()
         self.analysis, self.extra = None, ""
         self.headline.setText(headline)
         self.bar.set_values(None, 0)
@@ -718,6 +726,12 @@ class TrainerTab(QWidget):
             cell.addWidget(w)
             grid.addLayout(cell, r, c, 1, span)
         bl.addLayout(grid)
+        self.contest = None
+        self.pending_table = None
+        self.table_setup = QPushButton("Мультивей и турниры")
+        self.table_setup.setObjectName("tinted")
+        self.table_setup.clicked.connect(lambda: analysis_ui.edit_table(self))
+        bl.addWidget(self.table_setup)
         for title, field, amounts in (("Банк", self.pot, (1.5, 5, 10, 20, 50)),
                                       ("Колл", self.to_call, (0, 1, 2, 5, 10)),
                                       ("Стек", self.stack, (10, 25, 50, 100, 200))):
@@ -843,6 +857,7 @@ class TrainerTab(QWidget):
         rbox, rl = panel("Диапазон оппонента")
         mrow = QHBoxLayout()
         self.matrix = RangeMatrix(21)
+        self.matrix.selected.connect(lambda key: analysis_ui.inspect(self, self.analysis, key) if self.analysis else None)
         mrow.addWidget(self.matrix)
         self.range_label = label("Появится после расчёта.", "caption", wrap=True)
         self.range_label.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -939,6 +954,9 @@ class TrainerTab(QWidget):
                 paid = self.state().hero_invested * bb
             except ValueError:
                 pass
+        if self.contest:
+            paid = self.contest.players[0].bet * bb
+            call = self.to_call.value()
         top = paid + call
         increment = max(bb, top - bb if pre and paid <= bb else call)
         hi = paid + self.stack.value()
@@ -987,7 +1005,21 @@ class TrainerTab(QWidget):
         self.raise_slider.setValue(round(1000 * ((amount - lo) / (hi - lo)) ** .5) if hi > lo else 0)
         self.raise_slider.blockSignals(False)
 
+    def set_contest(self, obj):
+        self.pending_table = None
+        self.contest = obj
+        if obj:
+            name = "ICM" if obj.payouts else "Турнир" if obj.tournament else "Мультивей"
+            self.table_setup.setText(f"{name} · {sum(p.active for p in obj.players)} в игре · изменить")
+        else:
+            self.table_setup.setText("Мультивей и турниры")
+        self.reset_result()
+
     def state(self) -> GameState:
+        if self.pending_table:
+            raise ValueError(
+                "На снимке не все места читаются. Уточните состав, стеки и ставки в «Мультивей и турниры»."
+            )
         line = self.line.currentData()
         bb = self.blind.value()
         if not bb:
@@ -1005,6 +1037,21 @@ class TrainerTab(QWidget):
             villain_pos=None if line == PreflopLine.UNOPENED else self.vil_pos.currentText(),
             preflop_line=line, pot=self.pot.value()/bb, to_call=self.to_call.value()/bb, stack=self.stack.value()/bb)
         text = self.actions_edit.text().strip()
+        if self.contest:
+            if text:
+                raise ValueError("Для разбора нескольких игроков с историей используйте игровую сессию")
+            table = self.contest.model_copy(deep=True)
+            players = table.players
+            players[0].stack = base["stack"]
+            for p, pos in zip(players[:2], [base["hero_pos"], self.vil_pos.currentText()]):
+                if ScreenshotDialog.position(p.pos) != pos:
+                    p.pos = pos
+            if base["hero_pos"] == base["villain_pos"] and players[0].pos != players[1].pos:
+                base["in_position_override"] = False
+            if len({p.pos for p in players}) != len(players):
+                raise ValueError("Проверьте позиции в составе банка")
+            extras = [(p.pos, PreflopLine.HERO_OPEN_VILLAIN_CALL) for p in players[2:] if p.active]
+            base.update(contest=table, extra_villains=extras, hero_invested=players[0].bet)
         if not text:
             return GameState(**base)
         state = GameState(**base)
@@ -1023,6 +1070,7 @@ class TrainerTab(QWidget):
                          hero_invested=hero_inv / bb)
 
     def set_state(self, s: GameState) -> None:
+        self.set_contest(s.contest)
         self.blind.setValue(1)
         self.sections.buttons[0].click()
         self.picker.set_cards(s.hero_cards, s.board)
@@ -1090,6 +1138,7 @@ class TrainerTab(QWidget):
         return reading
 
     def apply_reading(self, reading, pot: float | None) -> None:
+        self.set_contest(None)
         self.picker.set_cards(reading.hero, reading.board)
         self.picker.target.set_index(int(len(reading.hero) == 2))
         self.sections.buttons[1 if reading.hero else 0].click()
@@ -1097,6 +1146,45 @@ class TrainerTab(QWidget):
         self.to_call.setValue(reading.to_call or 0)
         self.stack.setValue(reading.stack if reading.stack is not None else 100 * self.blind.value())
         self.pot.setText(f"{pot:g}" if pot else "")
+        active = [p for p in reading.seats if p.active and not p.hero]
+        if len(active) > 1 or reading.tournament:
+            from .state import Contest, TablePlayer
+
+            first = next((p for p in reading.seats if p.hero), None)
+            active.sort(key=lambda p: (p.position != reading.villain_pos, -(p.bet or 0)))
+            folded = [p for p in reading.seats if not p.active and not p.hero and p.stack is not None]
+            unit = self.blind.value() or 1.0
+            seats = [first, *active, *folded]
+            if (
+                first
+                and active
+                and len(seats) <= 9
+                and (reading.stack if reading.stack is not None else first.stack or 0) > 0
+                and first.position
+                and all(p.position and p.stack is not None for p in seats[1:])
+                and len({p.position for p in seats}) == len(seats)
+            ):
+                players = [
+                    TablePlayer(
+                        name=p.nickname or p.position,
+                        pos=p.position,
+                        stack=(reading.stack if p.hero and reading.stack is not None else p.stack) / unit,
+                        bet=(p.bet or 0) / unit,
+                        active=p.active or p.hero,
+                    )
+                    for p in seats
+                ]
+                self.vil_pos.setCurrentText(ScreenshotDialog.position(players[1].pos))
+                self.set_contest(
+                    Contest(players=players, tournament=reading.tournament, ante=(reading.ante or 0) / unit)
+                )
+            else:
+                self.pending_table = (
+                    min(9, max(2, len(reading.seats))),
+                    reading.tournament,
+                    (reading.ante or 0) / unit,
+                )
+                self.table_setup.setText("Мультивей и турниры · уточнить места")
         self.actions_edit.clear()
         self.reset_result()
         self.coach.show_message("Уточните карты и банк", "Заполните пропуски и нажмите «Показать разбор».")
@@ -1109,6 +1197,7 @@ class TrainerTab(QWidget):
     def clear(self) -> None:
         self.actions_edit.clear()
         self.description.clear()
+        self.set_contest(None)
         self.line.setCurrentIndex(0)
         self.pot.setValue(1.5 * self.blind.value())
         self.stack.setValue(100 * self.blind.value())
@@ -1152,7 +1241,7 @@ class TrainerTab(QWidget):
         if answer == "aggressive":
             self._set_amount(self.raise_amount.value())
             answer = (answer, self.raise_amount.value() / self.blind.value())
-            if st.board:
+            if st.board or st.contest:
                 st = st.model_copy(update={"requested_size": answer[1]})
         self.pending = (self.revision, st, answer, self.quick.isChecked())
         self.coach.show_message("Считаю…")
@@ -1185,13 +1274,15 @@ class TrainerTab(QWidget):
             return
         self.analysis = a
         note = ""
-        if st.infer_line and st.board and not st.history and a.all_actions:
+        if a.modeled:
+            note = f"<p>{len(a.opponents) + 1} в игре · {a.source}</p>"
+        elif st.infer_line and st.board and not st.history and a.all_actions:
             note = f"<p>Позиции · {st.hero_pos} / {st.villain_pos} · префлоп оценён по банку</p>"
         elif self.line.currentIndex() == 0:
             note = f"<p>Допущение · {LINE_LABELS[st.preflop_line]} ({st.hero_pos} / {st.villain_pos or '—'})</p>"
         headline = a.headline
         if self.blind.value() != 1 and a.action in ("bet", "raise", "call", "allin"):
-            amount = st.stack if a.action == "allin" else a.amount
+            amount = st.stack + st.hero_invested if a.action == "allin" else a.amount
             if amount is not None:
                 headline += f" · {amount * self.blind.value():g} фишек"
         if isinstance(answer, tuple):
@@ -1204,7 +1295,9 @@ class TrainerTab(QWidget):
                 if a.all_actions:
                     for move, amount, freq, ev in a.all_actions:
                         if move in ("bet", "raise", "allin") and amount is not None and abs(amount-size) < 1e-5:
-                            note += f" · частота {freq:.1%} · EV {ev:+.2f} BB"
+                            if not a.modeled:
+                                note += f" · частота {freq:.1%}"
+                            note += f" · EV {ev:+.2f} {a.unit}"
                             break
                     else:
                         note += " · этот размер отдельно не рассчитывался"
@@ -1212,6 +1305,8 @@ class TrainerTab(QWidget):
         self.coach.show_analysis(a, headline, extra=note)
         status = "Эвристика · считаю…" if preliminary else "Солвер" if a.all_actions else "Эвристика" if st.board else "Префлоп"
         style = "accent"
+        if a.modeled:
+            status = "ICM" if a.unit != "BB" else "Модель EV"
         if a.converged is False:
             status, style = "Лимит CFR+", "warn"
         if self.overlay and self.overlay.review:
@@ -1882,6 +1977,12 @@ class MainWindow(QMainWindow):
                 f"{profile.iterations[1]} / {profile.iterations[2]} итераций", Qt.ItemDataRole.ToolTipRole)
         self.solve_mode.setCurrentIndex(self.solve_mode.findData(self.calculation.mode))
         sl.addWidget(self.solve_mode)
+        self.extended = Switch("Лимит ×2")
+        self.extended.setToolTip(
+            "Удвоить предел итераций CFR+ или число симуляций. Досрочная остановка сохраняется."
+        )
+        self.extended.setChecked(self.calculation.extended)
+        sl.addWidget(self.extended)
         self.rake_button = QPushButton()
         self.rake_button.setObjectName("tinted")
         self.rake_button.clicked.connect(self.edit_rake)
@@ -1890,7 +1991,7 @@ class MainWindow(QMainWindow):
         self.appearance = Segmented(["Авто", "Светлое", "Тёмное"], small=True)
         self.appearance.changed.connect(lambda i: theme.apply(["auto", "light", "dark"][i]))
         sl.addWidget(self.appearance)
-        sl.addWidget(label("Безлимитный холдем · 100 bb", "sidebarFooter", wrap=True))
+        sl.addWidget(label("Безлимитный холдем", "sidebarFooter", wrap=True))
         lay.addWidget(side)
 
         self.tabs = Nav(self.nav)
@@ -1918,18 +2019,22 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.apply_calculation(self.calculation, initial=True)
         self.solve_mode.currentIndexChanged.connect(self.change_mode)
+        self.extended.toggled.connect(self.change_mode)
         self.nav.setCurrentRow(0)
         self.resize(1360, 860)
         self.setMinimumSize(1180, 760)
 
     def change_mode(self):
-        self.apply_calculation(self.calculation.model_copy(update={"mode": self.solve_mode.currentData()}))
+        self.apply_calculation(self.calculation.model_copy(update={"mode": self.solve_mode.currentData(), "extended": self.extended.isChecked()}))
 
     def apply_calculation(self, settings, initial=False):
         if not initial and self.game_tab.busy:
             self.solve_mode.blockSignals(True)
             self.solve_mode.setCurrentIndex(self.solve_mode.findData(self.calculation.mode))
             self.solve_mode.blockSignals(False)
+            self.extended.blockSignals(True)
+            self.extended.setChecked(self.calculation.extended)
+            self.extended.blockSignals(False)
             QMessageBox.information(self, "Расчёт", "Дождитесь завершения хода за игровым столом.")
             return
         self.calculation = settings
@@ -1981,7 +2086,7 @@ class MainWindow(QMainWindow):
         row.addWidget(apply)
         layout.addLayout(row)
         if dialog.exec():
-            self.apply_calculation(Calculation(mode=self.calculation.mode, rake_pct=rate.value(),
+            self.apply_calculation(Calculation(mode=self.calculation.mode, extended=self.calculation.extended, rake_pct=rate.value(),
                                                cap_bb=cap.value() or None))
         dialog.deleteLater()
 

@@ -41,6 +41,25 @@ def _spread(cards, k: int, offset: int):
     return out
 
 
+def hand_values(hands, villains, hero_reach, villain_reach, frequencies, values):
+    """Joint reach including card removal, plus EV under the average policy."""
+    from collections import defaultdict
+
+    blocked, same = defaultdict(float), defaultdict(float)
+    total = sum(villain_reach)
+    for (a, b), weight in zip(villains, villain_reach):
+        blocked[a] += weight
+        blocked[b] += weight
+        same[frozenset((a, b))] += weight
+    out = {}
+    for i, (a, b) in enumerate(hands):
+        mass = hero_reach[i] * (total - blocked[a] - blocked[b] + same[frozenset((a, b))])
+        if mass > 1e-14:
+            ev = sum(f[i] * v[i] for f, v in zip(frequencies, values))
+            out[str(a) + str(b)] = (mass, ev)
+    return out
+
+
 class RustCFR:
     name = "свой солвер на Rust (CFR+)"
 
@@ -172,6 +191,8 @@ class RustCFR:
         raises, rake, tolerance = (), None, 0.
         if settings:
             prof = settings.profile
+            if settings.extended:
+                iters *= 2
             sizes = list(bet_sizes(board, pot, stack, prof))
             raises = prof.raises
             tolerance = prof.tolerance if net is None else 0.
@@ -242,7 +263,7 @@ class RustCFR:
                 raise RuntimeError("Для ограничений стратегии пересоберите solver_rs")
             lock = (1 - hero_p, spot.response_bias)
         acts, equity, w, *_rest = self._run(spot.board, ranges, weights, spot.pot, spot.stack, extra,
-                                              spot.oop_can_lead, hero_p, hero_i, path, response_lock=lock, requested_size=spot.requested_size)
+                                              spot.oop_can_lead, hero_p, hero_i, path, want_all=spot.collect_ev, response_lock=lock, requested_size=spot.requested_size)
         actions = [ActionFreq(_KINDS[k], amt, f, ev) for k, amt, f, ev in acts]
         if len(spot.board) == 3 and sum(w) > 0:
             # Дерево торговли использует выборку, но для одной руки доступны все выходы.
@@ -262,11 +283,16 @@ class RustCFR:
         name = self.name + (" · ограничение ответов соперника" if lock else "")
         if len(spot.board) == 4 and self.value_net is not None and not (self.calculation and self.calculation.rake_pct):
             name += " с нейросетевой оценкой ривера"
+        by_hand = {}
+        if spot.collect_ev:
+            by_hand = hand_values(
+                hero_range, ranges[1 - hero_p], _rest[hero_p], _rest[1 - hero_p], _rest[3], _rest[4]
+            )
         gap = _rest[2]
         prof = self.calculation.profile if self.calculation else None
         return SolverResult(actions, equity, ranges[1 - hero_p], list(w), name, _rest[-1],
                             gap if gap >= 0 else None, prof.tolerance * spot.pot if prof else None,
-                            bet_sizes(spot.board, spot.pot, spot.stack, prof) if prof else ())
+                            bet_sizes(spot.board, spot.pot, spot.stack, prof) if prof else (), by_hand)
 
     def reach_after(self, board, oop, ip, w_oop, w_ip, pot, stack, path, lead=True):
         """Веса рук обоих игроков после того, как на улице сыграна линия `path` (по средней стратегии)."""

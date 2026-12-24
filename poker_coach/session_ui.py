@@ -43,14 +43,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import ranges, table_text, vision
+from . import analysis_ui, table_text, vision
 from . import session as model
 from . import session_profile as profile
 from .coach import analyze
 from .calculation import Calculation
 from .state import LINE_LABELS, PREFLOP_DECISIONS
 from .ui import CardPicker, CoachPanel, NumberField, _Job, image_task, page, page_header
-from .ui_widgets import RangeMatrix, label, panel, Switch, TableView
+from .ui_widgets import label, panel, Switch, TableView
 
 CENTER = Qt.AlignmentFlag.AlignCenter
 STREET = {"preflop": "Префлоп", "flop": "Флоп", "turn": "Тёрн", "river": "Ривер"}
@@ -247,7 +247,7 @@ class LiveSession(QWidget):
         row = QHBoxLayout()
         row.addStretch()
         tool(row, "Карты", self.cards)
-        tool(row, "Банк и позиции", self.amounts)
+        tool(row, "Банк и турнир", self.amounts)
         tool(row, "+ Действие", self.move, "tinted")
         row.addStretch()
         mid.addLayout(row)
@@ -271,8 +271,7 @@ class LiveSession(QWidget):
         side.setSpacing(14)
         self.coach = CoachPanel("Разбор", "Выберите карты или вставьте снимок")
         side.addWidget(self.coach, 3)
-        self.range_btn = button("Диапазон соперника", self.matrix, "tinted")
-        self.coach.layout().addWidget(self.range_btn)
+        self.range_btn = self.coach.details
         box, bl = panel("Стратегия", spacing=8)
         side.addWidget(box)
         self.mode = combo(["Базовая стратегия", "Адаптивный диапазон", "Эксплойт · CFR+"])
@@ -400,11 +399,12 @@ class LiveSession(QWidget):
         t = self.t
         self.subtitle.setText(
             f"{STREET[model.STREETS[len(t['board'])]]}   ·   {len(t['seats'])} мест   ·   BB = {t['blind']:g}   ·   "
+            + ("ICM · " if t.get("payouts") else "Турнир · " if t.get("tournament") else "")
             + ("Запись" if self.live else "Просмотр")
         )
         tip = "Нажмите на игрока, карты или банк для правки. Золотая точка отмечает соперника."
         if t["board"] and not t["line"] and not any(e["street"] == "preflop" for e in t["events"]):
-            tip = "Префлоп неизвестен. Проверьте предполагаемую линию в «Банк и позиции»."
+            tip = "Префлоп неизвестен. Проверьте предполагаемую линию в «Банк и турнир»."
         if not self.live:
             tip = "Просмотр истории. Для изменений повторите с этого шага или выберите последний шаг последней раздачи."
         self.tip.setText(tip)
@@ -413,8 +413,18 @@ class LiveSession(QWidget):
             tag = ["База", "Адаптивный", "Эксплойт"][report["options"][0]]
             if len(report["options"]) > 6:
                 previous = Calculation(**report["options"][6])
-                tag += f" · {previous.profile.title} · {previous.rake_label}"
-            self.coach.show_message(report["headline"], "Сохранённый расчёт · " + tag + "\n" + report["text"])
+                tag += f" · {previous.profile.title} · " + (
+                    "Турнир" if t.get("tournament") else previous.rake_label
+                )
+            if "analysis" in report:
+                details = ["Сохранённый расчёт · " + tag, *report.get("info", [])]
+                self.coach.show_analysis(
+                    model.restore_analysis(report), extra="<br>".join(map(escape, details))
+                )
+            else:
+                self.coach.show_message(
+                    report["headline"], "Сохранённый расчёт · " + tag + "\n" + report["text"]
+                )
 
         self.sync_overlay()
 
@@ -450,6 +460,14 @@ class LiveSession(QWidget):
                 wrap=True,
             )
         )
+        if self.t.get("tournament"):
+            level = number(self.t["blind"], 0.00001)
+            row = QFormLayout()
+            row.addRow("BB следующей раздачи в фишках", level)
+            l.addLayout(row)
+            l.addWidget(
+                label("При повышении блайнда стеки пересчитываются в новых BB.", "caption", wrap=True)
+            )
         d.resize(410, 160)
         if accept(d, l, "Новая раздача"):
             try:
@@ -462,7 +480,10 @@ class LiveSession(QWidget):
                     raise ValueError
             except ValueError:
                 return self.warn("Введите число или оставьте поле пустым")
-            self.store.new_hand(self.gid, model.fresh(len(self.t["seats"]), self.t), value)
+            new = model.fresh(len(self.t["seats"]), self.t)
+            if new["tournament"]:
+                model.change_level(new, level.value())
+            self.store.new_hand(self.gid, new, value)
             self.open_game()
 
     def fork(self):
@@ -498,7 +519,7 @@ class LiveSession(QWidget):
     def amounts(self):
         if not self.live:
             return
-        d, l = dialog(self, "Банк и позиции")
+        d, l = dialog(self, "Банк, позиции и турнир")
         t = deepcopy(self.t)
         f = QFormLayout()
         l.addLayout(f)
@@ -523,7 +544,14 @@ class LiveSession(QWidget):
         f.addRow("Линия для постфлопа", line)
         hu = QCheckBox("Оставить в раздаче только героя и соперника")
         f.addRow(hu)
-        d.resize(525, 330)
+        fields = analysis_ui.TournamentFields(
+            t.get("tournament", False),
+            t.get("ante", 0.0),
+            t.get("payouts", []),
+            not t["pot"] and not t["board"] and not t["events"],
+        )
+        l.addWidget(fields)
+        d.resize(525, 400)
         if accept(d, l):
             for k, w in boxes.items():
                 v = w.currentIndex() if isinstance(w, QComboBox) else w.value()
@@ -540,7 +568,13 @@ class LiveSession(QWidget):
                     player["active"] = j in (t["hero"], t["villain"])
                     t["pins"].append(f"{j}.active")
             t["line"] = lines[line.currentIndex()]
-            self.save(t, "Банк и позиции")
+            try:
+                t.update(fields.values(len(names)))
+                if t["tournament"] and fields.post.isChecked() and fields.post.isVisibleTo(d):
+                    model.post_blinds(t)
+            except ValueError as exc:
+                return self.warn(exc)
+            self.save(t, "Банк и турнир" if t["tournament"] else "Банк и позиции")
 
     def seat(self, i):
         t = deepcopy(self.t)
@@ -869,9 +903,14 @@ class LiveSession(QWidget):
                 + "<br>".join(map(escape, text))
             )
             if event:
-                infer.setText(
-                    f"Добавить ход · {model.title(t, event['i'])} · {model.MOVES[event['kind']]} до {event['to']:g} BB"
-                )
+                proposed = model.proposal_events(event)
+                infer.setText(f"Добавить в историю · {len(proposed)} действий")
+                for e in proposed:
+                    info.append(
+                        escape(
+                            f"{STREET[e['street']]} · {model.title(t, e['i'])} · {model.MOVES[e['kind']]} до {e['to']:g} BB"
+                        )
+                    )
                 infer.show()
 
         blind.valueChanged.connect(update)
@@ -884,8 +923,11 @@ class LiveSession(QWidget):
                 return self.warn(exc)
             caption = "Снимок · " + STREET[model.STREETS[len(t["board"])]]
             if event and infer.isChecked():
-                t["events"].append(event)
-                caption += " · " + model.title(t, event["i"]) + " " + model.MOVES[event["kind"]]
+                proposed = model.proposal_events(event)
+                t["events"].extend(proposed)
+                caption += " · " + ", ".join(
+                    model.title(t, e["i"]) + " " + model.MOVES[e["kind"]] for e in proposed
+                )
             png = None
             if archive.isChecked():
                 buf = QBuffer()
@@ -918,24 +960,51 @@ class LiveSession(QWidget):
             previous, manual, base.street, 0.75 * base.pot, base.pot, s["pos"], neural and mode == 2
         )
         info = []
-        if mode and not previous and not any(k in manual for k in ("FOLD", "VPIP", "AGG")):
+        if mode and not previous and not any(k in manual for k in ("FOLD", "VPIP", "AGG", "3BET")):
             info.append("Нет данных по нику. Базовые параметры.")
-        if mode and not base.board:
+        if mode and not base.board and not base.contest:
             info.append("Префлоп · таблица и правила, без ограничения ответов.")
-        if mode and base.extra_villains:
-            info.append("Мультивей · эвристика, без ограничений CFR+.")
+        if mode:
+            info.extend(adj.notes)
+        if mode and base.contest:
+            info.append("Диапазоны соперников рассчитаны отдельно.")
+            updates = []
+            names = {seat["pos"]: seat["name"] for seat in t["seats"]}
+            for player in base.contest.players[1:]:
+                if not player.active:
+                    updates.append(player)
+                    continue
+                name = names[player.pos]
+                history_rows = self.store.previous(name, self.hid) if name and use_past else []
+                hud = self.store.profile(name) if name and use_hud else {}
+                other, _, _ = profile.adjustment(
+                    history_rows,
+                    hud,
+                    base.street,
+                    0.75 * base.pot,
+                    base.pot,
+                    player.pos,
+                    neural and mode == 2,
+                )
+                if mode == 1:
+                    other.fold_to_bet = None
+                updates.append(player.model_copy(update={"adjustment": other}))
+            table = base.contest.model_copy(update={"players": [base.contest.players[0], *updates]})
         if mode:
             info.append(f"Раздач {len(previous)} · ширина диапазона ×{adj.range_scale:g}.")
+            if adj.three_bet is not None:
+                info.append(f"Оценка 3-бета {adj.three_bet:.1%}.")
             if learned is not None:
                 info.append(f"Оценка фолда сети на ¾ банка {learned:.0%}.")
             elif neural and mode == 2:
                 info.append("Сеть не применена. Используется статистика.")
         if t["board"] and t["seats"][t["hero"]]["bet"] and not any(e[0] == base.street for e in base.history):
-            info.append("Неизвестны действия героя на улице. Используется эвристика.")
+            info.append("История текущей улицы неполная. Проверьте допущения по вкладам.")
         if mode == 2 and not bias:
             info.append("Нет отклонения частоты фолда или мало данных для ограничения.")
         target = base.model_copy(
             update={
+                "contest": table if base.contest and mode else base.contest,
                 "villain_adj": adj if mode else None,
                 "response_bias": bias if mode == 2 and not base.extra_villains else 0,
             }
@@ -968,7 +1037,7 @@ class LiveSession(QWidget):
                 self.coach.show_message("Ошибка расчёта", result)
                 return
             a, ref = result
-            if mode == 2 and bias:
+            if mode == 2 and bias and not base.contest:
                 info.append(
                     f"Резерв на {'фолд' if bias > 0 else 'колл'} {abs(bias):.0%}."
                     if "ограничение" in a.source
@@ -989,14 +1058,17 @@ class LiveSession(QWidget):
 
                 x, y = ev(a.action, a.amount), ev(ref.action, ref.amount)
                 if x is not None and y is not None:
-                    info.append(f"Разница EV выбранных действий против модели {x - y:+.2f} BB.")
+                    info.append(f"Разница EV выбранных действий против модели {x - y:+.2f} {a.unit}.")
             self.coach.show_analysis(a, extra="<br>".join(map(escape, info)))
             self.range_btn.setEnabled(bool(a.villain))
             report = dict(
                 headline=a.headline,
                 text="\n".join(info + a.reasons + [a.source]),
                 actions=a.all_actions,
+                unit=a.unit,
                 options=opts,
+                analysis=model.pack_analysis(a),
+                info=info,
             )
             payload = json.dumps(report, ensure_ascii=False)
             with self.store.db:
@@ -1009,11 +1081,7 @@ class LiveSession(QWidget):
         self.job.start()
 
     def matrix(self):
-        d, l = dialog(self, "Диапазон соперника")
-        m = RangeMatrix(32)
-        m.set_data(ranges.matrix(self.coach.analysis.villain), None)
-        l.addWidget(m)
-        d.exec()
+        analysis_ui.inspect(self, self.coach.analysis)
 
     def batch(self, pending):
         """Fill only missing reports. SQLite stays on the GUI thread."""
@@ -1050,8 +1118,9 @@ class LiveSession(QWidget):
                         dict(
                             headline=a.headline,
                             text="\n".join(a.reasons + [a.source]),
-                            actions=a.all_actions,
+                            actions=a.all_actions, unit=a.unit,
                             options=[0, True, False, False, False, False, settings.model_dump()],
+                            analysis=model.pack_analysis(a),
                         ),
                         ensure_ascii=False,
                     )
@@ -1109,7 +1178,7 @@ class LiveSession(QWidget):
             rows = self.store.frames(hand["id"])
             for step, (before, after) in enumerate(zip(rows, rows[1:])):
                 t = self.store.get(after["id"])
-                if len(t["events"]) <= len(self.store.get(before["id"])["events"]):
+                if len(t["events"]) != 1 + len(self.store.get(before["id"])["events"]):
                     continue
                 e = t["events"][-1]
                 if (
@@ -1123,14 +1192,14 @@ class LiveSession(QWidget):
                 if not rec:
                     pending.append(before["id"])
                 loss = profile.loss(rec.get("actions", []), e)
-                if loss is not None:
+                if loss is not None and rec.get("unit","BB")=="BB":
                     losses.append(loss)
                     if loss > 0.01:
                         key = STREET[e["street"]] + " · " + model.MOVES[e["kind"]]
                         errors[key] = errors.get(key, 0) + 1
                 lines.append(
                     f"<p><a href='{j}-{step}'>{STREET[e['street']]} · {model.MOVES[e['kind']]}</a> · совет {escape(rec.get('headline', '—'))} · потеря EV "
-                    + (f"{loss:.2f} BB" if loss is not None else "—")
+                    + (f"{loss:.2f} {rec.get('unit','BB')}" if loss is not None else "—")
                     + "</p>"
                 )
         if pending and self.run.isEnabled():

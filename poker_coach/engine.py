@@ -16,7 +16,7 @@ from . import bots, calc, charts, preflop_gto
 from .coach import Analysis, analyze, matches
 from .calculation import Calculation, bet_sizes
 from .profile import BASE_VPIP, PlayerStats
-from .state import POSITIONS, RANKS, SUITS, GameState, PreflopLine as L, classify_preflop, to_eval7
+from .state import Contest, TablePlayer, POSITIONS, RANKS, SUITS, GameState, PreflopLine as L, classify_preflop, to_eval7
 
 H = 0                                   # индекс героя за столом
 STREETS = ["preflop", "flop", "turn", "river"]
@@ -206,6 +206,22 @@ class Game:
                              villain_adj=self._adjust_for(i, v))
         v = self._main_villain(i)
         extras = [j for j in self.alive() if j not in (i, v)]
+        if extras:
+            common["contest"] = Contest(
+                players=[
+                    TablePlayer(
+                        name=q.name,
+                        pos=model_pos(q.pos),
+                        stack=q.stack,
+                        bet=q.inv,
+                        active=not q.folded,
+                        prior=max(0.0, round(100 - q.stack - q.inv, 2)),
+                        adjustment=self._adjust_for(i, j) if i != j else None,
+                    )
+                    for j in [i, v, *extras, *(k for k, q in enumerate(self.players) if q.folded)]
+                    for q in [self.players[j]]
+                ]
+            )
         names = {i: "hero", v: "villain", **{j: f"v{k}" for k, j in enumerate(extras, start=2)}}
         hist = [(st, names[w], k) for st, w, k in self.history if w in names]
         amts = [a for (st, w, k), a in zip(self.history, self.history_amounts) if w in names]
@@ -231,7 +247,7 @@ class Game:
         st = self.state(i)
         a = analyze(st, fast=i != H)             # ботам — быстрый расчёт, герою — полный
         others = [self.players[j] for j in self.alive() if j != i]
-        if st.to_call > 0 and all(o.stack == 0 for o in others):       # все оппоненты в олл-ине: колл или фолд
+        if not a.modeled and st.to_call > 0 and all(o.stack == 0 for o in others):       # все оппоненты в олл-ине: колл или фолд
             if self.street == "preflop" and a.equity is None:
                 a.equity = calc.equity_vs_range(to_eval7(st.hero_cards), charts.combos(_SHOVE_RANGE), [])
             if a.equity is not None:

@@ -21,19 +21,23 @@ def scan(rgb):
     return rows or []
 
 
-def _text_seats(reading, items, h, w):
+def _in_bb(label):
+    return bool(re.search(r"(bb|бб)$", label, re.I))
+
+
+def _text_seats(reading, items, h, w, amount_of=number):
     """Fallback for unknown layouts. Require several distinct name/stack pairs around the felt."""
     hand = [c for c in reading.cards if c.card in reading.hero]
     if len(hand) != 2 or len(reading.pairs) != 1 or reading.observer:
         return []
     amounts = [(x, y, v) for x, y, t, confidence in items
-               if confidence >= .9 and (v := number(t)) is not None]
+               if confidence >= .9 and (v := amount_of(t)) is not None]
     seats = []
     for x, y, name, confidence in items:
         if confidence < .92 or not re.fullmatch(r"[\w.-]{2,24}", name):
             continue
         if sum(ch.isalpha() for ch in name) < 2 or name.lower() in (
-            "fold", "call", "all-in", "check", "raise", "bet", "pot", "total", "банк", "колл", "рейз", "bb", "бб"
+            "folded", "пас", "сбросил", "allin", "олл-ин", "ва-банк", "fold", "call", "all-in", "check", "raise", "bet", "pot", "total", "банк", "колл", "рейз", "bb", "бб"
         ):
             continue
         if abs(x - w/2) < .22*w and abs(y - h/2) < .23*h:
@@ -72,7 +76,6 @@ def apply_text(reading, rows, shape):
             continue
         x, y = np.mean(polygon, axis=0)
         items.append((x, y, label.strip(), float(confidence)))
-    amounts = [(x, y, n) for x, y, t, _ in items if (n := number(t)) is not None]
     widths = [b.w / 290 for b in reading.boxes if b.kind == "seat"]
     unit = np.median(widths) if widths else w / 1920
 
@@ -92,15 +95,27 @@ def apply_text(reading, rows, shape):
     )
     if preselect:
         reading.to_call = None
-    in_bb = False
+    in_bb = None
+    ante_bb = False
     for x, y, t, score in items:
         if y < 0.12 * h:
+            if re.search(r"\b(tournament|турнир|mtt|sit[ &-]*(?:n[ -]*)?go)\b", t, re.I):
+                reading.tournament = True
+            ante = re.search(
+                r"(?:bb ante|big blind ante|анте бб|бб анте)\s*[:=]?\s*([\d.,]+[kк]?)(?:\s*(bb|бб)\b)?",
+                t,
+                re.I,
+            )
+            if ante:
+                reading.tournament = True
+                reading.ante = number(ante[1])
+                ante_bb = bool(ante[2])
             if re.search(r"(?<!no )(?<!pot )\blimit hold", t, re.IGNORECASE) and not re.search(
                 r"(no|pot)[ -]*limit", t, re.IGNORECASE
             ):
                 reading.fixed_limit = True
                 reading.notes.append("Распознан Limit Hold’em. Авторазбор отключён, тренер рассчитан на No Limit.")
-            m = re.search(r"([$€£S]?[\d.,]+)\s*/\s*([$€£S]?[\d.,]+)", t)
+            m = re.search(r"([$€£S]?[\d.,]+[kкKК]?)\s*/\s*([$€£S]?[\d.,]+[kкKК]?)", t)
             if m:
                 sb, bb = [number(v.lstrip("S")) for v in m.groups()]
                 if sb and bb and sb <= bb <= 4 * sb:
@@ -117,7 +132,32 @@ def apply_text(reading, rows, shape):
                         amount = right[0]
                 if value := number(amount):
                     reading.pot, reading.pot_score = value, score
-                    in_bb = bool(re.search(r"(bb|бб)$", amount, re.IGNORECASE))
+                    in_bb = _in_bb(amount)
+
+    # Keep one unit system for all fields even when a client mixes chips and BB.
+    chip_blind = reading.blind
+    if in_bb is None:
+        in_bb = sum(_in_bb(t) and number(t) is not None for _, _, t, _ in items) >= 2
+        if in_bb:
+            reading.notes.append("Единицы BB определены по подписям сумм. Проверьте банк и колл")
+    if in_bb:
+        if reading.ante is not None and chip_blind and not ante_bb:
+            reading.ante /= chip_blind
+        reading.blind = 1.0
+    elif ante_bb and chip_blind and reading.ante is not None:
+        reading.ante *= chip_blind
+
+    def amount_of(text):
+        value = number(text)
+        if value is not None and chip_blind:
+            if not in_bb and _in_bb(text):
+                return value * chip_blind
+            if in_bb and re.search(r"[$€£₽]|[kкmм]$", text, re.I):
+                return value / chip_blind
+        return value
+
+    amounts = [(x, y, n) for x, y, t, _ in items if (n := amount_of(t)) is not None]
+    for x, y, t, score in items:
         if preselect or y < 0.7 * h or x < 0.24 * w:
             continue
         m = re.fullmatch(
@@ -128,28 +168,40 @@ def apply_text(reading, rows, shape):
         if not m:
             continue
         verb = m[1].lower()
-        value = number(m[2]) if m[2] else near(x, y + 33 * unit, 85, 21)
+        value = amount_of(m[2]) if m[2] else near(x, y + 33 * unit, 85, 21)
         reading.actions[verb] = value
         if verb in ("call", "колл") and value is not None:
             reading.to_call = value
         if verb in ("check", "чек"):
             reading.to_call = 0.0
-    if in_bb:
-        reading.blind = 1.0
     if not reading.seats:
-        reading.seats = _text_seats(reading, items, h, w)
+        reading.seats = _text_seats(reading, items, h, w, amount_of)
         return
     for s in reading.seats:
         # Only accept a single name-shaped token in the seat header.
         names = [t for x, y, t, score in items if abs(x-s.x) < 110*unit and
                  -50*unit < y-s.y < 8*unit and score >= .9 and
                  re.fullmatch(r"[\w.-]{2,24}", t) and any(c.isalpha() for c in t)
-                 and t.lower() not in ("fold", "call", "raise", "bet", "check", "all-in", "dealer", "bb")]
+                 and t.lower() not in ("allin","олл-ин","ва-банк","folded","пас","сбросил","fold", "call", "raise", "bet", "check", "all-in", "dealer", "bb")]
         if len(names) == 1:
             s.nickname = names[0]
         value = near(s.x, s.y + 23 * unit, 80, 19)
         if value is not None:
             s.stack = value
+        status = [
+            t.lower()
+            for x, y, t, score in items
+            if abs(x - s.x) < 100 * unit and abs(y - s.y) < 45 * unit and score >= 0.92
+        ]
+        if any(re.fullmatch(r"all[ -]?in|олл[ -]?ин|ва-банк", v) for v in status):
+            s.stack, s.active = 0.0, True
+            s.nickname = (
+                ""
+                if s.nickname.lower() in status and s.nickname.lower() in ("allin", "олл-ин")
+                else s.nickname
+            )
+        elif any(v in ("folded", "пас", "сбросил", "sitting out", "вне игры") for v in status):
+            s.active = False
         s.position = ""
     cx, cy = np.mean([(s.x, s.y) for s in reading.seats], axis=0)
     for b in reading.boxes:

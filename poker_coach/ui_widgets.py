@@ -412,15 +412,32 @@ class MixBar(QWidget):
 class RangeMatrix(QWidget):
     """Сетка 13×13: диапазон оппонента. Одномастные — выше диагонали, разномастные — ниже."""
 
+    selected = Signal(str)
+
+    def mousePressEvent(self, e):
+        i, j = int(e.position().y() // self.cell), int(e.position().x() // self.cell)
+        if 0 <= i < 13 and 0 <= j < 13:
+            a, b = RANKS_DESC[i], RANKS_DESC[j]
+            self.selected.emit(a + b if i == j else a + b + "s" if i < j else b + a + "o")
+
     def __init__(self, cell: int = 26, parent=None):
         super().__init__(parent)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cell = cell
         self.weights: dict[str, float] = {}
+        self.heat: dict[str, float] = {}
         self.hero_key: str | None = None
         self.setFixedSize(13 * cell, 13 * cell)
 
     def set_data(self, weights: dict[str, float], hero_key: str | None) -> None:
+        self.heat = {}
         self.weights, self.hero_key = weights, hero_key
+        self.update()
+
+    def set_ev(self, values, hero_key):
+        self.heat, self.hero_key = values, hero_key
+        peak = max((abs(v) for v in values.values()), default=0.0) or 1.0
+        self.weights = {k: 0.1 + 0.9 * math.sqrt(abs(v) / peak) for k, v in values.items()}
         self.update()
 
     def paintEvent(self, _e) -> None:
@@ -437,8 +454,10 @@ class RangeMatrix(QWidget):
                 rect = QRectF(j * c + 1, i * c + 1, c - 2, c - 2)
                 p.setPen(Qt.PenStyle.NoPen)
                 if wgt > 0:
-                    col = QColor(pal.accent)
-                    col.setAlphaF(0.25 + 0.75 * wgt)
+                    col = QColor(
+                        pal.accent if not self.heat else pal.red if self.heat[key] < 0 else pal.green
+                    )
+                    col.setAlphaF(min(1.0, 0.25 + 0.75 * wgt))
                     p.setBrush(col)
                 else:
                     p.setBrush(empty)

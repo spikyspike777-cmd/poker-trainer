@@ -38,7 +38,7 @@ class RiverCFR:
     def configured(self, settings):
         solver = copy(self)
         solver.calculation = settings
-        solver.iterations = settings.profile.iterations[2]
+        solver.iterations = settings.profile.iterations[2] * (2 if settings.extended else 1)
         return solver
 
     def supports(self, spot: Spot) -> bool:

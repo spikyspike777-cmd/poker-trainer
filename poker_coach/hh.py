@@ -10,10 +10,12 @@ from . import calc
 from .calculation import Calculation
 from .coach import Analysis, analyze, matches
 from .profile import BASE_VPIP, PlayerStats
-from .state import GameState, PreflopLine as L, to_eval7
+from .state import GameState, Contest, TablePlayer, PreflopLine as L, to_eval7
 
 _POS_BY_N = {2: ["SB", "BB"], 3: ["SB", "BB", "BTN"], 4: ["SB", "BB", "CO", "BTN"],
              5: ["SB", "BB", "HJ", "CO", "BTN"], 6: ["SB", "BB", "UTG", "HJ", "CO", "BTN"]}
+for _n in (7, 8, 9):
+    _POS_BY_N[_n] = ["SB", "BB"] + ["UTG"] * (_n - 5) + ["HJ", "CO", "BTN"]
 _MONEY = r"[$€£]?([\d,]+(?:\.\d+)?)"
 _ACTION = re.compile(rf"^(.+?): (folds|checks|calls|bets|raises)(?: {_MONEY})?(?: to {_MONEY})?")
 _STREETS = {"*** FLOP ***": "flop", "*** TURN ***": "turn", "*** RIVER ***": "river"}
@@ -61,6 +63,7 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
     if not (m and hero_m and btn_m):
         return None
     bb = _num(m.group(2))
+    tournament = bool(re.search(r"tournament|турнир", lines[0], re.I))
     hero = hero_m.group(1)
     seats: dict[int, str] = {}
     stacks: dict[str, float] = {}
@@ -91,7 +94,7 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
     pre_callers: list[str] = []                   # коллы и лимпы на префлопе
     history: list[tuple[str, str, str]] = []
     amounts: list[float] = []                     # параллельно history: сумма ставки или рейза
-    collected = 0.0
+    collected = hero_ante = ante = 0.0
     events: list[tuple[str, str, str, bool]] = []       # (игрок, улица, действие, отвечал ли на ставку)
     shown: dict[str, list[str]] = {}
     pre_tokens: list[str] = []                    # префлоп-линия в нотации PokerBench
@@ -104,15 +107,25 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
         total[player] += delta
         stacks[player] -= delta
 
+    incomplete = False
     for ln in lines:
         if ln.startswith("*** SUMMARY"):
             break
         pm = re.match(rf"(.+?): posts (?:small blind|big blind|the ante|small & big blinds) {_MONEY}", ln)
         if pm and pm.group(1) in inv:
-            put(pm.group(1), inv[pm.group(1)] + _num(pm.group(2)) / bb)
+            player, chips = pm.group(1), _num(pm.group(2)) / bb
+            if "posts the ante" in ln:
+                ante += chips
+                if player == hero:
+                    hero_ante += chips
+                stacks[player] -= chips
+                pot += chips
+            else:
+                put(player, inv[player] + chips)
             continue
         key = next((k for k in _STREETS if ln.startswith(k)), None)
         if key:
+            incomplete |= any(stacks[p] > .0001 and inv[p] < max(inv.values()) - .0001 for p in active)
             street = _STREETS[key]
             board = re.findall(r"\b([2-9TJQKA][cdhs])\b", ln.split("***")[2])
             inv = {p: 0.0 for p in inv}
@@ -137,11 +150,15 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
         amount = _num(am.group(3)) / bb if am.group(3) else 0.0
         to = _num(am.group(4)) / bb if am.group(4) else 0.0
         kind = {"folds": "fold", "checks": "check", "calls": "call", "bets": "raise", "raises": "raise"}[verb]
-        if who == hero:
+        if who == hero and incomplete:
+            review.decisions.append(
+                DecisionReview(street, verb, kind, note="В истории пропущен ответ на ставку прошлой улицы.")
+            )
+        elif who == hero:
             review.decisions.append(_review(
                 street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, active,
                 pre_raises, pre_callers, list(zip(history, amounts)), review.hero_cards, profiles,
-                "/".join(pre_tokens), calculation))
+                "/".join(pre_tokens), calculation, total, tournament, ante))
         else:
             events.append((who, street, {"bets": "bet", "raises": "raise", "calls": "call",
                                          "checks": "check", "folds": "fold"}[verb], max(inv.values()) > inv[who]))
@@ -186,16 +203,16 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
         river = [e[2] for e in mine if e[1] == "river"]
         if name in shown and len(board) == 5 and river and river[-1] in ("bet", "raise"):
             st.record_showdown(calc.is_weak_showdown(to_eval7(shown[name]), to_eval7(board)))
-    review.net_bb = round(collected - total[hero], 2)
+    review.net_bb = round(collected - total[hero] - hero_ante, 2)
     return review
 
 
 def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, active,
-            pre_raises, pre_callers, history, cards, profiles, pre_line, calculation) -> DecisionReview:
+            pre_raises, pre_callers, history, cards, profiles, pre_line, calculation, total, tournament, ante) -> DecisionReview:
     ru = {"folds": "фолд", "checks": "чек", "calls": f"колл {amount:g} bb",
           "bets": f"бет {amount:g} bb", "raises": f"рейз до {to:g} bb"}[verb]
     d = DecisionReview(street, ru, kind)
-    others = [p for p in active if p != hero]
+    others = sorted((p for p in active if p != hero), key=lambda p: (-inv[p],p))
     n = len(pre_raises)
     line = villain = None
     if street == "preflop":
@@ -208,9 +225,12 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
         elif n == 3 and pre_raises[1] == hero and pre_raises[2] == pre_raises[0] and not pre_callers:
             line, villain = L.VS_4BET, pre_raises[2]
         else:
-            line = L.OTHER                      # лимпы, несколько игроков, олл-ины — по таблице солвера
+            line = L.OTHER  # лимпы, несколько игроков, олл-ины — по таблице солвера
+    elif len(others) > 1 or (tournament and others):
+        villain = others[0]
+        line = L.HERO_OPEN_VILLAIN_CALL if pre_raises and pre_raises[0] == hero else L.VILLAIN_OPEN_HERO_CALL
     elif len(others) != 1 or not 1 <= n <= 3:
-        d.note = "Постфлоп поддерживается только один на один в рейзнутом банке."
+        d.note = "Не удалось определить префлоп-линию для постфлопа."
     else:
         villain = others[0]
         opened = pre_raises[0] == hero
@@ -224,17 +244,56 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             line = L.VILLAIN_3BET_HERO_CALL if opened else L.HERO_3BET_VILLAIN_CALL
     if line is None:
         return d
+    if tournament and others:
+        villain = others[0]
+        if street == "preflop":
+            line = L.OTHER
     to_call = 0.0 if line == L.UNOPENED else max(0.0, max(inv.values()) - inv[hero])
     pre = street == "preflop"
     try:
+        multi = bool(tournament and others) or len(others) > 1 and not pre
+        seats = [hero, *others, *sorted(set(stacks) - active)]
+        table = (
+            Contest(
+                tournament=tournament,
+                ante=ante,
+                players=[
+                    TablePlayer(
+                        name=p,
+                        pos=pos[p],
+                        stack=max(0.0, stacks[p]),
+                        bet=inv[p],
+                        prior=max(0.0, total[p] - inv[p]),
+                        active=p in active,
+                        adjustment=profiles[p].adjust() if p in profiles else None,
+                    )
+                    for p in seats
+                ],
+            )
+            if multi
+            else None
+        )
+        actors = {hero: "hero", villain: "villain", **{p: f"v{i}" for i, p in enumerate(others[1:], 2)}}
         d.state = GameState(
-            calculation=calculation, hero_cards=cards, board=board, hero_pos=pos[hero], villain_pos=pos[villain] if villain else None,
-            preflop_line=line, pot=round(pot, 2), to_call=round(min(to_call, stacks[hero]), 2),
-            stack=round(stacks[hero], 2), hero_invested=0 if pre else round(inv[hero], 2),
+            in_position_override=False if villain and pos[villain] == pos[hero] else None,
+            infer_line=not pre and not n,
+            contest=table,
+            extra_villains=[(pos[p], L.VILLAIN_OPEN_HERO_CALL) for p in others[1:]] if multi else [],
+            calculation=calculation,
+            hero_cards=cards,
+            board=board,
+            hero_pos=pos[hero],
+            villain_pos=pos[villain] if villain else None,
+            preflop_line=line,
+            pot=round(pot, 6),
+            to_call=round(min(to_call, stacks[hero]), 6),
+            stack=round(stacks[hero], 6),
+            hero_invested=0 if pre and not multi else round(inv[hero], 6),
             preflop_actions=pre_line if pre else None,
-            history=[(st, "hero" if w == hero else "villain", k) for (st, w, k), _a in history],
-            history_amounts=[a for _h, a in history],
-            villain_adj=profiles[villain].adjust() if villain in profiles else None)
+            history=[(st, actors[w], k) for (st, w, k), _a in history if w in actors],
+            history_amounts=[a for _h, a in history if _h[1] in actors],
+            villain_adj=profiles[villain].adjust() if villain in profiles else None,
+        )
         d.advice = analyze(d.state)
         d.matched = matches(d.advice, kind)
     except (ValidationError, ValueError) as e:

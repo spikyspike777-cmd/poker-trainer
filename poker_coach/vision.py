@@ -243,6 +243,8 @@ class Reading:
     pairs: list[list[str]] = field(default_factory=list)
     observer: bool = False
     fixed_limit: bool = False
+    tournament: bool = False
+    ante: float | None = None
     blind: float | None = None
     hero_pos: str = ""
     villain_pos: str = ""
@@ -760,7 +762,7 @@ def read(rgb: np.ndarray, *, ocr: bool = True) -> Reading:
         reading.notes.append("Колл больше банка — проверьте суммы")
         reading.to_call = None
     if reading.seats and sum(s.active for s in reading.seats) > 2:
-        reading.notes.append("В игре больше двух игроков. Выберите основного оппонента для разбора один на один")
+        reading.notes.append("Несколько соперников. Проверьте активные места, стеки и ставки перед расчётом")
     return reading
 
 

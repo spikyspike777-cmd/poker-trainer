@@ -1,0 +1,323 @@
+"""Common table controls and the range/EV inspector."""
+
+from collections import defaultdict
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from . import charts, ranges
+from .coach import ACTION_RU
+from .state import Contest, TablePlayer
+from .ui_theme import current
+from .ui_widgets import RangeMatrix, label, panel
+
+
+def inspect(parent, a, initial_key=None):
+    d = QDialog(parent)
+    d.setWindowTitle("Диапазоны и ожидание действий")
+    layout = QVBoxLayout(d)
+    layout.setContentsMargins(22, 20, 22, 18)
+    layout.setSpacing(14)
+    layout.addWidget(label(a.headline, "headline"))
+    row = QHBoxLayout()
+    row.setSpacing(16)
+    layout.addLayout(row)
+    data = a.opponents or ([("Соперник", a.villain)] if a.villain else [])
+    if data:
+        left, col = panel()
+        row.addWidget(left)
+        who = QComboBox()
+        who.addItems([name for name, _ in data])
+        if a.hand_ev:
+            who.addItem("Мой диапазон · EV в BB")
+        col.addWidget(who)
+        matrix = RangeMatrix(28)
+        col.addWidget(matrix)
+        note = label("", "caption", wrap=True)
+        note.setFixedWidth(364)
+        note.setMinimumHeight(52)
+        col.addWidget(note)
+        details = {}
+
+        def select(index):
+            if index == len(data):
+                groups = defaultdict(list)
+                for hand, (mass, ev) in a.hand_ev.items():
+                    key = charts.hand_key([hand[:2], hand[2:]])
+                    groups[key].append((hand, mass, ev))
+                values = {
+                    k: sum(w * v for _, w, v in entries) / sum(w for _, w, _ in entries)
+                    for k, entries in groups.items()
+                }
+                matrix.set_ev(values, a.hero_key)
+                details.clear()
+                for key, entries in groups.items():
+                    details[key] = f"{key} · среднее EV {values[key]:+.2f} BB\n" + "   ".join(
+                        f"{h} {ev:+.2f}" for h, _, ev in entries
+                    )
+                note.setText(
+                    "EV стратегии от начала улицы. Зелёный — плюс, красный — минус. Выберите руку для разбивки по мастям."
+                )
+                return
+            vr = data[index][1]
+            matrix.set_data(ranges.matrix(vr), None)
+            weights = vr.weights if vr.weights is not None else [1.0] * len(vr.combos)
+            total = sum(weights) or 1.0
+            parts = defaultdict(list)
+            for hand, w in zip(vr.combos, weights):
+                key = charts.hand_key(list(map(str, hand)))
+                parts[key].append(("".join(map(str, hand)), w / total))
+            details.clear()
+            for key, items in parts.items():
+                details[key] = (
+                    f"{key} · {len(items)} комбинаций · {sum(w for _, w in items):.2%} диапазона\n"
+                    + "   ".join(f"{h} {w:.2%}" for h, w in items)
+                )
+            note.setText(
+                f"{len(vr.combos)} комбинаций. Цвет показывает относительный вес. Выберите ячейку, чтобы увидеть долю и масти."
+            )
+
+        who.currentIndexChanged.connect(select)
+        matrix.selected.connect(lambda k: note.setText(details.get(k, f"{k} · нет в диапазоне")))
+        select(0)
+        if initial_key:
+            matrix.selected.emit(initial_key)
+    right, col = panel("Ожидание действий")
+    right.setMinimumWidth(390)
+    row.addWidget(right)
+    rows = sorted(a.all_actions, key=lambda x: -x[3])
+    grid = QGridLayout()
+    grid.setVerticalSpacing(12)
+    grid.setHorizontalSpacing(12)
+    col.addLayout(grid)
+    for j, name in enumerate(("Ход", "" if a.modeled else "Частота", "EV", "От лучшего")):
+        grid.addWidget(label(name, "caption"), 0, j)
+    pal = current()
+    for i, (kind, amount, freq, ev) in enumerate(rows):
+        name = ACTION_RU[kind]
+        if kind in ("bet", "raise", "allin"):
+            name += f" {amount:g}"
+        gap = ev - rows[0][3]
+        grid.addWidget(QLabel(name), 2 * i + 1, 0)
+        if not a.modeled:
+            grid.addWidget(QLabel(f"{freq:.1%}"), 2 * i + 1, 1)
+        value = QLabel(f"{ev:+.3f}")
+        value.setStyleSheet("color:" + (pal.green if abs(gap) < 1e-6 else pal.text))
+        grid.addWidget(value, 2 * i + 1, 2)
+        grid.addWidget(QLabel(f"{gap:.3f}" if abs(gap) > 1e-6 else "Лучший"), 2 * i + 1, 3)
+        bar = QProgressBar()
+        bar.setTextVisible(False)
+        bar.setFixedHeight(5)
+        bar.setRange(0, 1000)
+        bar.setValue(round(1000 * (1 + gap / max(0.000001, rows[0][3] - rows[-1][3]))))
+        bar.setStyleSheet(
+            f"QProgressBar {{background:{pal.fill}; border:0; border-radius:2px;}} QProgressBar::chunk {{background:{pal.green if i == 0 else pal.accent}; border-radius:2px;}}"
+        )
+        grid.addWidget(bar, 2 * i + 2, 0, 1, 4)
+    if not rows:
+        col.addWidget(label("Для этого решения нет оценок EV.", "caption"))
+    col.addStretch()
+    col.addWidget(
+        label(
+            (
+                "ICM · разница ожидаемых выплат. Ставки в BB."
+                if a.unit != "BB"
+                else "Суммы и EV в BB. Длина полосы показывает положение между худшим и лучшим EV."
+            )
+            + (
+                " Справа показана ваша рука. Карта слева усредняет EV стратегии по мастям с учётом весов. На флопе используется выборка выходов."
+                if a.hand_ev
+                else ""
+            )
+            + (" Модель фолда и колла без дальнейших ставок." if a.modeled else ""),
+            "caption",
+            wrap=True,
+        )
+    )
+    foot = label(a.source, "caption", wrap=True)
+    foot.setTextFormat(Qt.TextFormat.PlainText)
+    layout.addWidget(foot)
+    d.exec()
+
+
+def amount(x):
+    box = QDoubleSpinBox()
+    box.setRange(0.0, 1e8)
+    box.setDecimals(4)
+    box.setValue(x)
+    box.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+    return box
+
+
+class TournamentFields(QWidget):
+    def __init__(self, tournament=False, ante=0.0, payouts=(), allow_post=False):
+        super().__init__()
+        form = QFormLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        self.mode = QComboBox()
+        self.mode.addItems(["Кэш", "Турнир · по фишкам", "Финальный стол · ICM"])
+        self.mode.setCurrentIndex(2 if payouts else int(tournament))
+        form.addRow("Формат", self.mode)
+        self.ante = amount(ante)
+        form.addRow("Анте большого блайнда, BB", self.ante)
+        self.prizes = QLineEdit(" ".join(f"{v:g}" for v in payouts))
+        self.prizes.setPlaceholderText("Например 50 30 20")
+        form.addRow("Выплаты по местам", self.prizes)
+        self.post = QCheckBox("Выставить анте BB и блайнды 0,5 / 1")
+        form.addRow(self.post)
+        self.note = label(
+            "В готовой раздаче анте уже входит в банк. Для ICM укажите все оставшиеся стеки, включая игроков в пасе.",
+            "caption",
+            wrap=True,
+        )
+        form.addRow(self.note)
+
+        def update(idx):
+            form.setRowVisible(self.ante, idx > 0)
+            form.setRowVisible(self.prizes, idx == 2)
+            form.setRowVisible(self.post, idx > 0 and allow_post)
+            form.setRowVisible(self.note, idx > 0)
+
+        self.mode.currentIndexChanged.connect(update)
+        update(self.mode.currentIndex())
+
+    def values(self, n):
+        import math
+
+        mode = self.mode.currentIndex()
+        prizes = []
+        if mode == 2:
+            try:
+                prizes = [float(t.replace(",", ".")) for t in self.prizes.text().split()]
+            except ValueError:
+                raise ValueError("Разделите выплаты пробелами")
+            if (
+                not prizes
+                or len(prizes) > n
+                or any(not math.isfinite(x) or x < 0 for x in prizes)
+                or not prizes[0]
+                or prizes != sorted(prizes, reverse=True)
+            ):
+                raise ValueError("Укажите призы по убыванию через пробел, не больше числа игроков")
+        return dict(tournament=mode > 0, payouts=prizes, ante=self.ante.value() if mode else 0.0)
+
+
+def edit_table(tab):
+    d = QDialog(tab)
+    d.setWindowTitle("Состав банка и формат игры")
+    col = QVBoxLayout(d)
+    col.setSpacing(12)
+    old = tab.contest
+    bb = tab.blind.value() or 1.0
+    count_hint, tournament, ante = tab.pending_table or (2, False, 0.0)
+    fields = (
+        TournamentFields(old.tournament, old.ante, old.payouts) if old else TournamentFields(tournament, ante)
+    )
+    col.addWidget(fields)
+    count = QComboBox()
+    count.addItems([str(i) for i in range(2, 10)])
+
+    count.setCurrentText(str(len(old.players) if old else count_hint))
+    row = QHBoxLayout()
+    row.addWidget(QLabel("Игроков за столом"))
+    row.addWidget(count)
+    row.addStretch()
+    col.addLayout(row)
+    grid = QGridLayout()
+    col.addLayout(grid)
+    for j, t in enumerate(("Место", "Позиция", "Стек, BB", "На улице", "Ранее, BB", "В игре")):
+        grid.addWidget(label(t, "caption"), 0, j)
+    positions = ["UTG", "UTG+1", "UTG+2", "LJ", "HJ", "CO", "BTN", "SB", "BB"]
+
+    def tab_position(pos):
+        return pos if tab.hero_pos.findText(pos) >= 0 else "UTG"
+
+    used = [tab.hero_pos.currentText(), tab.vil_pos.currentText()]
+    order = used + [p for p in reversed(positions) if p not in used]
+    rows = []
+    for i in range(9):
+        p = old.players[i] if old and i < len(old.players) else None
+        name = p.name if p else "Я" if not i else f"Игрок {i + 1}"
+        pos = QComboBox()
+        pos.addItems(positions)
+        pos.setCurrentText(p.pos if p else order[i])
+        active = QCheckBox()
+        active.setChecked(p.active if p else True)
+        if i < 2:
+            active.setEnabled(False)
+            if not p or tab_position(p.pos) != used[i]:
+                pos.setCurrentText(used[i])
+        stack = tab.stack.value() / bb if not i else p.stack if p else 100.0
+        bet = p.bet if p else tab.to_call.value() / bb if i == 1 else 0.0
+        cells = (QLabel(name), pos, amount(stack), amount(bet), amount(p.prior if p else 0.0), active)
+        cells[0].setTextFormat(Qt.TextFormat.PlainText)
+        cells[0].setMaximumWidth(110)
+        rows.append(cells)
+        for j, cell in enumerate(cells):
+            grid.addWidget(cell, i + 1, j)
+
+    def resize(n):
+        for i, cells in enumerate(rows):
+            for cell in cells:
+                cell.setVisible(i < n)
+        d.adjustSize()
+
+    count.currentIndexChanged.connect(lambda i: resize(i + 2))
+    resize(int(count.currentText()))
+    col.addWidget(
+        label(
+            "Стек после ставок. Введите вклады на текущей и прошлых улицах. Колл определяется по наибольшей ставке. Остаток банка считается общим.",
+            "caption",
+            wrap=True,
+        )
+    )
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Применить")
+    buttons.button(QDialogButtonBox.StandardButton.Ok).setObjectName("primary")
+    buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Отмена")
+    col.addWidget(buttons)
+    buttons.rejected.connect(d.reject)
+
+    def save():
+        try:
+            players = [
+                TablePlayer(
+                    name=name.text(),
+                    pos=pos.currentText(),
+                    stack=stack.value(),
+                    bet=bet.value(),
+                    prior=prior.value(),
+                    active=active.isChecked(),
+                )
+                for name, pos, stack, bet, prior, active in rows[: int(count.currentText())]
+            ]
+            if len(set(p.pos for p in players)) != len(players):
+                raise ValueError("У каждого игрока должна быть своя позиция")
+            obj = Contest(players=players, **fields.values(len(players)))
+        except ValueError as exc:
+            QMessageBox.warning(d, "Проверьте ввод", str(exc))
+            return
+        tab.hero_pos.setCurrentText(tab_position(players[0].pos))
+        tab.vil_pos.setCurrentText(tab_position(players[1].pos))
+        tab.stack.setValue(players[0].stack * bb)
+        tab.to_call.setValue((max(p.bet for p in players if p.active) - players[0].bet) * bb)
+        tab.set_contest(obj if obj.tournament or sum(p.active for p in players) > 2 else None)
+        d.accept()
+
+    buttons.accepted.connect(save)
+    d.exec()

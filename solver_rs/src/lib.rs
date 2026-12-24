@@ -591,17 +591,15 @@ impl Ctx {
     fn showdown(&self, id: usize, pot: f64, c: f64, r0: &[f64], r1: &[f64]) -> Util {
         let sh = &self.shows[id];
         let pot = pot - self.fee(pot + 2.0 * c);
-        let mut out: [Vec<f64>; 2] = [vec![], vec![]];
-        for me in 0..2 {
-            let opp_reach = if me == 0 { r1 } else { r0 };
-            let comp = self.compat(me, opp_reach);
-            let (win, lose) = self.win_lose(me, sh, opp_reach);
-            out[me] = (0..self.n(me))
-                .map(|h| (pot + c) * win[h] - c * lose[h] + pot / 2.0 * (comp[h] - win[h] - lose[h]))
-                .collect();
-        }
-        let [a, b] = out;
-        (a, b)
+        (self.show_value(sh, 0, pot, c, r1), self.show_value(sh, 1, pot, c, r0))
+    }
+
+    fn show_value(&self, sh: &Show, me: usize, pot: f64, c: f64, opp: &[f64]) -> Vec<f64> {
+        let comp = self.compat(me, opp);
+        let (win, lose) = self.win_lose(me, sh, opp);
+        (0..self.n(me))
+            .map(|h| (pot + c) * win[h] - c * lose[h] + pot / 2.0 * (comp[h] - win[h] - lose[h]))
+            .collect()
     }
 
     fn fold(&self, folder: usize, pot: f64, c: [f64; 2], r0: &[f64], r1: &[f64]) -> Util {
@@ -667,9 +665,9 @@ impl Ctx {
     /// Один проход CFR+. iter == 0 — только оценка по средней стратегии, без обновления.
     /// upd — чьи сожаления обновляем на этом проходе (0 или 1; 2 — обоих).
     fn cfr(&self, st: &mut Street, node: usize, r0: &[f64], r1: &[f64], iter: usize, upd: usize) -> Util {
-        let (kind, player, c, n_acts, children, pot) = {
+        let (kind, player, c, n_acts, pot) = {
             let nd = &st.tree.nodes[node];
-            (nd.kind, nd.player, nd.c, nd.acts.len(), nd.children.clone(), st.tree.pot)
+            (nd.kind, nd.player, nd.c, nd.acts.len(), st.tree.pot)
         };
         match kind {
             Kind::Fold => return self.fold(player, pot, c, r0, r1),
@@ -703,6 +701,10 @@ impl Ctx {
             }
             Kind::Decision => {}
         }
+        // Forced checks carry probability one. They have no regret or policy to learn.
+        if n_acts == 1 {
+            return self.cfr(st, st.tree.nodes[node].children[0], r0, r1, iter, upd);
+        }
         let n_me = self.n(player);
         let mut strat = strategy(&st.store, node, n_me, n_acts, iter == 0);
         // Constrain the response at facing-bet nodes. Positive values reserve
@@ -723,8 +725,10 @@ impl Ctx {
         let mut utils: Vec<Vec<f64>> = Vec::with_capacity(n_acts);
         let mut other = vec![0.0; self.n(1 - player)];
         let reach_me = if player == 0 { r0 } else { r1 };
-        for (a, &ch) in children.iter().enumerate() {
-            let q: Vec<f64> = (0..n_me).map(|h| reach_me[h] * strat[h * n_acts + a]).collect();
+        let mut q = vec![0.0; n_me];
+        for a in 0..n_acts {
+            let ch = st.tree.nodes[node].children[a];
+            for h in 0..n_me { q[h] = reach_me[h] * strat[h * n_acts + a]; }
             let (u0, u1) = if player == 0 { self.cfr(st, ch, &q, r1, iter, upd) } else { self.cfr(st, ch, r0, &q, iter, upd) };
             let (mine, theirs) = if player == 0 { (u0, u1) } else { (u1, u0) };
             for (o, t) in other.iter_mut().zip(theirs) {
@@ -761,18 +765,19 @@ impl Ctx {
     fn best_response(&self, st: &Street, node: usize, br: usize, r_opp: &[f64]) -> Vec<f64> {
         let nd = &st.tree.nodes[node];
         let pot = st.tree.pot;
-        let ones = vec![1.0; self.n(br)];
-        let pick = |u: Util| if br == 0 { u.0 } else { u.1 };
-        let pair = |q: &[f64]| if br == 0 { (ones.clone(), q.to_vec()) } else { (q.to_vec(), ones.clone()) };
+        // A best response only needs the responding player's counterfactual payoff.
         match nd.kind {
             Kind::Fold => {
-                let (r0, r1) = pair(r_opp);
-                pick(self.fold(nd.player, pot, nd.c, &r0, &r1))
+                let c = nd.c[nd.player];
+                let payoff = if nd.player == br { -c } else { pot + c - self.fee(pot + 2.0*c) };
+                let mut mass = self.compat(br, r_opp);
+                for m in &mut mass { *m *= payoff; }
+                mass
             }
             Kind::Close => match st.after {
                 Next::Show(id) => {
-                    let (r0, r1) = pair(r_opp);
-                    pick(self.showdown(id, pot, nd.c[0], &r0, &r1))
+                    let c = nd.c[0];
+                    self.show_value(&self.shows[id], br, pot - self.fee(pot + 2.0*c), c, r_opp)
                 }
                 Next::Deal(d) | Next::Net(d) => {
                     let deal = &self.deals[d];
@@ -807,6 +812,7 @@ impl Ctx {
             },
             Kind::Decision => {
                 let na = nd.acts.len();
+                if na == 1 { return self.best_response(st, nd.children[0], br, r_opp); }
                 if nd.player == br {
                     let mut best = vec![f64::MIN; self.n(br)];
                     let lock = self.response_lock.filter(|(seat, _)| *seat == br && nd.acts[0].0 == FOLD);

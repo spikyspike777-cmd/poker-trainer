@@ -34,6 +34,7 @@ class Spot:
     path: list[tuple[int, float]] | None = None
     response_bias: float = 0.0
     requested_size: float | None = None
+    collect_ev: bool = False
 
 
 @dataclass
@@ -55,6 +56,7 @@ class SolverResult:
     gap_bb: float | None = None
     target_bb: float | None = None
     sizes: tuple[float, ...] = ()
+    hand_ev: dict[str, tuple[float, float]] = field(default_factory=dict)
 
     @property
     def converged(self):

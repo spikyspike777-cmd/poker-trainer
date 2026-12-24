@@ -153,19 +153,46 @@ def adjustment(previous, manual, street, bet, pot, position, neural=False):
     adj = stats.adjust()
     # Keep the CFR backend active even if the basic trainer would switch to heuristics.
     adj.label = ""
+    # A HUD percentage without a sample count is an explicit manual prior.
+    # Otherwise shrink small samples toward the baseline. Do not equate hands
+    # to opportunities when recording observed actions.
+    hands = manual.get("HANDS")
+    confidence = 1.0 if hands is None else hands / (hands + 40.0)
+
+    def estimate(key, base):
+        return base + confidence * (manual[key] / 100 - base)
+
+    if "3BET" in manual:
+        adj.three_bet = estimate("3BET", 0.08)
+    elif "3BET" in counts:
+        hits, n = counts["3BET"]
+        adj.three_bet = (hits + 2.0) / (n + 25.0)
     if "VPIP" in manual:
-        adj.range_scale = min(1.7, max(0.55, manual["VPIP"] / 100 / BASE_VPIP))
+        adj.range_scale = min(1.7, max(0.55, estimate("VPIP",BASE_VPIP) / BASE_VPIP))
     if "AGG" in manual:
-        adj.bluff_scale = min(2.5, max(0.3, manual["AGG"] / 33))
+        adj.bluff_scale = min(2.5, max(0.3, estimate("AGG",.33) / .33))
     if "FOLD" in manual:
-        adj.fold_to_bet = manual["FOLD"] / 100
+        adj.fold_to_bet = estimate("FOLD", BASE_FOLD_TO_BET)
+    elif examples:
+        query = features(dict(street=street, facing=bet, pot=pot + bet, pos=position))
+        local = [(1.0 if x[1:4] == query[1:4] else 0.25, x, y) for x, y in examples]
+        weights = [
+            w * (0.7 if x[5] != query[5] else 1.0) / (1 + 4 * abs(x[4] - query[4])) for w, x, y in local
+        ]
+        mass = sum(weights)
+        if mass >= 3:
+            baseline = adj.fold_to_bet if adj.fold_to_bet is not None else BASE_FOLD_TO_BET
+            adj.fold_to_bet = (sum(w * y for w, (_, y) in zip(weights, local)) + 12 * baseline) / (mass + 12)
+            adj.notes.append(
+                f"Фолд с учётом улицы, позиции и размера ставки {adj.fold_to_bet:.0%} · {len(examples)} ответов"
+            )
     learned = None
     if neural and "FOLD" not in manual:
         learned = predict_fold(
             examples, features(dict(street=street, facing=bet, pot=pot + bet, pos=position))
         )
         if learned is not None:
-            adj.fold_to_bet = (learned + (adj.fold_to_bet or BASE_FOLD_TO_BET)) / 2
+            adj.fold_to_bet = (learned + (adj.fold_to_bet if adj.fold_to_bet is not None else BASE_FOLD_TO_BET)) / 2
     p = adj.fold_to_bet
     # Reserve part of the strategy for folding or calling relative to the population baseline.
     bias = (
