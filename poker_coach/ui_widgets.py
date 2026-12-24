@@ -460,6 +460,8 @@ class TableView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.game = None
+        self.seat_boxes = {}
+        self.hand_boxes = []
         self.reveal_style = False
         self.setMinimumSize(560, 360)
         pol = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -486,7 +488,7 @@ class TableView(QWidget):
         g = self.game
         W, H = self.width(), self.height()
         fw = W - 96
-        fh = min(H - 150, fw * 0.56)
+        fh = min(H - 100, fw * 0.68) if g and getattr(g, "editable", False) else min(H - 150, fw * 0.56)
         felt = QRectF((W - fw) / 2, (H - fh) / 2 - 16, fw, fh)
         # тень и сукно
         for i, a in ((10, 0.05), (6, 0.06), (3, 0.08)):
@@ -508,11 +510,15 @@ class TableView(QWidget):
         from .engine import H as HERO
         cx, cy = felt.center().x(), felt.center().y()
         # банк и борд
+        self.seat_boxes.clear()
+        self.hand_boxes.clear()
+        self.pot_box = QRectF(cx - 118, cy - 68, 236, 28)
         pot = g.final_pot if g.finished else g.pot
         p.setPen(QColor(255, 255, 255, 235))
         p.setFont(font(14, QFont.Weight.DemiBold))
-        p.drawText(QRectF(cx - 150, cy - 64, 300, 20), Qt.AlignmentFlag.AlignCenter, f"Банк {pot:g} bb")
-        ch = min(64.0, felt.height() * 0.28)
+        p.drawText(QRectF(cx - 150, cy - 64, 300, 20), Qt.AlignmentFlag.AlignCenter, f"Банк {pot:g} bb" + getattr(g, "call_text", ""))
+        ch = min(64.0, felt.height() * 0.25, (W - 365)/3.5)
+        self.board_box = QRectF(cx - 140, cy - ch/2, 280, ch + 8)
         cw = ch * 0.7
         total = 5 * cw + 4 * 7
         for k in range(5):
@@ -537,9 +543,12 @@ class TableView(QWidget):
         acting = g.to_act == i and not g.finished
         folded = pl.folded
         # ставка: фишка между игроком и центром
-        if pl.inv > 0:
+        badge = pl.inv > 0 and getattr(g, "editable", False)
+        if pl.inv > 0 and not badge:
             t = 0.42 if hero else 0.36
             bx, by = at.x() + (center.x() - at.x()) * t, at.y() + (center.y() - at.y()) * t
+            if hero or abs(at.x() - center.x()) < 50:
+                bx, by = at.x()+72, at.y()+(-44 if hero else 38)
             p.setPen(QPen(QColor(255, 255, 255, 200), 1.5, Qt.PenStyle.DashLine))
             p.setBrush(QColor("#F2A93B"))
             p.drawEllipse(QPointF(bx - 18, by), 7, 7)
@@ -551,11 +560,14 @@ class TableView(QWidget):
         if not folded and pl.cards:
             upper = at.y() < center.y() - 4          # сидит в верхней половине — карты кладём под табличку
             if hero or shown:
-                ch = 62 if hero else 44
+                ch = min(62, max(36, at.y()-center.y()-65)) if hero else 44
                 cw = ch * 0.7
                 y = at.y() + 20 if upper else at.y() - 26 - ch + (6 if hero else 10)
                 for k, c in enumerate(pl.cards):
-                    paint_card(p, QRectF(at.x() - cw - 2 + k * (cw + 4), y, cw, ch), c)
+                    cr = QRectF(at.x() - cw - 2 + k * (cw + 4), y, cw, ch)
+                    if hero:
+                        self.hand_boxes.append(cr)
+                    paint_card(p, cr, c)
             else:
                 ch, cw = 34.0, 24.0
                 y = at.y() + 12 if upper else at.y() - 26 - ch + 12
@@ -563,7 +575,12 @@ class TableView(QWidget):
                     paint_card(p, QRectF(at.x() - cw + 3 + k * (cw - 6), y, cw, ch), None, shadow=False)
         # табличка игрока
         w, h = (150, 50) if hero else (136, 46)
+        if len(g.players) >= 7:
+            w = min(w, int((self.width() - 115) * 0.31))
+            if len(g.players) == 9:
+                w = min(w, int((self.width()-144)*0.319))
         box = QRectF(at.x() - w / 2, at.y() - h / 2, w, h)
+        self.seat_boxes[i] = box
         p.save()
         if folded:
             p.setOpacity(0.5)
@@ -573,11 +590,26 @@ class TableView(QWidget):
         p.setBrush(QColor(pal.panel))
         p.setPen(QPen(QColor(pal.accent), 2) if acting else QPen(QColor(pal.separator), 1))
         p.drawRoundedRect(box, 12, 12)
-        name = "Вы" if hero else pl.name
+        name = getattr(pl, "hero_name", "Вы") if hero else pl.name
         style = "" if hero or not self.reveal_style else f" · {pl.style.name.lower()}"
         p.setPen(QColor(pal.text))
         p.setFont(font(13, QFont.Weight.DemiBold))
-        p.drawText(QRectF(box.left() + 12, box.top() + 6, w - 24, 18), Qt.AlignmentFlag.AlignLeft, name)
+        available = w - 24
+        if badge:
+            p.save()
+            p.setFont(font(11, QFont.Weight.DemiBold))
+            amount = f"{pl.inv:g}"
+            bw = p.fontMetrics().horizontalAdvance(amount) + 12
+            badge_rect = QRectF(box.right()-bw-10, box.top()+6, bw, 17)
+            p.setBrush(QColor("#FFC266"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawRoundedRect(badge_rect, 6, 6)
+            p.setPen(QColor("#462800"))
+            p.drawText(badge_rect, Qt.AlignmentFlag.AlignCenter, amount)
+            available -= bw + 2
+            p.restore()
+        p.drawText(QRectF(box.left() + 12, box.top() + 6, available, 18), Qt.AlignmentFlag.AlignLeft,
+                   p.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, max(0, int(available))))
         if style:
             nw = p.fontMetrics().horizontalAdvance(name)
             p.setFont(font(12))
@@ -590,6 +622,11 @@ class TableView(QWidget):
         p.drawText(QRectF(box.left() + 12, box.top() + 25, w - 24, 18), Qt.AlignmentFlag.AlignLeft,
                    f"{pl.label} · {status}")
         p.restore()
+        marker = getattr(pl, "marker", "")
+        if marker:
+            p.setBrush(QColor(marker))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QPointF(box.left()+3, box.top()+4), 5, 5)
         # кнопка дилера
         if pl.pos == "BTN":
             d = QPointF(box.right() - 4, box.top() + 4)

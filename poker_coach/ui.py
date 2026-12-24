@@ -6,12 +6,12 @@ from html import escape
 from pathlib import Path
 
 from pydantic import ValidationError
-from PySide6.QtCore import QLocale, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QLocale, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QMessageBox, QProgressDialog, QAbstractButton, QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
-    QSizePolicy, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
+    QSizePolicy, QSlider, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from . import charts, ranges, theory
@@ -647,6 +647,7 @@ class TrainerTab(QWidget):
         self.revision = 0
         self.worker = None
         self.overlay = None
+        self.pending = None
         self.interpret = None
         root = page(self)
         head, _sub = page_header("Разбор ситуации", "Выберите карты или вставьте снимок · Ctrl+V")
@@ -655,6 +656,8 @@ class TrainerTab(QWidget):
         self.btn_shot = QPushButton("Из скриншота…")
         self.btn_shot.setToolTip("Распознать карты и банк на сохранённом скриншоте стола. "
                                  "Картинку можно также вставить через Ctrl+V или перетащить в окно.")
+        self.btn_overlay = QPushButton("Оверлей")
+        head.addWidget(self.btn_overlay, 0, Qt.AlignmentFlag.AlignBottom)
         head.addWidget(self.btn_shot, 0, Qt.AlignmentFlag.AlignBottom)
         head.addWidget(self.btn_clear, 0, Qt.AlignmentFlag.AlignBottom)
         head.addWidget(self.btn_random, 0, Qt.AlignmentFlag.AlignBottom)
@@ -671,11 +674,10 @@ class TrainerTab(QWidget):
         ll.setContentsMargins(0, 0, 6, 0)
         ll.setSpacing(16)
         self.sections = Segmented(["Карты", "Ситуация", "История"])
-        ll.addWidget(self.sections)
         self.inputs = QStackedWidget()
         self.sections.changed.connect(self.inputs.setCurrentIndex)
         ll.addWidget(self.inputs)
-        box, bl = panel("Карты")
+        box, bl = panel("Карты", margins=13, spacing=7)
         self.picker = CardPicker()
         bl.addWidget(self.picker)
         next_button = QPushButton("Указать банк и позиции →")
@@ -684,10 +686,10 @@ class TrainerTab(QWidget):
         bl.addWidget(next_button)
         self.inputs.addWidget(box)
 
-        box, bl = panel("Ситуация")
+        box, bl = panel("Ситуация", margins=13, spacing=7)
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(10)
+        grid.setVerticalSpacing(7)
         self.line = QComboBox()
         self.line.addItem("Без истории · определить по борду и ставке", None)
         for ln, text in LINE_LABELS.items():
@@ -729,7 +731,7 @@ class TrainerTab(QWidget):
         bl.addWidget(label("Кнопки задают сумму в BB. Ответ всегда в BB.", "caption", wrap=True))
         self.inputs.addWidget(box)
 
-        box, bl = panel("История ставок · необязательно")
+        box, bl = panel("История ставок · необязательно", margins=13, spacing=7)
         bl.addWidget(label("Начните с флопа. Первым ходит игрок без позиции. "
                            "Суммы указывайте в единицах банка.", "caption", wrap=True))
         self.amount = NumberField(3, 1e9)
@@ -763,12 +765,40 @@ class TrainerTab(QWidget):
         bl.addStretch()
         self.inputs.addWidget(box)
 
-        box, bl = panel("Самопроверка")
+        box, bl = panel("Самопроверка", margins=13, spacing=7)
         self.quick = Switch("Быстрый ответ")
         self.quick.setChecked(True)
         self.quiz_mode = Switch("Сначала отвечаю сам, потом смотрю разбор")
         self.quiz_mode.setChecked(False)
         bl.addWidget(self.quiz_mode)
+        self.sizing = QWidget()
+        sizes = QVBoxLayout(self.sizing)
+        sizes.setContentsMargins(0, 0, 0, 0)
+        sizes.setSpacing(6)
+        line = QHBoxLayout()
+        self.size_caption = label("", "caption", wrap=True)
+        self.raise_amount = self._spin(0)
+        self.raise_amount.setFixedWidth(100)
+        self.raise_slider = QSlider(Qt.Orientation.Horizontal)
+        self.raise_slider.setRange(0, 1000)
+        self.raise_slider.setAccessibleName("Размер ставки или рейза до")
+        self.raise_slider.setMinimumHeight(20)
+        line.addWidget(self.size_caption, 1)
+        line.addWidget(self.raise_amount)
+        sizes.addLayout(line)
+        sizes.addWidget(self.raise_slider)
+        line = QHBoxLayout()
+        for text, value in (("Мин.", 0), ("½ банка", .5), ("¾ банка", .75), ("Банк", 1), ("Олл-ин", None)):
+            b = QPushButton(text)
+            b.setObjectName("plain")
+            b.clicked.connect(lambda _, v=value: self._preset(v))
+            line.addWidget(b)
+        sizes.addLayout(line)
+        bl.addWidget(self.sizing)
+        self._limits = None
+        self.raise_slider.valueChanged.connect(self._slide)
+        self.raise_amount.textChanged.connect(self._track_amount)
+        self.raise_amount.editingFinished.connect(lambda: self._set_amount(self.raise_amount.value()))
         row = QHBoxLayout()
         row.setSpacing(8)
         self.answer_btns = {}
@@ -790,7 +820,9 @@ class TrainerTab(QWidget):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setFixedWidth(500)
         column = QVBoxLayout()
+        column.addWidget(self.sections)
         column.addWidget(scroll, 1)
+        self.sections.changed.connect(lambda _index: scroll.verticalScrollBar().setValue(0))
         self.summary = label("", "fieldLabel", wrap=True)
         column.addWidget(self.summary)
         controls = QHBoxLayout()
@@ -826,6 +858,9 @@ class TrainerTab(QWidget):
         self.line.currentIndexChanged.connect(self._sync)
         self.picker.changed.connect(self.reset_result)
         self.quiz_mode.toggled.connect(self._sync)
+        self.quiz_mode.toggled.connect(
+            lambda on: QTimer.singleShot(0, self, lambda: scroll.ensureWidgetVisible(box, 0, 6)) if on else None
+        )
         for field in (self.actions_edit, self.blind, self.stack, self.pot, self.to_call, self.description):
             field.textChanged.connect(self.reset_result)
         for combo in (self.line, self.hero_pos, self.vil_pos):
@@ -846,6 +881,7 @@ class TrainerTab(QWidget):
                 pass
         money = (f"банк {self.pot.value()/bb:g} · колл {call/bb:g} · "
                  f"стек {self.stack.value()/bb:g} BB") if bb else "Укажите BB"
+        self._sync_size(call, bb)
         self.summary.setText(f"{street}   {cards}    ·    {money}")
 
     def add_action(self, token):
@@ -881,8 +917,71 @@ class TrainerTab(QWidget):
 
     def _sync(self) -> None:
         self.vil_pos.setEnabled(self.line.currentData() != PreflopLine.UNOPENED)
+        self.sizing.setVisible(self.quiz_mode.isChecked())
         for b in self.answer_btns.values():
             b.setVisible(self.quiz_mode.isChecked())
+
+    def _sync_size(self, call, bb):
+        # Суммы в единицах ввода, рейз всегда «до», стек — за спиной.
+        paid = 0
+        pre = not self.picker.board
+        if pre:
+            paid = {"SB": .5, "BB": 1}.get(self.hero_pos.currentText(), 0) * bb
+            if self.line.currentData() == PreflopLine.VS_3BET:
+                paid = charts.OPEN_SIZE.get(self.hero_pos.currentText(), 2.5) * bb
+            call = max(call, bb - paid)
+        elif self.actions_edit.text():
+            try:
+                paid = self.state().hero_invested * bb
+            except ValueError:
+                pass
+        top = paid + call
+        increment = max(bb, top - bb if pre and paid <= bb else call)
+        hi = paid + self.stack.value()
+        lo = min(hi, top + increment)
+        limits = lo, hi, top, self.pot.value() + call, bb
+        if limits == self._limits:
+            return
+        self._limits = limits
+        enabled = hi > top and bb > 0
+        self.sizing.setEnabled(enabled)
+        self.raise_slider.setEnabled(hi > lo)
+        button = self.answer_btns["aggressive"]
+        button.setEnabled(enabled)
+        button.setText("Олл-ин" if lo == hi else "Рейз" if top else "Бет")
+        unit = "BB" if bb == 1 else "фишек"
+        prefix = "Рейз до" if top else "Ставка"
+        self.size_caption.setText(f"{prefix} · {lo:g} – {hi:g} {unit}" if enabled else "Нет фишек для повышения")
+        self._preset(.5)
+
+    def _set_amount(self, amount):
+        lo, hi, *_ = self._limits
+        text = f"{min(hi, max(lo, amount)):.6f}".rstrip("0").rstrip(".")
+        if self.raise_amount.text() != text:
+            self.raise_amount.setText(text)
+        elif not self.raise_amount.signalsBlocked():
+            self._track_amount()
+
+    def _preset(self, fraction):
+        _, hi, top, pot, _ = self._limits
+        self._set_amount(hi if fraction is None else top + fraction * pot)
+
+    def _slide(self, value):
+        lo, hi, _, _, bb = self._limits
+        # Более мелкий шаг у минимума даже при глубоких стеках.
+        amount = lo + (hi - lo) * (value / 1000) ** 2
+        if bb and 0 < value < 1000:
+            amount = round(amount * 10 / bb) * bb / 10
+        self.raise_amount.blockSignals(True)
+        self._set_amount(amount)
+        self.raise_amount.blockSignals(False)
+
+    def _track_amount(self):
+        lo, hi, *_ = self._limits
+        amount = min(hi, max(lo, self.raise_amount.value()))
+        self.raise_slider.blockSignals(True)
+        self.raise_slider.setValue(round(1000 * ((amount - lo) / (hi - lo)) ** .5) if hi > lo else 0)
+        self.raise_slider.blockSignals(False)
 
     def state(self) -> GameState:
         line = self.line.currentData()
@@ -974,7 +1073,7 @@ class TrainerTab(QWidget):
             dialog.blind.setText(self.blind.text())
         self.last_dialog = dialog
         if ask and dialog.exec() != QDialog.DialogCode.Accepted:
-            return reading
+            return None
         reading.stack = dialog.stack.value() if dialog.stack.text() else None
         reading.to_call = dialog.call.value() if dialog.call.text() else None
         self.blind.setValue(dialog.blind.value())
@@ -1017,6 +1116,7 @@ class TrainerTab(QWidget):
     def reset_result(self) -> None:
         self.update_summary()
         self.revision += 1
+        self.pending = None
         if self.overlay and self.overlay.review:
             self.overlay.show_text("Данные изменились · нужен разбор")
         self.analysis = None
@@ -1044,6 +1144,9 @@ class TrainerTab(QWidget):
             self._error(str(e))
             return
         self.reset_result()
+        if answer == "aggressive":
+            self._set_amount(self.raise_amount.value())
+            answer = (answer, self.raise_amount.value() / self.blind.value())
         self.pending = (self.revision, st, answer, self.quick.isChecked())
         self.coach.show_message("Считаю…")
         if self.overlay and self.overlay.review:
@@ -1082,6 +1185,21 @@ class TrainerTab(QWidget):
             amount = st.stack if a.action == "allin" else a.amount
             if amount is not None:
                 headline += f" · {amount * self.blind.value():g} фишек"
+        if isinstance(answer, tuple):
+            answer, size = answer
+            note += f"<p>Ваш выбор · {'рейз до' if st.to_call or not st.board else 'бет'} {size:g} BB"
+            if not preliminary:
+                target = self._limits[1] / self.blind.value() if a.action == "allin" else a.amount
+                if a.action in ("bet", "raise", "allin") and target is not None and abs(target-size) > 1e-5:
+                    answer = "different_size"
+                if a.all_actions:
+                    for move, amount, freq, ev in a.all_actions:
+                        if move in ("bet", "raise", "allin") and amount is not None and abs(amount-size) < 1e-5:
+                            note += f" · частота {freq:.1%} · EV {ev:+.2f} BB"
+                            break
+                    else:
+                        note += " · этот размер отдельно не рассчитывался"
+            note += "</p>"
         self.coach.show_analysis(a, headline, extra=note)
         status = "Эвристика · считаю…" if preliminary else "Солвер" if a.all_actions else "Эвристика" if st.board else "Префлоп"
         if self.overlay and self.overlay.review:
@@ -1096,6 +1214,9 @@ class TrainerTab(QWidget):
             self.coach.pill.show_status(status, "accent")
             return
         kind = {"fold": "fold", "check": "passive", "call": "passive"}.get(a.action, "aggressive")
+        if answer == "different_size":
+            self.coach.pill.show_status("Действие совпало, размер другой", "neutral")
+            return
         ok = kind == answer
         self.coach.pill.show_status("Совпало с тренером" if ok else "Тренер сыграл бы иначе", "good" if ok else "bad")
 
@@ -1171,6 +1292,7 @@ class GameTab(QWidget):
             bottom.addWidget(b)
         left.addLayout(bottom)
         self.overlay = Overlay()
+        self.btn_overlay.clicked.connect(self.toggle_overlay)
 
         right_w = QWidget()
         right_w.setFixedWidth(360)
@@ -1198,7 +1320,7 @@ class GameTab(QWidget):
 
         self.btn_new.clicked.connect(self.new_hand)
         self.btn_hint.clicked.connect(self.hint)
-        self.btn_overlay.clicked.connect(self.toggle_overlay)
+
         self.count.currentIndexChanged.connect(self.reseat)
         self.style.currentIndexChanged.connect(self.reseat)
         self.use_profile.toggled.connect(lambda on: setattr(self.game, "use_profile", on))
@@ -1259,19 +1381,22 @@ class GameTab(QWidget):
         self.refresh()
 
     def toggle_overlay(self) -> None:
-        if self.overlay.isVisible():
+        if self.overlay.isVisible() and self.overlay.mode == "game":
             self.overlay.hide()
             return
+        self.overlay.mode = "game"
         self.overlay.show()
+        self.overlay.raise_()
         self.update_overlay()
 
     def update_overlay(self) -> None:
         """Оверлей показывает оценку последнего решения, а при включённом переключателе — совет на текущий ход."""
-        if not self.overlay.isVisible() or self.overlay.review:
+        if not self.overlay.isVisible() or self.overlay.mode != "game":
             return
         g = self.game
         if not g.finished and self.overlay.live.isChecked():
             if self._hint is None:
+                self.overlay.show_text("Считаю…")
                 self.hint()                      # посчитается в фоне и вернётся сюда
                 return
             self.overlay.show_advice(self._hint.headline, self._hint, "Совет", "accent")
@@ -1395,16 +1520,19 @@ class GameTab(QWidget):
 class Overlay(QWidget):
     """Компактное окно тренера поверх остальных окон. Разбор своего стола или сохранённого снимка."""
 
+    dropped = Signal(QImage)
+    sources = ("session", "trainer", "game")
+
     def __init__(self):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.review = False
-        self.setFixedWidth(380)
+        self.setAcceptDrops(True)
+        self.setFixedWidth(390)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 14, 18, 16)
         lay.setSpacing(8)
         head = QHBoxLayout()
-        head.addWidget(label("Тренер", "caption"))
+        head.addWidget(label("⠿  Тренер", "caption"))
         self.pill = Pill()
         head.addWidget(self.pill)
         head.addStretch()
@@ -1413,6 +1541,8 @@ class Overlay(QWidget):
         close.clicked.connect(self.hide)
         head.addWidget(close)
         lay.addLayout(head)
+        self.source = Segmented(["Сессия", "Разбор", "Игра"])
+        lay.addWidget(self.source)
         self.headline = label("—", "section", wrap=True)
         self.headline.setStyleSheet("font-size:17px;")
         self.bar = EquityBar()
@@ -1425,12 +1555,58 @@ class Overlay(QWidget):
         row = QHBoxLayout()
         self.shot = QPushButton("Скриншот…")
         self.paste = QPushButton("Вставить")
-        self.table = QPushButton("К игре")
-        for button in (self.shot, self.paste, self.table):
+        self.calculate = QPushButton("Рассчитать")
+        self.calculate.setObjectName("primary")
+        self.paste.setToolTip("Вставить скриншот из буфера · Ctrl+V")
+        self.shot.setToolTip("Откройте файл или перетащите снимок в оверлей")
+        QShortcut(QKeySequence.StandardKey.Paste, self, self.paste.click)
+        QShortcut(QKeySequence.StandardKey.Close, self, self.hide)
+        for button in (self.shot, self.paste, self.calculate):
             row.addWidget(button)
         lay.addLayout(row)
         self._drag = None
+        self.mode = "game"
         theme.changed.connect(self.update)
+
+    @property
+    def mode(self):
+        return self._mode
+
+    @mode.setter
+    def mode(self, name):
+        self._mode = name
+        self.source.set_index(self.sources.index(name))
+        self.live.setVisible(name == "game")
+        self.calculate.setVisible(name != "game")
+        self.calculate.setEnabled(True)
+        self.shot.setEnabled(True)
+        self.paste.setEnabled(True)
+
+    @property
+    def review(self):
+        return self.mode == "trainer"
+
+    @review.setter
+    def review(self, value):
+        self.mode = "trainer" if value else "game"
+
+    def dragEnterEvent(self, e):
+        md = e.mimeData()
+        if self.shot.isEnabled() and (md.hasImage() or any(u.isLocalFile() for u in md.urls())):
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        md = e.mimeData()
+        image = md.imageData() if md.hasImage() else None
+        if isinstance(image, QPixmap):
+            image = image.toImage()
+        if not isinstance(image, QImage):
+            image = QImage(next((u.toLocalFile() for u in md.urls() if u.isLocalFile()), ""))
+        if self.shot.isEnabled() and not image.isNull():
+            e.acceptProposedAction()
+            self.dropped.emit(image)
+        else:
+            self.show_text("Не удалось открыть снимок")
 
     def paintEvent(self, _e) -> None:
         pal = current()
@@ -1460,7 +1636,12 @@ class Overlay(QWidget):
         """Высота окна под текст: перенос строк зависит от ширины, поэтому считаем по ней."""
         lay = self.layout()
         lay.activate()
-        self.resize(self.width(), lay.totalHeightForWidth(self.width()))
+        height = lay.totalHeightForWidth(self.width())
+        self.resize(self.width(), height if height > 0 else lay.sizeHint().height())
+        if self.isVisible():
+            area = self.screen().availableGeometry()
+            self.move(max(area.left(), min(self.x(), area.right() + 1 - self.width())),
+                      max(area.top(), min(self.y(), area.bottom() + 1 - self.height())))
 
     def mousePressEvent(self, e) -> None:
         self._drag = e.globalPosition().toPoint() - self.frameGeometry().topLeft()
@@ -1676,8 +1857,6 @@ class MainWindow(QMainWindow):
         self.nav = QListWidget()
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.nav.setObjectName("nav")
-        for name in ("Игра", "Разбор ситуации", "Разбор сессии", "Обучение", "Игровая сессия"):
-            self.nav.addItem(name)
         sl.addWidget(self.nav, 1)
         sl.addWidget(label("Оформление", "sidebarFooter"))
         self.appearance = Segmented(["Авто", "Светлое", "Тёмное"], small=True)
@@ -1689,44 +1868,77 @@ class MainWindow(QMainWindow):
         self.tabs = Nav(self.nav)
         self.game_tab = GameTab()
         self.trainer = TrainerTab()
-        overlay = self.game_tab.overlay
-        self.trainer.overlay = overlay
-        overlay.shot.clicked.connect(lambda: self.review_shot(False))
-        overlay.paste.clicked.connect(lambda: self.review_shot(True))
-        overlay.table.clicked.connect(self.resume_table)
         self.session = SessionTab()
         self.learn = LearnTab()
         from .session_ui import LiveSession
         self.live_session = LiveSession()
-        for w in (self.game_tab, self.trainer, self.session, self.learn, self.live_session):
-            self.tabs.addWidget(w)
+        for name, widget in (("Игровая сессия", self.live_session), ("Разбор ситуации", self.trainer),
+                             ("Игра", self.game_tab), ("Разбор сессии", self.session), ("Обучение", self.learn)):
+            self.tabs.addWidget(widget)
+            self.nav.addItem(name)
+        self.overlay = self.game_tab.overlay
+        self.trainer.overlay = self.live_session.overlay = self.overlay
+        self.sources = {"session": self.live_session, "trainer": self.trainer, "game": self.game_tab}
+        self.trainer.btn_overlay.clicked.connect(lambda: self.toggle_overlay("trainer"))
+        self.live_session.btn_overlay.clicked.connect(lambda: self.toggle_overlay("session"))
+        self.overlay.shot.clicked.connect(lambda: self.review_shot(False))
+        self.overlay.paste.clicked.connect(lambda: self.review_shot(True))
+        self.overlay.dropped.connect(lambda image: self.review_shot(False, image))
+        self.overlay.source.changed.connect(lambda i: self.select_source(self.overlay.sources[i]))
+        self.overlay.calculate.clicked.connect(self.calculate)
         lay.addWidget(self.tabs, 1)
         self.setCentralWidget(central)
         self.nav.setCurrentRow(0)
         self.resize(1360, 860)
         self.setMinimumSize(1180, 760)
 
+    def toggle_overlay(self, source):
+        if self.overlay.isVisible() and self.overlay.mode == source:
+            self.overlay.hide()
+            return
+        self.select_source(source)
 
-    def review_shot(self, paste):
-        overlay = self.game_tab.overlay
-        self.nav.setCurrentRow(1)
-        overlay.review = True
-        overlay.live.hide()
-        overlay.show_text("Выберите снимок или заполните форму")
-        overlay.hide()
+    def select_source(self, source):
+        overlay = self.overlay
+        page = self.sources[source]
+        self.tabs.setCurrentIndex(self.tabs.indexOf(page))
+        overlay.mode = source
+        overlay.show()
+        overlay.raise_()
+        if source == "game":
+            self.game_tab.update_overlay()
+        elif source == "session":
+            self.live_session.sync_overlay()
+        elif page.analysis:
+            overlay.show_advice(page.headline.text(), page.analysis, page.coach.pill.text(), "accent")
+        else:
+            overlay.show_text(page.headline.text() or "Откройте снимок или вставьте его из буфера")
+
+    def calculate(self):
+        if self.overlay.review:
+            self.trainer.run(None)
+        elif self.overlay.mode == "session":
+            self.live_session.solve()
+
+    def review_shot(self, paste, image=None):
+        from .session_ui import choose
+        if image is None:
+            image = choose(self.overlay, paste)
+        if image is None:
+            return
+        source = self.overlay.mode
+        self.overlay.hide()
         try:
-            if paste:
-                self.trainer.paste_screenshot()
-            else:
-                self.trainer.open_screenshot()
+            if source == "session":
+                if self.live_session.load(image=image) and self.live_session.can_solve():
+                    self.live_session.solve()
+            elif self.trainer.load_screenshot(image) is not None:
+                source = "trainer"
         finally:
-            overlay.show()
+            self.select_source(source)
 
     def resume_table(self):
-        self.game_tab.overlay.review = False
-        self.game_tab.overlay.live.show()
-        self.nav.setCurrentRow(0)
-        self.game_tab.update_overlay()
+        self.select_source("game")
 
     def closeEvent(self, event):
         for job in self.findChildren(QThread):

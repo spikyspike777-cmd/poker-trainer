@@ -146,7 +146,7 @@ def stylesheet(p: Palette, chevron: str) -> str:
     return f"""
 * {{ outline: 0; }}
 QWidget {{ color: {p.text}; font-size: 13px; }}
-QMainWindow, QWidget#page, QStackedWidget, QScrollArea, QScrollArea > QWidget > QWidget#scrollBody {{ background: {p.bg}; }}
+QMainWindow, QDialog, QWidget#page, QStackedWidget, QScrollArea, QScrollArea > QWidget > QWidget#scrollBody {{ background: {p.bg}; }}
 QWidget#sidebar {{ background: {p.sidebar}; border-right: 1px solid {p.separator}; }}
 QFrame#panel {{ background: {p.panel}; border: 1px solid {p.separator}; border-radius: 12px; }}
 QFrame#panel QLabel, QFrame#panel QWidget#transparent {{ background: transparent; }}
@@ -189,11 +189,11 @@ QPushButton#chip {{ background: {p.panel}; border: 1px solid {p.separator}; bord
                    padding: 0; font-weight: 600; font-size: 12px; }}
 QPushButton#chip:hover {{ border: 1px solid {p.tertiary}; }}
 
-QComboBox, QLineEdit {{ background: {p.field}; border: 1px solid {p.field_border};
+QComboBox, QLineEdit, QDoubleSpinBox, QPlainTextEdit {{ background: {p.field}; border: 1px solid {p.field_border};
     border-radius: 7px; padding: 5px 9px; min-height: 20px; selection-background-color: {p.accent};
     selection-color: #FFFFFF; }}
-QComboBox:hover, QLineEdit:hover {{ border: 1px solid {p.tertiary}; }}
-QComboBox:focus, QLineEdit:focus {{ border: 1px solid {p.accent}; }}
+QComboBox:hover, QLineEdit:hover, QDoubleSpinBox:hover {{ border: 1px solid {p.tertiary}; }}
+QComboBox:focus, QLineEdit:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus {{ border: 1px solid {p.accent}; }}
 QComboBox:disabled, QLineEdit:disabled {{ color: {p.tertiary}; background: {p.bg}; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox::down-arrow {{ image: url({chevron}); width: 10px; height: 10px; }}
@@ -209,6 +209,11 @@ QListWidget::item:hover {{ background: {p.fill}; }}
 QListWidget::item:selected {{ background: {p.selection}; color: {p.text}; }}
 QListWidget#nav::item {{ padding: 8px 12px; font-size: 13px; }}
 QListWidget#nav::item:selected {{ background: {p.accent}; color: #FFFFFF; font-weight: 600; }}
+
+QSlider::groove:horizontal {{ height: 5px; background: {p.fill}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {p.accent}; border-radius: 2px; }}
+QSlider::handle:horizontal {{ width: 16px; margin: -6px 0; border-radius: 8px; background: {p.accent}; }}
+QSlider::handle:horizontal:disabled {{ background: {p.scroll}; }}
 
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {p.scroll}; border-radius: 3px; min-height: 30px; margin: 0 2px; }}

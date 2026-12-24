@@ -7,13 +7,13 @@ import math
 from copy import deepcopy
 from html import escape
 from pathlib import Path
+from types import SimpleNamespace
 
-from PySide6.QtCore import QBuffer, QIODevice, QRectF, QStandardPaths, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QStandardPaths, Qt
 from PySide6.QtGui import (
     QColor,
     QImage,
     QKeySequence,
-    QLinearGradient,
     QPainter,
     QPen,
     QPixmap,
@@ -48,9 +48,8 @@ from . import session as model
 from . import session_profile as profile
 from .coach import analyze
 from .state import LINE_LABELS, PREFLOP_DECISIONS
-from .ui import CardPicker, CoachPanel, _Job, image_task, page, page_header
-from .ui_theme import font
-from .ui_widgets import RangeMatrix, label, paint_card
+from .ui import CardPicker, CoachPanel, NumberField, _Job, image_task, page, page_header
+from .ui_widgets import RangeMatrix, label, panel, Switch, TableView
 
 CENTER = Qt.AlignmentFlag.AlignCenter
 STREET = {"preflop": "Префлоп", "flop": "Флоп", "turn": "Тёрн", "river": "Ривер"}
@@ -129,99 +128,65 @@ def preview(image, w=750, h=265):
     return pic
 
 
-class Felt(QWidget):
+class Felt(TableView):
+    """Project the current hand onto the same table as the practice game."""
+
     def __init__(self, owner):
         super().__init__()
         self.owner = owner
-        self.setMinimumSize(416, 350)
+        self.setMinimumSize(520, 360)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.hits = []
+        self.order = []
 
-    def paintEvent(self, _):
+    def sync(self):
         t = self.owner.t
-        w, h = self.width(), self.height()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self.hits = []
-
-        def rect(r, fill, edge, radius=10):
-            p.setBrush(QColor(fill))
-            p.setPen(QPen(QColor(edge), 1.5))
-            p.drawRoundedRect(r, radius, radius)
-
-        def txt(r, text, size=12, color="#ffffff"):
-            p.setPen(QColor(color))
-            p.setFont(font(size))
-            p.drawText(
-                r, CENTER, p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(r.width() - 4))
-            )
-
-        rect(QRectF(0, 0, w, h), "#101f2a", "#203341", 18)
-        g = QLinearGradient(0, 0, w, h)
-        g.setColorAt(0, QColor("#17645e"))
-        g.setColorAt(1, QColor("#0c363a"))
-        p.setPen(QPen(QColor("#326968"), 5))
-        p.setBrush(g)
-        p.drawRoundedRect(QRectF(35, 42, w - 70, h - 84), min(145, w / 3), min(145, h / 3))
         n = len(t["seats"])
-        sw = min(132, w * 0.237)
-        for i, s in enumerate(t["seats"]):
-            a = 2 * math.pi * (i - t["hero"]) / n
-            x = w / 2 - (w / 2 - sw / 2 - 5) * math.sin(a)
-            y = h / 2 + (h / 2 - 42) * math.cos(a)
-            r = QRectF(x - sw / 2, y - 35, sw, 70)
-            self.hits.append((r, i))
-            edge = "#59debb" if i == t["hero"] else "#ffc470" if i == t["villain"] else "#465466"
-            rect(r, "#192e40" if s["active"] else "#222932", edge)
-            txt(
-                QRectF(r.x(), y - 33, sw, 20),
-                s["pos"] + " · " + model.title(t, i),
-                12,
-                edge if i in (t["hero"], t["villain"]) else "#d2e3ec",
-            )
+        self.order = [(t["hero"] + i) % n for i in range(n)]
+        players = []
+        for i in self.order:
+            s = t["seats"][i]
             tag = self.owner.tags.get(s["name"], 0)
-            if tag:
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(["", "#40ce8b", "#ffb14d", "#ff695f", "#699cff"][tag]))
-                p.drawEllipse(QRectF(r.right() - 8, r.top() - 3, 10, 10))
-            txt(QRectF(r.x(), y - 12, sw, 23), f"{s['stack']:g} BB", 15)
-            last = next(
-                (
-                    model.MOVES[e["kind"]]
-                    for e in reversed(t["events"])
-                    if e["i"] == i and e["street"] == model.STREETS[len(t["board"])]
-                ),
-                "",
+            marker = ["", "#40ce8b", "#ffb14d", "#ff695f", "#699cff"][tag]
+            if not marker and i == t["villain"]:
+                marker = "#F2A93B"
+            players.append(
+                SimpleNamespace(
+                    name=model.title(t, i),
+                    hero_name=s["name"] or "Вы",
+                    label=s["pos"],
+                    pos=s["pos"],
+                    stack=s["stack"],
+                    inv=s["bet"],
+                    folded=not s["active"],
+                    cards=(t["cards"] or [None, None])
+                    if i == t["hero"]
+                    else ([None, None] if n <= 6 else []),
+                    marker=marker,
+                )
             )
-            desc = (
-                "Вне игры"
-                if not s["active"]
-                else (last or "Вклад") + f" {s['bet']:g}"
-                if s["bet"]
-                else last or ("Моя рука" if i == t["hero"] else "В игре")
-            )
-            txt(QRectF(r.x(), y + 10, sw, 21), desc, 11, "#b8ccda")
-        unit = min(38, (w - 2 * sw - 14) / 5)
-        for cards, num, dy in [(t["board"], 5, -24), (t["cards"], 2, 34)]:
-            for j in range(num):
-                r = QRectF(w / 2 + (j - num / 2) * unit + 2, h / 2 + dy, unit - 4, (unit - 4) * 1.4)
-                if j < len(cards):
-                    paint_card(p, r, cards[j])
-                else:
-                    rect(r, "#164343", "#5a8685", 5)
-        self.amount = QRectF(w / 2 - 96, h / 2 - 78, 192, 50)
-        txt(QRectF(w / 2 - 96, h / 2 - 78, 192, 24), f"Банк  {t['pot']:g} BB", 17)
-        txt(QRectF(w / 2 - 96, h / 2 - 55, 192, 22), f"Колл  {t['call']:g} BB", 12, "#d1e8dd")
-        p.end()
+        self.set_game(
+            SimpleNamespace(
+                players=players,
+                editable=True,
+                to_act=0,
+                finished=False,
+                shown=set(),
+                pot=t["pot"],
+                board=t["board"],
+                call_text=f"   ·   Колл {t['call']:g}" if t["call"] else "",
+            ),
+            False,
+        )
 
     def mousePressEvent(self, event):
-        for r, i in self.hits:
-            if r.contains(event.position()):
-                self.owner.seat(i)
+        point = event.position()
+        for index, box in self.seat_boxes.items():
+            if box.contains(point):
+                self.owner.seat(self.order[index])
                 return
-        if self.amount.contains(event.position()):
+        if self.pot_box.contains(point):
             self.owner.amounts()
-        else:
+        elif self.board_box.contains(point) or any(r.contains(point) for r in self.hand_boxes):
             self.owner.cards()
 
 
@@ -239,35 +204,24 @@ class LiveSession(QWidget):
         self.tags = {}
         self.t = model.fresh()
         layout = page(self)
-        layout.setContentsMargins(18, 16, 18, 16)
         head, self.subtitle = page_header("Игровая сессия", "")
         self.games = combo([])
-        self.games.setFixedWidth(150)
-        head.addWidget(self.games)
-        head.addWidget(button("Новая сессия", self.new_game))
-        head.addWidget(button("Итоги", self.summary, "tinted"))
+        self.hands = combo([])
+        for selector in (self.games, self.hands):
+            selector.setFixedWidth(144)
+        for w in (
+            button("Итоги", self.summary, "plain"),
+            self.games,
+            self.hands,
+            button("Новая сессия", self.new_game),
+        ):
+            head.addWidget(w, 0, Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(head)
         body = QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(16)
         layout.addLayout(body, 1)
-        left = QWidget()
-        left.setFixedWidth(171)
-        l = QVBoxLayout(left)
-        l.setContentsMargins(0, 0, 0, 0)
-        self.hands = combo([])
-        l.addWidget(self.hands)
-        self.steps = QListWidget()
-        self.steps.setWordWrap(True)
-        self.steps.setSpacing(3)
-        self.steps.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        l.addWidget(self.steps, 1)
-        self.shot_view = button("Исходный снимок", self.view)
-        l.addWidget(self.shot_view)
-        l.addWidget(button("Повторить отсюда", self.fork))
-        self.undo = button("Отменить ход", self.undo_step)
-        l.addWidget(self.undo)
-        body.addWidget(left)
         mid = QVBoxLayout()
+        mid.setSpacing(13)
         body.addLayout(mid, 1)
         self.edit = []
 
@@ -278,43 +232,76 @@ class LiveSession(QWidget):
 
         row = QHBoxLayout()
         mid.addLayout(row)
-        tool(row, "Снимок", self.load, "tinted")
+        tool(row, "Открыть снимок", self.load, "tinted")
         tool(row, "Вставить  Ctrl+V", lambda: self.load(True))
-        tool(row, "Новая раздача", self.next_hand, "primary")
+        row.addStretch()
+        self.btn_overlay = QPushButton("Оверлей")
+        self.btn_overlay.setObjectName("plain")
+        row.addWidget(self.btn_overlay)
+        mid.addStretch(1)
         self.felt = Felt(self)
-        mid.addWidget(self.felt, 1)
-        self.tip = label("", "subtitle", wrap=True)
-        mid.addWidget(self.tip)
+        mid.addWidget(self.felt)
+        mid.addStretch(1)
         row = QHBoxLayout()
-        mid.addLayout(row)
+        row.addStretch()
         tool(row, "Карты", self.cards)
         tool(row, "Банк и позиции", self.amounts)
-        tool(row, "+ Действие", self.move, "primary")
+        tool(row, "+ Действие", self.move, "tinted")
+        row.addStretch()
+        mid.addLayout(row)
+        self.tip = label("", "caption", wrap=True)
+        self.tip.setAlignment(CENTER)
+        mid.addWidget(self.tip)
+        mid.addStretch(1)
+        bottom = QHBoxLayout()
+        self.undo = button("Отменить ход", self.undo_step)
+        bottom.addWidget(self.undo)
+        bottom.addStretch()
+        tool(bottom, "Новая раздача", self.next_hand)
+        self.run = button("Рассчитать ход", self.solve, "primary")
+        bottom.addWidget(self.run)
+        mid.addLayout(bottom)
         right = QWidget()
-        right.setFixedWidth(290)
+        right.setFixedWidth(348)
         body.addWidget(right)
         side = QVBoxLayout(right)
         side.setContentsMargins(0, 0, 0, 0)
+        side.setSpacing(14)
+        self.coach = CoachPanel("Разбор", "Выберите карты или вставьте снимок")
+        side.addWidget(self.coach, 3)
+        self.range_btn = button("Диапазон соперника", self.matrix, "tinted")
+        self.coach.layout().addWidget(self.range_btn)
+        box, bl = panel("Стратегия", spacing=8)
+        side.addWidget(box)
         self.mode = combo(["Базовая стратегия", "Адаптивный диапазон", "Эксплойт · CFR+"])
-        side.addWidget(self.mode)
+        bl.addWidget(self.mode)
         self.options = []
         for caption, default in [
-            ("Действия этой раздачи", True),
+            ("Учитывать действия раздачи", True),
             ("Предыдущие раздачи", True),
             ("Статистика HUD", True),
             ("Модель фолда от 100 решений", False),
             ("Сравнить с базой", True),
         ]:
-            check = QCheckBox(caption)
+            check = Switch(caption)
             check.setChecked(default)
             self.options.append(check)
-            side.addWidget(check)
-        self.run = button("Рассчитать ход", self.solve, "primary")
-        side.addWidget(self.run)
-        self.coach = CoachPanel("Разбор", "Выберите карты")
-        side.addWidget(self.coach, 1)
-        self.range_btn = button("Диапазон соперника", self.matrix)
-        side.addWidget(self.range_btn)
+            bl.addWidget(check)
+        box, bl = panel(spacing=6)
+        side.addWidget(box, 2)
+        row = QHBoxLayout()
+        row.addWidget(label("Ход раздачи", "section"))
+        row.addStretch()
+        self.shot_view = button("Оригинал", self.view, "plain")
+        row.addWidget(self.shot_view)
+        row.addWidget(button("Повторить", self.fork, "plain"))
+        bl.addLayout(row)
+        self.steps = QListWidget()
+        self.steps.setWordWrap(True)
+        self.steps.setMinimumHeight(60)
+        self.steps.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        bl.addWidget(self.steps, 1)
+        self.overlay = None
         self.games.currentIndexChanged.connect(self.open_game)
         self.hands.currentIndexChanged.connect(self.open_hand)
         self.steps.currentRowChanged.connect(self.show_frame)
@@ -330,7 +317,7 @@ class LiveSession(QWidget):
 
     def settings(self):
         for j, w in enumerate(self.options):
-            w.setEnabled(j == 0 or self.mode.currentIndex() > 0 and (j != 3 or self.mode.currentIndex() == 2))
+            w.setVisible(j == 0 or self.mode.currentIndex() > 0 and (j != 3 or self.mode.currentIndex() == 2))
 
     def refresh(self):
         self.games.blockSignals(True)
@@ -361,9 +348,30 @@ class LiveSession(QWidget):
         self.steps.setCurrentRow(len(self.rows) - 1)
         self.steps.scrollToBottom()
 
+    def can_solve(self):
+        return self.run.isEnabled() and len(self.t["cards"]) == 2 and self.t["pot"] > 0
+
+    def sync_overlay(self):
+        o = self.overlay
+        if not o or o.mode != "session":
+            return
+        o.calculate.setEnabled(self.can_solve())
+        o.shot.setEnabled(self.live and self.run.isEnabled())
+        o.paste.setEnabled(o.shot.isEnabled())
+        title = self.coach.headline.text()
+        if self.t["cards"] and not self.t["pot"]:
+            title = "Уточните банк в игровой сессии"
+        if self.coach.analysis:
+            o.show_advice(title, self.coach.analysis, self.mode.currentText(), "accent")
+        else:
+            o.show_text(title)
+
     def clear(self):
-        self.coach.show_analysis(None, "Расчёт по текущим данным")
+        self.coach.show_analysis(
+            None, "Выберите карты или вставьте снимок" if not self.t["cards"] else "Как сыграть эту руку?"
+        )
         self.range_btn.setEnabled(False)
+        self.sync_overlay()
 
     def show_frame(self, j):
         if j < 0:
@@ -386,13 +394,13 @@ class LiveSession(QWidget):
         self.tags = {
             s["name"]: self.store.profile(s["name"]).get("tag", 0) for s in self.t["seats"] if s["name"]
         }
-        self.felt.update()
+        self.felt.sync()
         t = self.t
         self.subtitle.setText(
             f"{STREET[model.STREETS[len(t['board'])]]}   ·   {len(t['seats'])} мест   ·   BB = {t['blind']:g}   ·   "
             + ("Запись" if self.live else "Просмотр")
         )
-        tip = "Нажмите на место, чтобы изменить игрока. Зелёный — герой, золотой — соперник."
+        tip = "Нажмите на игрока, карты или банк для правки. Золотая точка отмечает соперника."
         if t["board"] and not t["line"] and not any(e["street"] == "preflop" for e in t["events"]):
             tip = "Префлоп неизвестен. Проверьте предполагаемую линию в «Банк и позиции»."
         if not self.live:
@@ -402,6 +410,8 @@ class LiveSession(QWidget):
             report = json.loads(self.rows[j]["report"])
             tag = ["База", "Адаптивный", "Эксплойт"][report["options"][0]]
             self.coach.show_message(report["headline"], "Сохранённый расчёт · " + tag + "\n" + report["text"])
+
+        self.sync_overlay()
 
     def warn(self, message):
         QMessageBox.warning(self, "Проверьте данные", str(message)[:500])
@@ -706,7 +716,7 @@ class LiveSession(QWidget):
             if self.save(t, "Место · " + model.title(t, i)) and name:
                 self.store.set_profile(name, data)
                 self.tags[name] = data["tag"]
-                self.felt.update()
+                self.felt.sync()
 
     def move(self):
         t = deepcopy(self.t)
@@ -761,10 +771,11 @@ class LiveSession(QWidget):
         )
         d.exec()
 
-    def load(self, paste=False):
+    def load(self, paste=False, image=None):
         if not self.live:
             return
-        image = choose(self, paste)
+        if image is None:
+            image = choose(self, paste)
         if image is None:
             return
         r = image_task(self, "Читаю стол…", lambda: vision.read(vision.qimage_to_array(image)))
@@ -778,7 +789,47 @@ class LiveSession(QWidget):
         row.addWidget(blind)
         unpin = QCheckBox("Заменить ручные правки")
         row.addWidget(unpin)
+
+        def correct():
+            edit, layout = dialog(d, "Исправить снимок")
+            picker = CardPicker()
+            picker.set_cards(r.hero, r.board)
+            picker.target.set_index(int(len(r.hero) == 2))
+            layout.addWidget(picker)
+            layout.addWidget(label("Суммы в единицах снимка. Оставьте неизвестные поля пустыми.", "caption"))
+            fields = {}
+            form = QFormLayout()
+            for key, name in (("pot", "Банк"), ("to_call", "Доставить"), ("stack", "Мой стек")):
+                field = NumberField(0, 1e9)
+                value = getattr(r, key)
+                field.setText("" if value is None else str(value))
+                form.addRow(name, field)
+                fields[key] = field
+            layout.addLayout(form)
+            if not accept(edit, layout, "Проверить изменения"):
+                return
+            try:
+                model.change_cards(model.fresh(), picker.hero, picker.board)
+            except ValueError as exc:
+                return self.warn(exc)
+            r.hero, r.board = picker.hero, picker.board
+            for key, field in fields.items():
+                setattr(r, key, field.value() if field.text() else None)
+            update()
+
+        row.addWidget(button("Исправить карты и суммы", correct, "tinted"))
         l.addLayout(row)
+        if r.pairs and (r.observer or len(r.pairs) > 1):
+            pairs = combo(["Выберите свою руку"] + [" ".join(pair) for pair in r.pairs])
+            if r.hero in r.pairs:
+                pairs.setCurrentIndex(1 + r.pairs.index(r.hero))
+
+            def choose_hand(index):
+                vision.table_reader.select_hand(r, r.pairs[index - 1] if index else [])
+                update()
+
+            pairs.currentIndexChanged.connect(choose_hand)
+            l.addWidget(pairs)
         info = QTextBrowser()
         info.setMinimumSize(720, 190)
         l.addWidget(info)
@@ -809,7 +860,7 @@ class LiveSession(QWidget):
             info.setHtml(
                 '<div style="color:#ce9329">'
                 + escape(" · ".join(notes))
-                + "</div>"
+                + "</div><br>"
                 + "<br>".join(map(escape, text))
             )
             if event:
@@ -836,7 +887,7 @@ class LiveSession(QWidget):
                 buf.open(QIODevice.OpenModeFlag.WriteOnly)
                 image.save(buf, "PNG")
                 png = bytes(buf.data())
-            self.save(t, caption, png)
+            return self.save(t, caption, png)
 
     def view(self):
         data = self.store.db.execute("SELECT png FROM frames WHERE id=?", (self.fid,)).fetchone()[0]
@@ -846,6 +897,8 @@ class LiveSession(QWidget):
             d.exec()
 
     def solve(self):
+        if not self.run.isEnabled():
+            return
         history, use_past, use_hud, neural, compare = [w.isChecked() for w in self.options]
         mode = self.mode.currentIndex()
         t = self.t
@@ -897,6 +950,7 @@ class LiveSession(QWidget):
         self.job = _Job(work, self)
         self.run.setEnabled(False)
         self.coach.show_message("Считаю…", "Можно продолжить просмотр раздачи.")
+        self.sync_overlay()
 
         def done():
             self.run.setEnabled(True)
@@ -943,6 +997,7 @@ class LiveSession(QWidget):
             self.rows = self.store.frames(self.hid)
 
         self.job.finished.connect(done)
+        self.job.finished.connect(self.sync_overlay)
         self.job.finished.connect(self.job.deleteLater)
         self.job.start()
 
