@@ -224,6 +224,8 @@ def test_confirmed_fold_on_following_screenshot():
     assert len(live.state(t).extra_villains) == 1
     r.seats[2].active = False
     updated, notes, _ = live.merge(t, r, 10)
+    with pytest.raises(ValueError,match='Неполный снимок'):live.state(updated)
+    updated['pins'].append(str(next(i for i,s in enumerate(updated['seats']) if s['name']=='Pat'))+'.active')  # мастер явно подтвердил фолд, рубашки сами по себе не доказательство
     assert not live.state(updated).extra_villains
     assert any("фолд" in note for note in notes)
     t["pins"] = ["1.active", "2.active"]

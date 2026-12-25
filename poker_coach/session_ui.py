@@ -295,6 +295,8 @@ class LiveSession(QWidget):
         row.addStretch()
         self.shot_view = button("Оригинал", self.view, "plain")
         row.addWidget(self.shot_view)
+        row.addWidget(button('Правка',self.correct_event,'plain'))
+        row.addWidget(button('Версия ↶',self.restore_version,'plain'))
         row.addWidget(button("Повторить", self.fork, "plain"))
         bl.addLayout(row)
         self.steps = QListWidget()
@@ -491,9 +493,22 @@ class LiveSession(QWidget):
         self.store.save(self.store.hands(gid)[0]["id"], dict(self.t, replay=True), "Повтор позиции")
         self.refresh()
 
+    def correct_event(self):
+        amount,ok=QInputDialog.getDouble(self,"Пересчитать раздачу","Исправленный общий размер ставки, BB",1,0,1e8,4)
+        if not ok:return
+        try:self.store.correct_event(self.hid,self.fid,amount)
+        except ValueError as exc:return self.warn(exc)
+        self.open_hand();self.tip.setText("Создана новая версия. Зависящие от ставки советы сняты; можно пересчитать.")
+
+    def restore_version(self):
+        try:self.store.rollback_revision(self.hid)
+        except ValueError as exc:return self.warn(exc)
+        self.open_hand();self.tip.setText("Восстановлены предыдущие события и советы.")
+
     def undo_step(self):
         if self.live:
-            self.store.undo(self.hid)
+            try:self.store.undo(self.hid)
+            except ValueError as exc:return self.warn(exc)
             self.open_hand()
 
     def cards(self):
@@ -828,6 +843,14 @@ class LiveSession(QWidget):
         r = image_task(self, "Читаю стол…", lambda: vision.read(vision.qimage_to_array(image)))
         if not r:
             return
+        from .session_gap import new_hand_signals
+        signs=new_hand_signals(self.t,r)
+        new_hand=len(signs)>=2
+        source_table=self.t
+        if new_hand:
+            message="Похоже на новую раздачу: "+", ".join(signs)+". Начать новую раздачу и применить снимок?"
+            if QMessageBox.question(self,"Смена раздачи",message)!=QMessageBox.StandardButton.Yes:return
+            source_table=model.fresh(len(self.t['seats']),self.t)
         d, l = dialog(self, "Проверка обновления")
         l.addWidget(preview(image, 760, 220))
         row = QHBoxLayout()
@@ -893,15 +916,17 @@ class LiveSession(QWidget):
         l.addWidget(info)
         infer = QCheckBox()
         l.addWidget(infer)
+        alternatives=QComboBox()
+        l.addWidget(alternatives)
         archive = QCheckBox("Сохранить оригинал локально вместе с историей")
         archive.setChecked(True)
         l.addWidget(archive)
 
         def update():
             infer.setChecked(False)
-            infer.hide()
+            infer.hide();alternatives.clear();alternatives.hide()
             try:
-                t, notes, event = model.merge(self.t, r, blind.value(), unpin=unpin.isChecked())
+                t, notes, event = model.merge(source_table, r, blind.value(), unpin=unpin.isChecked())
             except ValueError as exc:
                 info.setPlainText(str(exc))
                 return
@@ -923,7 +948,14 @@ class LiveSession(QWidget):
                 + "</div><br>"
                 + "<br>".join(map(escape, text))
             )
-            if event:
+            if event and event.get("ambiguous"):
+                info.append("Различия между вариантами (ограниченный поиск):")
+                alternatives.addItem("Неизвестно · не добавлять события",None)
+                for seq in event['alternatives']:
+                    name=" → ".join(f"{model.title(t,e['i'])}: {model.MOVES[e['kind']]} {e['to']:g}" for e in seq)
+                    alternatives.addItem(name,seq);info.append(escape(name))
+                alternatives.show()
+            elif event:
                 proposed = model.proposal_events(event)
                 infer.setText(f"Добавить в историю · {len(proposed)} действий")
                 for e in proposed:
@@ -952,13 +984,17 @@ class LiveSession(QWidget):
             if not pot_kind.currentIndex() and any((s.bet or 0)>0 for s in r.seats):
                 return self.warn("Уточните, включены ли ставки в показанный банк.")
             try:
-                t, _, event = model.merge(self.t, r, blind.value(), unpin=unpin.isChecked())
+                t, _, event = model.merge(source_table, r, blind.value(), unpin=unpin.isChecked())
             except ValueError as exc:
                 return self.warn(exc)
             caption = "Снимок · " + STREET[model.STREETS[len(t["board"])]]
-            if event and infer.isChecked():
-                proposed = model.proposal_events(event)
+            if t==self.t:return
+            proposed=alternatives.currentData() if event and event.get('ambiguous') else model.proposal_events(event) if infer.isChecked() else []
+            if proposed:
+                for e in proposed:e.update(source="подтверждено по снимку",observation=t['observation']['id'])
                 t["events"].extend(proposed)
+                for e in proposed:
+                    if e['kind']=='fold':t['pins'].append(f"{e['i']}.active")
                 caption += " · " + ", ".join(
                     model.title(t, e["i"]) + " " + model.MOVES[e["kind"]] for e in proposed
                 )
@@ -968,6 +1004,8 @@ class LiveSession(QWidget):
                 buf.open(QIODevice.OpenModeFlag.WriteOnly)
                 image.save(buf, "PNG")
                 png = bytes(buf.data())
+            if new_hand:
+                self.store.new_hand(self.gid,source_table);self.refresh()
             return self.save(t, caption, png)
 
     def view(self):
@@ -1044,6 +1082,7 @@ class LiveSession(QWidget):
             }
         )
         fid = self.fid
+        revision_input=json.dumps(self.t,sort_keys=True,ensure_ascii=False)
         opts = [mode, history, use_past, use_hud, neural, compare, self.calculation.model_dump()]
 
         def work():
@@ -1084,8 +1123,8 @@ class LiveSession(QWidget):
 
         def done():
             self.run.setEnabled(True)
-            result = self.job.result
-            if fid != self.fid or opts != [
+            result = job.result
+            if self.job is not job or fid != self.fid or json.dumps(self.store.get(fid),sort_keys=True,ensure_ascii=False)!=revision_input or opts != [
                 self.mode.currentIndex(), *[w.isChecked() for w in self.options], self.calculation.model_dump()
             ]:
                 return

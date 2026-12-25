@@ -40,7 +40,8 @@ def rotate(t, dealer):
 
 
 def fresh(n=6, previous=None):
-    seats = [dict(name="", stack=100.0, bet=0.0, active=True, pos="") for _ in range(n)]
+    from uuid import uuid4
+    seats = [dict(seat_id=uuid4().hex,name="", stack=100.0, bet=0.0, active=True, pos="") for _ in range(n)]
     t = dict(
         seats=seats,
         hero=0,
@@ -59,7 +60,7 @@ def fresh(n=6, previous=None):
     dealer = 0
     if previous:
         for i, s in enumerate(previous["seats"][:n]):
-            seats[i].update(name=s["name"], stack=s["stack"],bounty=s.get("bounty",0.))
+            seats[i].update(seat_id=s.get('seat_id',seats[i]['seat_id']),name=s['name'], stack=s['stack'],bounty=s.get('bounty',0.))
             if s["pos"] == "BTN":
                 dealer = (i + 1) % n
         t.update(hero=previous["hero"] % n, villain=previous["villain"] % n, blind=previous["blind"])
@@ -226,6 +227,10 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         raise ValueError("На снимке не обнаружено данных стола")
     if r.fixed_limit or blind <= 0:
         raise ValueError("Нужен стол No Limit и положительный большой блайнд")
+    from . import session_gap
+    observation=session_gap.fingerprint(r)
+    if old.get('observation',{}).get('id')==observation and not unpin and blind==old['blind']:
+        return deepcopy(old),['Этот снимок уже учтён. Новых действий нет.'],None
     t = deepcopy(old)
     notes = list(r.notes)
     seats = list(r.seats)
@@ -304,8 +309,8 @@ def merge(old, r, blind, *, replace=False, unpin=False):
     for i, src in enumerate(seats):
         dst = t["seats"][i]
         prefix = f"{i}."
-        if src.nickname and dst["name"] and src.nickname != dst["name"]:
-            notes.append(f"Место {i + 1} · проверьте смену игрока на {src.nickname}")
+        if src.nickname and dst['name'] and src.nickname != dst['name']:
+            raise ValueError(f'На месте {i+1} другой игрок. Сверьте рассадку вручную или начните новую сессию: чужой стек не перенесён.')
         elif src.nickname and (dst["name"] or src.nickname not in existing):
             put(dst, "name", src.nickname, prefix)
         elif src.nickname:
@@ -358,8 +363,14 @@ def merge(old, r, blind, *, replace=False, unpin=False):
     if r.to_call is None and not all_bets and 'call' not in t['pins']:unresolved.append('call')
     if r.pot is None and 'pot' not in t['pins']:unresolved.append('pot')
     if not anchored and not old['seen'] and not old['events']:unresolved.append('hero')
+    if old['seen']:
+        for i,(before,after) in enumerate(zip(old['seats'],t['seats'])):
+            mark=f'{i}.active'
+            if before['active'] and not after['active'] and mark not in t['pins']:unresolved.append(mark)
     if not old['seen'] and not old['events'] and not (seats and all(s.position for s in seats)):
         unresolved.append('dealer')
+    t['observation']={'id':observation,'new_hand_signals':session_gap.new_hand_signals(old,r)}
+    t.pop('history_candidates',None)
     t['ocr_unresolved']=unresolved
     if unresolved:notes.append('До разбора уточните: '+', '.join(unresolved)+'. Неизвестные значения не подтверждены.')
     inferred = None
@@ -370,7 +381,7 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         and old["hero"] == t["hero"]
         and old["blind"] == blind
         and r.pot is not None
-        and all(a["pos"] == b["pos"] and a["active"] == b["active"] for a, b in zip(old["seats"], t["seats"]))
+        and all(a['pos'] == b['pos'] for a,b in zip(old['seats'],t['seats']))
     ):
         inferred = reconstruct(old, t, seats, r, notes)
     if old["seen"] and not inferred and r.pot is not None and t["pot"] > old["pot"]:
@@ -382,101 +393,35 @@ def merge(old, r, blind, *, replace=False, unpin=False):
     return t, notes, inferred
 
 
-def reconstruct(old, t, seats, reading, notes):
-    """Propose one contiguous round of paid actions. Never invent zero-cost actions."""
-    change = round(t["pot"] - old["pot"], 6)
-    if change <= 0 or abs(t["pot"] - reading.pot / t["blind"]) > 0.00001:
-        return None
-    before = old["seats"]
-    after = t["seats"]
-    next_street = old["board"] != t["board"]
-    high = max(p["bet"] for p in before)
-    if not old["board"] and high < 1:
-        return None
-    if next_street and (
-        any(p["bet"] for p in after)
-        or t["call"]
-        or list(STREETS).index(len(t["board"])) != list(STREETS).index(len(old["board"])) + 1
-    ):
-        return None
-    deltas = {}
-    recovered = []
-    for i, (src, a, b) in enumerate(zip(seats, before, after)):
-        if any(f"{i}.{key}" in t["pins"] for key in ("bet", "stack")):
-            return None
-        stack_delta = round(a["stack"] - b["stack"], 6)
-        bet_delta = round(b["bet"] - a["bet"], 6)
-        if src.stack is None and src.bet is not None and not next_street:
-            stack_delta = bet_delta
-            if bet_delta > 0:
-                recovered.append((i, "stack", a["stack"] - bet_delta))
-        if not next_street and src.bet is None and stack_delta > 0:
-            bet_delta = stack_delta
-            recovered.append((i, "bet", a["bet"] + stack_delta))
-        if (
-            stack_delta < 0
-            or not next_street
-            and bet_delta != stack_delta
-            or next_street
-            and stack_delta
-            and src.stack is None
-        ):
-            notes.append("Стек и ставка изменились несогласованно. Проверьте суммы")
-            return None
-        if stack_delta:
-            if i not in old.get("known_stacks", range(len(before))):
-                return None
-            deltas[i] = stack_delta
-    if not deltas or abs(sum(deltas.values()) - change) > 0.00001:
-        notes.append("Рост банка не совпадает с вкладами. История не дополнена")
-        return None
-    # The seat after the last known actor, or the first to act on a fresh street.
-    street = STREETS[len(old["board"])]
-    last = [e["i"] for e in old["events"] if e["street"] == street and e["kind"] not in ("blind", "refund")]
-    n = len(seats)
-    dealer = next((i for i, s in enumerate(before) if s["pos"] == "BTN"), None)
-    if dealer is None:
-        return None
-    first = (last[-1] + 1 if last else dealer + 1 if old["board"] else dealer + (0 if n == 2 else 3)) % n
-    if not last and high and (old["board"] or high > 1):
-        raised = [i for i, p in enumerate(before) if p["bet"] == high]
-        if len(raised) != 1 and len(deltas) > 1:
-            return None
-        first = (raised[0] + 1) % n
-    order = sorted(deltas, key=lambda i: (i - first) % n)
-    trial = deepcopy(old)
-    for i in order:
-        to = round(before[i]["bet"] + deltas[i], 6)
-        kind = "call" if to <= high else "raise" if high else "bet"
-        if next_street and kind != "call":
-            return None
-        try:
-            action(trial, i, kind, to)
-        except ValueError:
-            return None
-        if trial["events"][-1]["paid"] != deltas[i]:
-            return None
-        high = max(high, to)
-    if next_street:
-        if any(s["active"] and s["stack"] and s["bet"] != high for s in trial["seats"]):
-            return None
-        change_cards(trial, t["cards"], t["board"])
-    if ("call" in t["pins"] or reading.to_call is not None) and abs(trial["call"] - t["call"]) > 0.00001:
-        return None
-    for i, k, value in recovered:
-        after[i][k] = round(value, 6)
-        notes.append(
-            f"{title(t, i)} · {'ставка' if k == 'bet' else 'стек'} {value:g} BB восстановлен по изменению банка"
-        )
-    t["call"] = trial["call"]
-    seq = trial["events"][len(old["events"]) :]
-    if len(seq) > 1:
-        notes.append("Несколько действий. Проверьте предложенный порядок перед добавлением")
-    return seq[0] if len(seq) == 1 else {"sequence": seq}
+def reconstruct(old,t,seats,reading,notes):
+    from .session_gap import enumerate_gap
+    trial=deepcopy(t);visible=deepcopy(seats);inferred=[]
+    if old['board']==t['board']:
+        for i,v in enumerate(visible):
+            if i not in old.get('known_stacks',()) or f'{i}.stack' in t['pins'] or f'{i}.bet' in t['pins']:continue
+            a=old['seats'][i];b=trial['seats'][i]
+            if v.bet is None and v.stack is not None:
+                b['bet']=round(a['bet']+a['stack']-b['stack'],6);v.bet=b['bet'];inferred.append((i,'bet'))
+            elif v.stack is None and v.bet is not None:
+                b['stack']=round(a['stack']+a['bet']-b['bet'],6);v.stack=b['stack'];inferred.append((i,'stack'))
+    choices,cut=enumerate_gap(old,trial,visible)
+    if choices:
+        for i,k in inferred:
+            t['seats'][i][k]=trial['seats'][i][k]
+            notes.append(f"Место {i+1}: {'ставка' if k=='bet' else 'стек'} восстановлена по сохранению фишек.")
+        t['history_candidates']={'observation':t['observation']['id'],'lines':choices,'bounded':True,'truncated':cut}
+        if len(choices)>1:
+            notes.append('Несколько легальных историй дают один и тот же кадр; выберите вариант или оставьте пропуск.')
+            return {'ambiguous':True,'alternatives':choices}
+        seq=choices[0]
+        return seq[0] if len(seq)==1 else {'sequence':seq}
+    if seats and any(s.stack is None or s.bet is None for s in seats):
+        notes.append('Один из вкладов или стеков не виден; порядок действий не подтверждён.')
+    return None
 
 
 def proposal_events(proposal):
-    return proposal.get("sequence", [proposal]) if proposal else []
+    return proposal.get('sequence',[proposal]) if proposal and not proposal.get('ambiguous') else []
 
 
 def change_level(t, blind):
@@ -639,6 +584,8 @@ class Journal:
         CREATE INDEX IF NOT EXISTS frames_hand ON frames(hand,id);
         CREATE TABLE IF NOT EXISTS profiles(name TEXT PRIMARY KEY,data TEXT);
         """)
+        from .session_revision import install
+        install(self.db)
         if not self.games():
             self.new_game()
 
@@ -654,7 +601,10 @@ class Journal:
         ).fetchall()
 
     def get(self, fid):
-        return json.loads(self.db.execute("SELECT data FROM frames WHERE id=?", (fid,)).fetchone()[0])
+        row=self.db.execute('SELECT f.data,h.game FROM frames f JOIN hands h ON h.id=f.hand WHERE f.id=?',(fid,)).fetchone()
+        t=json.loads(row[0])
+        for i,p in enumerate(t['seats']):p.setdefault('seat_id',f"legacy-{row[1]}-{i}")
+        return t
 
     def new_game(self, n=6):
         with self.db:
@@ -681,9 +631,20 @@ class Journal:
                 (hand, caption, json.dumps(t, ensure_ascii=False), png),
             ).lastrowid
 
+    def correct_event(self,hand,frame,amount):
+        from .session_revision import revise
+        return revise(self,hand,frame,amount)
+
+    def rollback_revision(self,hand):
+        from .session_revision import restore
+        return restore(self,hand)
+
     def undo(self, hand):
         rows = self.frames(hand)
-        if len(rows) > 1:
+        if len(rows)>1:
+            active=self.db.execute("SELECT previous FROM hand_revisions WHERE hand=? AND active=1 ORDER BY id DESC LIMIT 1",(hand,)).fetchone()
+            if active and rows[-1]['id']<=json.loads(active['previous'])[-1]['id']:
+                raise ValueError('Этот кадр принадлежит версии. Вернитесь к предыдущей через «Версия ↶».')
             with self.db:
                 self.db.execute("DELETE FROM frames WHERE id=?", (rows[-1]["id"],))
 
