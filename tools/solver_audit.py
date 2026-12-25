@@ -9,6 +9,7 @@ import subprocess
 
 import eval7
 from compare_ref import REF, idx, node_stats
+from quality_tree import difference as first_incompatible_branch, native_tree as audit_betting_tree
 from poker_coach.calculation import PROFILES, Calculation
 from poker_coach.solver import RustCFR, Spot
 

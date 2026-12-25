@@ -177,4 +177,9 @@ def cli():
 
 
 if __name__ == "__main__":
-    cli()
+    import sys
+    if sys.argv[1:2] == ["quality"]:
+        from quality_report import run as run_quality
+        run_quality(sys.argv[2:])
+    else:
+        cli()

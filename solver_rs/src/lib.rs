@@ -180,6 +180,17 @@ fn build(pot: f64, stack: f64, sizes: &[f64], extra: f64, lead: bool, cfg: &Cfg)
     t
 }
 
+/// Audit actual legal edges without solving a hand. Passive amounts convey the
+/// player's contribution; comparison code must not treat a call as a zero-cost action.
+#[pyfunction]
+fn audit_street(pot: f64, stack: f64, sizes: Vec<f64>, max_raises: u8, mult: f64)
+ -> Vec<(u8, usize, Vec<f64>, Vec<(u8,f64)>, Vec<usize>)> {
+    let cfg = Cfg { observed:&[], raises:&[], requested:None, raise_mult:mult, max_raises };
+    build(pot, stack, &sizes, 0.0, true, &cfg).nodes.into_iter().map(|n| (
+        match n.kind {Kind::Decision=>0,Kind::Fold=>1,Kind::Close=>2}, n.player, n.c.to_vec(), n.acts, n.children
+    )).collect()
+}
+
 /// Накопленные сожаления и суммы стратегий для одного экземпляра дерева.
 struct Store {
     regret: Vec<Vec<f64>>,
@@ -1350,10 +1361,11 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 7)?;
+    m.add("SOLVER_REVISION", 8)?;
     m.add_function(wrap_pyfunction!(flop::flop_edges, m)?)?;
     m.add_function(wrap_pyfunction!(multiway::multiway, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
+    m.add_function(wrap_pyfunction!(audit_street, m)?)?;
     m.add_class::<ValueNet>()?;
     m.add_class::<snapshot::Snapshot>()?;
     m.add_function(wrap_pyfunction!(leaf_features, m)?)?;

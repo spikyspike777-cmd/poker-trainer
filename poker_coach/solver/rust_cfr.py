@@ -297,7 +297,7 @@ class RustCFR:
         sizes, root_raise, deeper_sizes, deeper_raise, iters = cfg
         settings = self.calculation
         net = self._network(n)
-        raises, rake, tolerance = (), None, 0.
+        raises, rake, tolerance = (), getattr(self, "audit_rake", None), 0.
         if settings:
             prof = settings.profile
             if settings.extended:

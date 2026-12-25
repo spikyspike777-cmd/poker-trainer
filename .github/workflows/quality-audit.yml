@@ -1,0 +1,59 @@
+name: Independent multi-street audit
+on:
+  pull_request:
+    paths:
+      - "poker_coach/**"
+      - "solver_rs/**"
+      - "tools/quality*"
+      - "tools/quality_cases/**"
+      - "tools/ref_compare/**"
+      - ".github/workflows/quality-audit.yml"
+  workflow_dispatch:
+    inputs:
+      full:
+        type: boolean
+        description: Run every frozen position, including held-out evaluation
+        default: false
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        split: [development, heldout]
+    env:
+      PYTHONPATH: .
+      RAYON_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install native and reference solvers (locked)
+        run: |
+          pip install -r requirements.txt pytest maturin
+          maturin build --release --locked -m solver_rs/Cargo.toml -o /tmp/wheels -i python
+          pip install /tmp/wheels/*.whl
+          cargo build --locked --release --manifest-path tools/ref_compare/Cargo.toml
+      - name: Check frozen inputs, true tree mutation and metrics
+        run: python -m pytest -q tests/test_quality_audit.py
+      - name: Full gate or development smoke
+        if: inputs.full || matrix.split == 'development'
+        env:
+          FULL: ${{ inputs.full }}
+          SPLIT: ${{ matrix.split }}
+        run: |
+          if [ "$FULL" = true ]; then extra=""; else extra="--smoke"; fi
+          python tools/solver_suite.py quality --split "$SPLIT" $extra --report "quality-$SPLIT.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-${{ matrix.split }}
+          path: quality-*.json
+          if-no-files-found: ignore
