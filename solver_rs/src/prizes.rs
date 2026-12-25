@@ -10,6 +10,7 @@ pub(super) struct Prizes {
     payouts: Vec<f64>,
     starting: Vec<f64>,
     bounty: Vec<f64>,
+    pub fraction:f64,
     cache: Mutex<HashMap<[u64; N], f64>>,
 }
 
@@ -18,7 +19,7 @@ impl Prizes {
         Self {
             payouts,
             starting,
-            bounty,
+            bounty,fraction:0.5,
             cache: Mutex::new(HashMap::new()),
         }
     }
@@ -81,27 +82,27 @@ impl Prizes {
         ev
     }
 
-    pub fn utility(
+    pub fn parts(
         &self,
         stacks: &Stacks,
         levels: &Stacks,
         live: u16,
         scores: &[([u32; 3], u32)],
         me: usize,
-    ) -> f64 {
-        let ev = self.icm(stacks, me);
+    ) -> [f64;3] {
+        let ev=self.icm(stacks,me);
         if self.bounty.is_empty() || stacks[me] <= EPS {
-            return ev;
+            return [ev,0.,0.];
         }
         let mut direct = 0.;
         let mut future = self.bounty.iter().sum::<f64>();
         for (i, &prize) in self.bounty.iter().enumerate() {
-            if stacks[i] > EPS || prize == 0. {
+            if stacks[i] > EPS || prize == 0. || levels[i] <= EPS {
                 continue;
             }
             // The knockout belongs to the winner(s) of the last layer in
             // which the eliminated player was eligible.
-            let eligible = |&j: &usize| live & (1 << j) != 0 && levels[j] + EPS >= levels[i];
+            let eligible = |&j: &usize| j!=i && stacks[j]>EPS && live & (1 << j) != 0 && levels[j] + EPS >= levels[i];
             let best = (0..scores.len())
                 .filter(eligible)
                 .map(|j| scores[j].1)
@@ -109,12 +110,12 @@ impl Prizes {
             if let Some(rank) = best {
                 let won = |&j: &usize| eligible(&j) && scores[j].1 == rank;
                 let split = (0..scores.len()).filter(won).count();
-                future -= prize * 0.5;
+                future -= prize * self.fraction;
                 if won(&me) {
-                    direct += prize * 0.5 / split as f64;
+                    direct += prize * self.fraction / split as f64;
                 }
             }
         }
-        ev + direct + future * stacks[me] / stacks.iter().sum::<f64>()
+        [ev,direct,future * stacks[me] / stacks.iter().sum::<f64>()]
     }
 }

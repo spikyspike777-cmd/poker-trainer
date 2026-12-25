@@ -64,8 +64,8 @@ def fresh(n=6, previous=None):
             if s.get('player_id'):seats[i]['player_id']=s['player_id']
             if s['pos']=='BTN':dealer=(i+1)%n
         t.update(hero=previous["hero"] % n, villain=previous["villain"] % n, blind=previous["blind"])
-        for k in ("tournament", "payouts", "ante"):
-            t[k] = deepcopy(previous.get(k, t[k]))
+        for k in ('tournament','payouts','ante','other_stacks','assumed_count','assumed_stack','immediate_fraction','bounty_model'):
+            if k in previous:t[k]=deepcopy(previous[k])
         if t["hero"] == t["villain"]:
             t["villain"] = (t["hero"] + 1) % n
     rotate(t, dealer)
@@ -484,8 +484,8 @@ def contest(t, order):
     return Contest(
         players=seats,
         tournament=t.get("tournament", False),
-        payouts=t.get("payouts", []),
-        ante=t.get("ante", 0.0),
+        payouts=t.get('payouts',[]),ante=t.get('ante',0.),
+        **{k:t[k] for k in ('other_stacks','assumed_count','assumed_stack','immediate_fraction','bounty_model') if k in t},
     )
 
 

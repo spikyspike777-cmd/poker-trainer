@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 
 import eval7
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -88,6 +89,11 @@ class TablePlayer(BaseModel):
 
 
 class Contest(BaseModel):
+    other_stacks:list[float]=Field(default_factory=list)
+    assumed_count:int=Field(0,ge=0,le=1998)
+    assumed_stack:float=Field(0,ge=0)
+    immediate_fraction:float=Field(.5,ge=0,le=1)
+    bounty_model:Literal['progressive','fixed']='progressive'
     """Hero first, then primary opponent, other active players and folded seats."""
 
     model_config = {"allow_inf_nan": False}
@@ -98,11 +104,13 @@ class Contest(BaseModel):
 
     @model_validator(mode="after")
     def check_table(self):
+        if self.assumed_count and self.assumed_stack<=0:raise ValueError('Укажите положительный предполагаемый стек остальных игроков.')
+        if any(not (0<x<1e10) for x in self.other_stacks) or len(self.other_stacks)+self.assumed_count+len(self.players)>2000:raise ValueError('Проверьте стеки и размер турнирного поля.')
         if not all(p.active for p in self.players[:2]) or self.players[0].stack <= 0:
             raise ValueError("Проверьте героя и главного соперника")
         if self.payouts and (
             not self.tournament
-            or len(self.payouts) > len(self.players)
+            or len(self.payouts) > len(self.players)+len(self.other_stacks)+self.assumed_count
             or min(self.payouts) < 0
             or self.payouts[0] <= 0
             or self.payouts != sorted(self.payouts, reverse=True)

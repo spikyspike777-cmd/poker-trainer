@@ -225,25 +225,14 @@ def settle(totals, eligible, dead, scores, fee):
     return awards
 
 
-def knockout_value(final, totals, eligible, scores, bounties):
-    """50% paid immediately, remaining bounty pool valued by chip fraction."""
-    direct = np.zeros(len(final))
-    future = np.full(len(final), float(sum(bounties)))
-    for i, bounty in enumerate(bounties):
-        if not bounty:
-            continue
-        busted = final[:, i] <= 1e-7
-        winners = [j for j in eligible if totals[j] >= totals[i] - 1e-7]
-        if not winners or not np.any(busted):
-            continue
-        future[busted] -= 0.5 * bounty
-        if 0 in winners:
-            ranks = scores[:, winners]
-            best = ranks.max(axis=1)
-            mask = busted & (scores[:, 0] == best)
-            ties = (ranks == best[:, None]).sum(axis=1)
-            direct[mask] += 0.5 * bounty / ties[mask]
-    return direct + future * final[:, 0] / final.sum(axis=1)
+def knockout_value(final,totals,eligible,scores,bounties,immediate=.5,model='progressive',other=(),parts=False):
+    from .tournament import bounty_ledger
+    direct=np.zeros(len(final));future=np.zeros(len(final))
+    for i,(st,ranks) in enumerate(zip(final,scores)):
+        all_ranks=tuple(ranks)+(0,)*(len(st)-len(ranks))  # сфолдившие места не имеют доступной силы
+        ledger=bounty_ledger(st,totals,eligible,all_ranks,bounties,immediate,model)
+        direct[i]=ledger['cash'][0];future[i]=sum(ledger['remaining'])*st[0]/(sum(st)+sum(other))
+    return (direct,future) if parts else direct+future
 
 
 def estimate(state, a, preview=False):
@@ -263,11 +252,14 @@ def estimate(state, a, preview=False):
         raise ValueError("Проверьте число активных соперников")
     hero_cards, board = to_eval7(state.hero_cards), to_eval7(state.board)
     n = 400 if preview else SAMPLES[state.calculation.mode] * (2 if state.calculation.extended else 1)
+    from .tournament import fields,field_icm,risk_premium
+    other=fields(table)
     use_cfr = state.calculation.multiway_cfr or state.calculation.mode in ("accurate", "maximum")
     fallback = ""
     if (
         board
         and use_cfr
+        and not other
         and not preview
         and (len(players) > 2 or table.payouts)
         and sum(p.stack > 0 for p in players) > 1
@@ -316,9 +308,9 @@ def estimate(state, a, preview=False):
 
     @lru_cache(maxsize=8192)
     def prize(stacks):
-        return icm(stacks, prizes, starting)
+        return field_icm(tuple(stacks)+other,tuple(prizes),starting+other)
 
-    rows = []
+    rows = [];components=[];largest_bound=0.;icm_draws=0
     for kind, to in candidates(state, players, high):
         folded = kind == "fold"
         target = max(high, to)
@@ -347,7 +339,7 @@ def estimate(state, a, preview=False):
             prob = np.clip(0.5 + 3.5 * (target_fold - strength[:, i - 1]), 0.01, 0.99)
             mask |= (thresholds[:, i - 1] >= prob).astype(int) << i
         payout = np.empty(n)
-        chip = np.empty(n)
+        chip = np.empty(n);cash=np.zeros(n);remaining=np.zeros(n);placing=np.zeros(n)
         for key in np.unique(mask):
             sample = mask == key
             eligible = [i for i in range(len(players)) if key & (1 << i)]
@@ -366,14 +358,17 @@ def estimate(state, a, preview=False):
             chip[sample] = awards[:, 0] - costs[0]
             if prizes:
                 final = np.maximum(0.0, np.round(awards + np.array(initial) - np.array(totals), 7))
-                bonus=knockout_value(final,totals,eligible,scores[sample],bounty) if any(bounty) else 0.
+                if any(bounty):cash[sample],remaining[sample]=knockout_value(final,totals,eligible,scores[sample],bounty,table.immediate_fraction,table.bounty_model,other,True)
                 # ICM is symmetric in live opponents. Keep identities only for
                 # simultaneous eliminations where initial stacks break ties.
                 if not folded and hero.stack > costs[0]:
                     final[:, 1:].sort(axis=1)
                 unique, reverse = np.unique(final, axis=0, return_inverse=True)
-                payout[sample] = np.array([prize(tuple(v)) for v in unique])[reverse.reshape(-1)] + bonus
+                estimates=[prize(tuple(v)) for v in unique];placing[sample]=np.asarray([x[0] for x in estimates])[reverse.reshape(-1)]
+                largest_bound=max(largest_bound,max((max(z[0]-z[1][0],z[1][1]-z[0]) for z in estimates),default=0.));icm_draws=max(icm_draws,max(z[2] for z in estimates))
+                payout[sample]=placing[sample]+cash[sample]+remaining[sample]
         rows.append((kind, to, chip, payout if prizes else chip))
+        if prizes:components.append(dict(action=kind,to=to,chip_bb=float(chip.mean()),placing=float(placing.mean()),immediate=float(cash.mean()),future=float(remaining.mean())))
     best = max(rows, key=lambda r: r[3].mean())
     a.action = best[0]
     a.amount = best[1] - hero.bet if a.action == "call" else best[1] if a.action in ("bet", "raise") else None
@@ -383,12 +378,13 @@ def estimate(state, a, preview=False):
     a.raw_actions = [(k, t, 0.0, float(np.mean(value))) for k, t, _, value in rows]
     a.raw_origin = "абсолютная ожидаемая выплата" if prizes else "текущее решение"
     a.modeled = True
+    if prizes:a.tournament_values=dict(actions=components,risk=risk_premium(table,state.pot),external=len(other),assumed=table.assumed_count,icm_draws=icm_draws,icm_event_bound=largest_bound,utility_origin="абсолютная выплата; chip_bb от текущего решения")
     # Raw chip odds are not the ICM call threshold and can include ineligible side pots.
     if prizes or len(players) > 2:
         a.required = 0.0
     a.hand = calc.hand_name(hero_cards, board) if board else charts.hand_key(state.hero_cards)
     a.source = (
-        "ICM · финальный стол"
+        ("ICM · несколько столов" if other else "ICM · финальный стол")
         if prizes
         else "Турнир · chip EV"
         if table.tournament
@@ -416,9 +412,12 @@ def estimate(state, a, preview=False):
         "Модель одного решения. Ответы соперников — фолд или колл, затем вскрытие без новых ставок. "
         "Учитываются разные стеки и побочные банки."
     )
+    if other:
+        a.reasons.append(f"На других столах ещё {len(other)} игроков (по предположению: {table.assumed_count}). Модель ответа: фолд/колл без дальнейшей торговли. ICM: "+(f"{icm_draws} выборок, 95% погрешность отдельной выплаты до {largest_bound:.3f}." if icm_draws else "точный для заданных стеков."))
     if any(bounty):
-        a.source += " · PKO"
-        a.reasons.append("PKO · 50% баунти сразу, будущие баунти оценены пропорционально фишкам.")
+        a.source += " · " + ('фиксированный KO' if table.bounty_model=='fixed' else 'PKO')
+        if other:a.reasons.append('Баунти игроков за другими столами неизвестны и не входят в оценку будущих баунти.')
+        a.reasons.append(f"Баунти: {100*(1 if table.bounty_model=='fixed' else table.immediate_fraction):g}% сразу; остаток на победителя, будущая ценность приближена долей фишек.")
     if fallback:
         a.reasons.append(fallback)
     if not board:

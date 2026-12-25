@@ -152,7 +152,10 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
         ordered = [*[players[i] for i in order], *inactive]
         initial = [p.stack + p.prior + p.bet + p.ante_paid for p in ordered]
         bounties = [p.bounty for p in ordered]
-        opts["tournament"] = (prizes, initial, bounties if any(bounties) else [])
+        opts["tournament"]=(prizes,initial,bounties if any(bounties) else [])
+        f=1. if state.contest.bounty_model=='fixed' else state.contest.immediate_fraction
+        if getattr(solver_rs,'SOLVER_REVISION',0)>=12:opts.update(bounty_fraction=f,prize_report=solver_rs.PrizeReport())
+        elif any(bounties) and f!=.5:raise ValueError("Для выбранных правил KO требуется новая ревизия Rust.")
     from .. import requests
     opts.update(requests.native_args())
     if refine:opts['weighted']=True
@@ -170,6 +173,9 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
         test,**opts
     )
     samples = np.asarray(values)
+    if prizes and 'prize_report' in opts:
+        from ..tournament import risk_premium
+        a.tournament_values=dict(actions=[dict(action=k,to=to,chip_bb=vals[0],placing=vals[1],immediate=vals[2],future=vals[3]) for (k,to),vals in zip(actions,opts['prize_report'].values)],risk=risk_premium(state.contest,state.pot),external=0,assumed=0,icm_draws=0,utility_origin='абсолютная выплата; chip_bb от текущего решения')
     if prizes:
         samples = samples - samples[:, [0]]
         a.unit = "приз."
@@ -209,7 +215,7 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
     if prizes:
         a.reasons.append("ICM по конечным стекам каждой ветки, включая игру после вашего фолда.")
         if any(bounties):
-            a.reasons.append("PKO · 50% баунти сразу, будущие баунти оценены пропорционально фишкам.")
+            a.reasons.append(f'Баунти: {100*f:g}% сразу, остальное на победителя. Будущий пул приблизительно распределён пропорционально фишкам.')
     if len(actions) > 1:
         second = max((i for i in range(len(ev)) if i != best), key=ev.__getitem__)
         diff = samples[:, best] - samples[:, second]

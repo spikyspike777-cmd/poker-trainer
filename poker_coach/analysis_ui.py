@@ -103,7 +103,14 @@ def inspect(parent, a, initial_key=None):
     right.setMinimumWidth(390)
     scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumWidth(420)
     scroll.setWidget(right);row.addWidget(scroll)
-    rows = sorted(a.all_actions, key=lambda x: -x[3])
+    rows=sorted(a.all_actions,key=lambda x:-x[3])
+    details=a.tournament_values
+    if details:
+        msg=['Ход · фишки BB · за место · баунти сразу · будущие баунти (оценка)']
+        for v in details['actions']:msg.append(f"{ACTION_RU.get(v['action'],v['action'])} {v['to']:g}: {v['chip_bb']:+.2f} BB · {v['placing']:.2f} · {v['immediate']:.2f} · {v['future']:.2f}")
+        if details.get('risk'):
+            q=details['risk'];msg.append(f"Без ничьих: по фишкам {q['chip_threshold']:.1%}, по выплатам {q['prize_threshold']:.1%}, премия за риск {100*q['risk_premium']:+.1f} п.п.")
+        layout.addWidget(label('\n'.join(msg),'caption',wrap=True))
     if rows:
         def label_for(x):
             if not x:
@@ -200,12 +207,12 @@ def amount(x):
 
 
 class TournamentFields(QWidget):
-    def __init__(self, tournament=False, ante=0.0, payouts=(), allow_post=False):
+    def __init__(self,tournament=False,ante=0.,payouts=(),allow_post=False,config=None):
         super().__init__()
         form = QFormLayout(self)
         form.setContentsMargins(0, 0, 0, 0)
         self.mode = QComboBox()
-        self.mode.addItems(["Кэш", "Турнир · по фишкам", "Финальный стол · ICM"])
+        self.mode.addItems(["Кэш", "Турнир · по фишкам", "Денежные выплаты · ICM"])
         self.mode.setCurrentIndex(2 if payouts else int(tournament))
         form.addRow("Формат", self.mode)
         self.ante = amount(ante)
@@ -215,8 +222,13 @@ class TournamentFields(QWidget):
         form.addRow("Выплаты по местам", self.prizes)
         self.post = QCheckBox("Выставить анте BB и блайнды 0,5 / 1")
         form.addRow(self.post)
+        cfg=config.model_dump() if hasattr(config,'model_dump') else config or {}
+        self.outside=QLineEdit(' '.join(str(v) for v in cfg.get('other_stacks',[])));self.outside.setPlaceholderText('Пусто = только игроки за столом');form.addRow('Остальные стеки, BB',self.outside)
+        self.unknown=QLineEdit(f"{cfg.get('assumed_count',0)} × {cfg.get('assumed_stack',0)}" if cfg.get('assumed_count') else '');self.unknown.setPlaceholderText('Например: 20 × 35 (оценка, не известные стеки)');form.addRow('Неизвестные: число × стек',self.unknown)
+        self.ko=QComboBox();self.ko.addItems(['Прогрессивный PKO','Фиксированный KO']);self.ko.setCurrentIndex(int(cfg.get('bounty_model')=='fixed'));form.addRow('Правило баунти',self.ko)
+        self.fraction=QDoubleSpinBox();self.fraction.setRange(0,100);self.fraction.setValue(100*cfg.get('immediate_fraction',.5));self.fraction.setSuffix('%');form.addRow('Сразу за выбивание',self.fraction);self.ko.currentIndexChanged.connect(lambda i:self.fraction.setEnabled(i==0));self.fraction.setEnabled(self.ko.currentIndex()==0)
         self.note = label(
-            "В готовой раздаче анте уже входит в банк. Для ICM укажите все оставшиеся стеки, включая игроков в пасе. Для PKO укажите баунти в единицах выплат. Выплата за выбивание составляет 50%.",
+            "В готовой раздаче анте уже входит в банк. Для ICM укажите все оставшиеся стеки, включая игроков в пасе. Для PKO укажите баунти в единицах выплат. В PKO не выплаченная сразу часть переносится на голову победителя; в фиксированном KO всё выплачивается сразу.",
             "caption",
             wrap=True,
         )
@@ -224,7 +236,8 @@ class TournamentFields(QWidget):
 
         def update(idx):
             form.setRowVisible(self.ante, idx > 0)
-            form.setRowVisible(self.prizes, idx == 2)
+            form.setRowVisible(self.prizes,idx==2)
+            for field in (self.outside,self.unknown,self.ko,self.fraction):form.setRowVisible(field,idx==2)
             form.setRowVisible(self.post, idx > 0 and allow_post)
             form.setRowVisible(self.note, idx > 0)
 
@@ -235,21 +248,27 @@ class TournamentFields(QWidget):
         import math
 
         mode = self.mode.currentIndex()
-        prizes = []
-        if mode == 2:
+        prizes=[];outside=[];count=0;average=0.
+        if mode==2:
+            try:
+                outside=[float(x.replace(',','.')) for x in self.outside.text().split()]
+                if self.unknown.text().strip():
+                    bits=self.unknown.text().lower().replace('×','x').replace('*','x').split('x');count=int(bits[0]);average=float(bits[1].replace(',','.'));assert len(bits)==2 and count>0 and average>0
+                if any(not math.isfinite(x) or x<=0 for x in outside) or not math.isfinite(average) or n+len(outside)+count>2000:raise ValueError
+            except (ValueError,IndexError,AssertionError):raise ValueError('Укажите положительные внешние стеки и явную оценку в формате 20 × 35.')
             try:
                 prizes = [float(t.replace(",", ".")) for t in self.prizes.text().split()]
             except ValueError:
                 raise ValueError("Разделите выплаты пробелами")
             if (
                 not prizes
-                or len(prizes) > n
+                or len(prizes)>n+len(outside)+count
                 or any(not math.isfinite(x) or x < 0 for x in prizes)
                 or not prizes[0]
                 or prizes != sorted(prizes, reverse=True)
             ):
                 raise ValueError("Укажите призы по убыванию через пробел, не больше числа игроков")
-        return dict(tournament=mode > 0, payouts=prizes, ante=self.ante.value() if mode else 0.0)
+        return dict(tournament=mode>0,payouts=prizes,ante=self.ante.value() if mode else 0.,other_stacks=outside,assumed_count=count,assumed_stack=average,bounty_model='fixed' if self.ko.currentIndex() else 'progressive',immediate_fraction=self.fraction.value()/100)
 
 
 def edit_table(tab):
@@ -261,7 +280,7 @@ def edit_table(tab):
     bb = tab.blind.value() or 1.0
     count_hint, tournament, ante = tab.pending_table or (2, False, 0.0)
     fields = (
-        TournamentFields(old.tournament, old.ante, old.payouts) if old else TournamentFields(tournament, ante)
+        TournamentFields(old.tournament,old.ante,old.payouts,config=old) if old else TournamentFields(tournament, ante)
     )
     col.addWidget(fields)
     count = QComboBox()

@@ -1421,7 +1421,8 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 11)?;
+    m.add("SOLVER_REVISION", 12)?;
+    m.add_class::<multiway::PrizeReport>()?;
     m.add_function(wrap_pyfunction!(multiway::audit_terminal, m)?)?;
     m.add_class::<CancelFlag>()?;
     m.add_function(wrap_pyfunction!(flop::flop_edges, m)?)?;

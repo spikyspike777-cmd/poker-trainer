@@ -587,7 +587,7 @@ class LiveSession(QWidget):
             t.get("tournament", False),
             t.get("ante", 0.0),
             t.get("payouts", []),
-            not t["pot"] and not t["board"] and not t["events"],
+            not t['pot'] and not t['board'] and not t['events'],config=t,
         )
         l.addWidget(fields)
         d.resize(525, 400)

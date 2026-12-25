@@ -220,7 +220,7 @@ impl Game {
                 final_stacks[i] = (self.behind[i] + self.chips(s, d, i)).max(0.);
                 levels[i] = self.initial[i] + s.paid[i];
             }
-            return prizes.utility(&final_stacks, &levels, s.live, d, me);
+            return prizes.parts(&final_stacks,&levels,s.live,d,me).iter().sum();
         }
         self.chips(s, d, me)
     }
@@ -393,8 +393,12 @@ type ResultData = (
     usize,
     (usize, usize, usize),
 );
+#[pyclass]
+pub struct PrizeReport { #[pyo3(get)] pub values:Vec<[f64;4]> }
+#[pymethods]
+impl PrizeReport {#[new] fn new()->Self{Self{values:Vec::new()}}}
 #[pyfunction]
-#[pyo3(signature=(seats,hero,pot,remaining,root,increment,raises,wide,fee,train,test,tournament=None,cancel=None,weighted=false))]
+#[pyo3(signature=(seats,hero,pot,remaining,root,increment,raises,wide,fee,train,test,tournament=None,cancel=None,weighted=false,bounty_fraction=0.5,prize_report=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn multiway(
     py: Python<'_>,
@@ -411,7 +415,7 @@ pub fn multiway(
     test: Vec<Deal>,
     tournament: Option<(Vec<f64>, Vec<f64>, Vec<f64>)>,
     cancel: Option<PyRef<super::CancelFlag>>,
-    weighted:bool,
+    weighted:bool,bounty_fraction:f64,prize_report:Option<PyRefMut<PrizeReport>>,
 ) -> PyResult<ResultData> {
     let stop=cancel.map(|x|x.stop.clone());super::check_stop(&stop)?;
     let n = seats.len();
@@ -437,6 +441,7 @@ pub fn multiway(
     {
         return Err(PyValueError::new_err("Invalid multiway configuration"));
     }
+    if !(0.0..=1.0).contains(&bounty_fraction){return Err(PyValueError::new_err("Неверная доля баунти"));}
     let prizes = if let Some((payouts, initial, bounty)) = tournament {
         if payouts.is_empty()
             || payouts.len() > n
@@ -452,7 +457,7 @@ pub fn multiway(
         {
             return Err(PyValueError::new_err("Invalid tournament payouts"));
         }
-        Some(super::prizes::Prizes::new(payouts, initial, bounty))
+        let mut p=super::prizes::Prizes::new(payouts,initial,bounty);p.fraction=bounty_fraction;Some(p)
     } else {
         None
     };
@@ -520,6 +525,8 @@ pub fn multiway(
             start.acted |= 1 << i;
         }
     }
+    let splits:Vec<_>=(0..g.root.len()).map(|_|std::sync::Mutex::new([0.;4])).collect();
+    let collect_prizes=prize_report.is_some() && g.prizes.is_some();
     let result=py.allow_threads(|| {
         let mut store = Store::new();
         let mut pool = Pool::new();
@@ -590,7 +597,10 @@ pub fn multiway(
                             let a = draw(&p, acts.len(), &mut r);
                             s = g.apply(s, acts[a], a);
                         }
-                        g.payoff(&s, d, g.hero)
+                        if collect_prizes {
+                            let mut stacks=[0.;N];let mut levels=[0.;N];for i in 0..g.n {stacks[i]=(g.behind[i]+g.chips(&s,d,i)).max(0.);levels[i]=g.initial[i]+s.paid[i];}
+                            let p=g.prizes.as_ref().unwrap().parts(&stacks,&levels,s.live,d,g.hero);let mut sum=splits[k].lock().unwrap();sum[0]+=g.chips(&s,d,g.hero);for j in 0..3{sum[j+1]+=p[j];}p.iter().sum()
+                        }else{g.payoff(&s,d,g.hero)}
                     })
                     .collect();
                 (values, counts)
@@ -615,7 +625,9 @@ pub fn multiway(
             (totals[0], totals[1], totals[2]),
         )
     });
-    super::check_stop(&stop)?; Ok(result)
+    super::check_stop(&stop)?;
+    if let Some(mut out)=prize_report {out.values=splits.iter().map(|m|m.lock().unwrap().map(|x|x/(test.len() as f64))).collect();}
+    Ok(result)
 }
 
 /// Auditable terminal payoffs using the very same function as every MCCFR rollout.

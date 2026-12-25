@@ -99,6 +99,7 @@ def short(s,a,line):
     ids=[i for i,p in enumerate(t.players) if p.active]
     if len(ids)!=2 or ids[0]!=0 or s.board:return None
     v=ids[1];h,op=t.players[0],t.players[v];eff=min(h.bet+h.stack,op.bet+op.stack)
+    if t.other_stacks or t.assumed_count:return None
     if eff>20.001 or eff<1 or h.bounty or any(p.bounty for p in t.players):return None
     open_now=(h.pos in ("SB","BTN") and op.pos=="BB" and op.bet>h.bet and op.bet<=1.00001
               and not any(k in ("call","allin") or k.endswith("bb") for k in line.split("/")[1::2]) and op.stack>0)
@@ -115,7 +116,7 @@ def short(s,a,line):
     pcall=1. if facing else data["calling"]/data["compatible"]
     base=[p.stack for p in t.players]
     # Fold concedes the entire current pot. All-in calls put in only matched chips.
-    def value(outcome):
+    def value(outcome,chip=False):
         stacks=base.copy()
         if outcome=="fold":stacks[v]+=s.pot
         elif outcome=="take":stacks[0]+=s.pot
@@ -127,7 +128,7 @@ def short(s,a,line):
             fee=0 if t.tournament else s.calculation.fee(gross)
             share={"win":1.,"tie":.5,"lose":0.}[outcome]
             stacks[0]+=(gross-fee)*share;stacks[v]+=(gross-fee)*(1-share)
-        if t.payouts:return icm(tuple(stacks),tuple(t.payouts),tuple(p.stack+p.bet+p.prior+p.ante_paid for p in t.players))
+        if t.payouts and not chip:return icm(tuple(stacks),tuple(t.payouts),tuple(p.stack+p.bet+p.prior+p.ante_paid for p in t.players))
         return stacks[0]
     origin=value("fold")
     ev=(1-pcall)*value("take")+pcall*(win*value("win")+split*value("tie")+loss*value("lose"))-origin
@@ -140,6 +141,10 @@ def short(s,a,line):
     a.modeled=True;a.equity=win+.5*split;a.all_actions=[("fold",h.bet,0.,0.),(kind,target,0.,ev)]
     a.unit="приз." if t.payouts else "BB";a.mix=[]
     a.raw_actions=[(k,v,f,origin+value) for k,v,f,value in a.all_actions] if t.payouts else list(a.all_actions)
+    if t.payouts:
+        from .tournament import risk_premium
+        chip_ev=(1-pcall)*value('take',True)+pcall*sum(p*value(k,True) for p,k in ((win,'win'),(split,'tie'),(loss,'lose')))-value('fold',True)
+        a.tournament_values=dict(actions=[dict(action=k,to=to,chip_bb=float(chip_ev if k!='fold' else 0.),placing=raw,immediate=0.,future=0.) for k,to,_,raw in a.raw_actions],risk=risk_premium(t,s.pot),external=0,assumed=0,icm_draws=0)
     a.raw_origin="абсолютная ожидаемая выплата" if t.payouts else "текущее решение"
     a.reasons=[f"Соперник {'пушит' if facing else 'принимает пуш'} с фиксированным учебным диапазоном {spec}. Это ограниченная модель, не равновесие.",
                f"Полный перебор {data['compatible']} совместимых рук соперника, из них {data['calling']} в диапазоне; по {data['boards_per_pair']} воспроизводимых бордов. Анте включено в банк."]
