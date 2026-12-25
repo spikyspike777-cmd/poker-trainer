@@ -216,6 +216,12 @@ class Game:
                                            complete=b.complete, opponent=b.opponent), calculation=self.calculation, hero_cards=p.cards, board=self.board, hero_pos=pos, pot=max(self.pot, to_call + 0.1),
                       to_call=to_call, stack=p.stack)
         if self.street == "preflop":
+            from .state import Contest, TablePlayer
+            order=[i,*[j for j in self.alive() if j!=i],*[j for j,x in enumerate(self.players) if x.folded]]
+            if len(self.alive())>=2:
+                common['preflop_table']=Contest(players=[TablePlayer(name=f'Место {j+1}',pos=display_pos(self.players[j].pos,self.n),
+                    bet=self.players[j].inv,stack=self.players[j].stack,active=not self.players[j].folded) for j in order])
+                common['pot']=self.pot  # nominal short blind is not an extra chip in the pot
             actions = "/".join(self.pre_tokens)
             line, vpos = classify_preflop(actions, pos)
             v = self.pre_raisers[-1] if vpos is not None else None
@@ -266,6 +272,7 @@ class Game:
 
     def advice(self, i: int = H) -> Analysis:
         st = self.state(i)
+        if i!=H and not st.board:st=st.model_copy(update={'preflop_table':None,'preflop_seats':self.n})  # быстрые боты: учебный чарт
         a = analyze(st, fast=i != H)             # ботам — быстрый расчёт, герою — полный
         others = [self.players[j] for j in self.alive() if j != i]
         if not a.modeled and st.to_call > 0 and all(o.stack == 0 for o in others):       # все оппоненты в олл-ине: колл или фолд

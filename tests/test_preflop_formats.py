@@ -62,3 +62,10 @@ def test_short_bb_price_and_covering_announcement():
 def test_live_short_stack_cannot_match_deep_chart():
     s=spot(100,n=6);s.preflop_table.players[2].active=True;s.preflop_table.players[2].stack=7.
     a=coach.analyze(s);assert a.preflop_context["engine"]=="модель стола" and a.preflop_context["matched"] is not True
+
+def test_game_entry_carries_public_ledger_not_bot_cards():
+    from poker_coach.engine import Game
+    g=Game(n_players=6);g.new_hand();s=g.state(g.to_act)
+    ledger=s.preflop_table
+    assert len(ledger.players)==6 and sum(p.bet for p in ledger.players)==s.pot
+    assert all("cards" not in p.model_dump() for p in ledger.players)
