@@ -110,6 +110,22 @@ def from_session(t, i):
     return r.bounds(i, p["bet"], p["stack"], high, opponent)
 
 
+def effective_hu(s):
+    """Remove only uncallable heads-up excess, not contributions to multiway side pots."""
+    if not s.board or s.contest or s.extra_villains or s.to_call <= s.stack:
+        return s
+    excess = s.to_call - s.stack
+    amounts = list(s.history_amounts)
+    if amounts and len(amounts) == len(s.history) and s.history[-1] in (
+            (s.street, "villain", "bet"), (s.street, "villain", "raise")):
+        amounts[-1] = s.hero_invested + s.stack
+    context = s.betting_context
+    if context is not None:
+        context = context.model_copy(update={"high": s.hero_invested + s.stack, "opponent": False})
+    return s.model_copy(update={"pot": s.pot - excess, "to_call": s.stack,
+                                "history_amounts": amounts, "betting_context": context})
+
+
 def from_state(s):
     pre = not s.board
     r = Round(1. if pre else 0.)

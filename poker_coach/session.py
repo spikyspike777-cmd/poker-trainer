@@ -571,7 +571,7 @@ def state(t, history=True):
         raise ValueError("Банк должен включать все ставки и фишки с прошлых улиц")
     if t["board"] and not extra and opp["stack"] == 0 and not t["call"]:
         raise ValueError("Соперник в олл-ине, решений больше нет")
-    return GameState(
+    return betting.effective_hu(GameState(
         contest=contest(t, [h, v, *extra, *(j for j, s in enumerate(t["seats"]) if not s["active"])])
         if detailed
         else None,
@@ -579,7 +579,7 @@ def state(t, history=True):
         infer_line=bool(t["board"] and not t["line"] and not pre),
         board=t["board"],
         pot=t["pot"],
-        to_call=t["call"],
+        to_call=max(t["call"],opp["bet"] - hero["bet"]) if t["board"] and not detailed and not extra else t["call"],
         stack=min(hero["stack"], opp["stack"] + t["call"])
         if t["board"] and not detailed and not extra and opp["stack"] + t["call"] > 0
         else hero["stack"],
@@ -602,7 +602,7 @@ def state(t, history=True):
         else None,
         history=[(e["street"], actors[e["i"]], e["kind"]) for e in post],
         history_amounts=[e["to"] if e["kind"] in ("bet", "raise") else 0 for e in post],
-    )
+    ))
 
 
 class Journal:
@@ -721,6 +721,10 @@ def restore_analysis(report):
     from .state import to_eval7
 
     fields = dict(report["analysis"])
+    if "ev_origin" not in fields:
+        # Old snapshots lack the exact context required for conversion.
+        fields["ev_origin"] = fields["raw_origin"] = "старый отчёт: отсчёт не указан"
+        fields["ev_unit"] = fields.get("unit", "BB")
     views = []
     for row in fields.pop("views"):
         hands = [tuple(to_eval7([v[:2], v[2:]])) for v in row["hands"]]

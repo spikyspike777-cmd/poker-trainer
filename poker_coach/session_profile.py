@@ -203,11 +203,38 @@ def adjustment(previous, manual, street, bet, pot, position, neural=False):
     return adj, round(max(-0.65, min(0.65, bias)), 4), learned
 
 
+AGGRESSIVE = ("bet", "raise", "allin")
+
+
 def loss(actions, move):
-    candidates = [
-        ev
-        for k, amt, _, ev in actions
-        if (k == move["kind"] or k == "allin" and move["kind"] in ("bet", "raise"))
-        and (k not in ("bet", "raise", "allin") or abs(amt - move["to"]) < 0.0001)
-    ]
-    return round(max(a[3] for a in actions) - max(candidates), 4) if candidates else None
+    """Difference within ONE complete tree, never across solves or missing sizes."""
+    kind, target = move.get("kind"), move.get("to")
+    if kind in AGGRESSIVE and (target is None or not np.isfinite(target)):
+        return None
+    candidates = [ev for k, total, _, ev in actions
+                  if (k == kind or kind in AGGRESSIVE and k in AGGRESSIVE and "allin" in (k, kind))
+                  and (k not in AGGRESSIVE + ("call",) or target is None or abs(total - target) < .0001)]
+    return round(max(a[3] for a in actions) - max(candidates), 6) if candidates else None
+
+
+def assess_move(state, move, analysis, solve):
+    """Price a played size in its own tree, preserving the original state/settings."""
+    from .betting import from_state
+    value = loss(analysis.all_actions, move)
+    if value is not None:
+        return analysis, value, ""
+    if move.get("kind") not in AGGRESSIVE:
+        return analysis, None, "нет EV сыгранного хода"
+    target = move.get("to")
+    if target is None or not np.isfinite(target):
+        return analysis, None, "размер сыгранной ставки неизвестен"
+    if not from_state(state).legal(target):
+        return analysis, None, "размер ставки не разрешён в этом состоянии"
+    if not analysis.all_actions:
+        return analysis, None, "источник не рассчитывает EV в этом споте"
+    try:
+        extra = solve(state.model_copy(update={"requested_size": target}))
+    except (ValueError, RuntimeError) as exc:
+        return analysis, None, f"пересчёт размера недоступен: {exc}"
+    value = loss(extra.all_actions, move)
+    return (extra, value, "") if value is not None else (analysis, None, "размер не поддерживается деревом после пересчёта")

@@ -1,0 +1,142 @@
+{
+  "seats": [
+    {
+      "name": "",
+      "stack": 0.0,
+      "bet": 8,
+      "active": true,
+      "pos": "BTN"
+    },
+    {
+      "name": "",
+      "stack": 4.0,
+      "bet": 4,
+      "active": true,
+      "pos": "BB"
+    }
+  ],
+  "hero": 1,
+  "villain": 0,
+  "board": [
+    "As",
+    "Ks",
+    "Qs",
+    "Js",
+    "Ts"
+  ],
+  "cards": [
+    "2c",
+    "3c"
+  ],
+  "pot": 20.0,
+  "call": 4,
+  "blind": 1.0,
+  "events": [
+    {
+      "i": 0,
+      "street": "preflop",
+      "kind": "blind",
+      "to": 0.5,
+      "paid": 0.5,
+      "facing": 0.0,
+      "pot": 0.0,
+      "pos": "BTN"
+    },
+    {
+      "i": 1,
+      "street": "preflop",
+      "kind": "blind",
+      "to": 1,
+      "paid": 1.0,
+      "facing": 0.5,
+      "pot": 0.5,
+      "pos": "BB"
+    },
+    {
+      "i": 0,
+      "street": "preflop",
+      "kind": "raise",
+      "to": 4,
+      "paid": 3.5,
+      "facing": 0.5,
+      "pot": 1.5,
+      "pos": "BTN"
+    },
+    {
+      "i": 1,
+      "street": "preflop",
+      "kind": "call",
+      "to": 4,
+      "paid": 3,
+      "facing": 3,
+      "pot": 5.0,
+      "pos": "BB"
+    },
+    {
+      "i": 1,
+      "street": "flop",
+      "kind": "check",
+      "to": 0.0,
+      "paid": 0.0,
+      "facing": 0.0,
+      "pot": 8.0,
+      "pos": "BB"
+    },
+    {
+      "i": 0,
+      "street": "flop",
+      "kind": "check",
+      "to": 0.0,
+      "paid": 0.0,
+      "facing": 0.0,
+      "pot": 8.0,
+      "pos": "BTN"
+    },
+    {
+      "i": 1,
+      "street": "turn",
+      "kind": "check",
+      "to": 0.0,
+      "paid": 0.0,
+      "facing": 0.0,
+      "pot": 8.0,
+      "pos": "BB"
+    },
+    {
+      "i": 0,
+      "street": "turn",
+      "kind": "check",
+      "to": 0.0,
+      "paid": 0.0,
+      "facing": 0.0,
+      "pot": 8.0,
+      "pos": "BTN"
+    },
+    {
+      "i": 1,
+      "street": "river",
+      "kind": "bet",
+      "to": 4,
+      "paid": 4.0,
+      "facing": 0.0,
+      "pot": 8.0,
+      "pos": "BB"
+    },
+    {
+      "i": 0,
+      "street": "river",
+      "kind": "raise",
+      "to": 8,
+      "paid": 8.0,
+      "facing": 4.0,
+      "pot": 12.0,
+      "pos": "BTN"
+    }
+  ],
+  "line": "",
+  "pins": [],
+  "seen": false,
+  "tournament": false,
+  "payouts": [],
+  "ante": 0.0
+}

@@ -71,7 +71,7 @@ def inspect(parent, a, initial_key=None):
                         f"{h} {ev:+.2f}" for h, _, ev in entries
                     )
                 note.setText(
-                    "EV стратегии от начала улицы. Зелёный — плюс, красный — минус. Выберите руку для разбивки по мастям."
+                    f"EV стратегии: {a.ev_origin}. Зелёный — плюс, красный — минус. Выберите руку для разбивки по мастям."
                 )
                 return
             vr = data[index][1]
@@ -101,6 +101,14 @@ def inspect(parent, a, initial_key=None):
     right.setMinimumWidth(390)
     row.addWidget(right)
     rows = sorted(a.all_actions, key=lambda x: -x[3])
+    if rows:
+        def label_for(x):
+            if not x:
+                return "не измерено"
+            return ACTION_RU.get(x["kind"], x["kind"]) + (f" до {x['total']:g}" if x["kind"] in ("bet","raise","allin") else "")
+        col.addWidget(label(f"EV: {a.ev_unit}, {a.ev_origin}. Лучший по EV: {label_for(a.best_ev_action)}. "
+                            f"Чаще всего: {label_for(a.most_frequent_action)}."
+                            + (" Ходы близки (разница ≤ 1% банка): редкий ход с таким EV тоже допустим." if a.close_decision else ""), "caption", wrap=True))
     grid = QGridLayout()
     grid.setVerticalSpacing(12)
     grid.setHorizontalSpacing(12)
@@ -112,6 +120,9 @@ def inspect(parent, a, initial_key=None):
         name = ACTION_RU[kind]
         if kind in ("bet", "raise", "allin"):
             name += f" {amount:g}"
+        detail = next((x for x in a.action_values if x['kind'] == kind and x['total'] == amount), None)
+        if detail:
+            name += f" · +{detail['paid_now']:g} / всего {detail['total']:g} BB"
         gap = ev - rows[0][3]
         grid.addWidget(QLabel(name), 2 * i + 1, 0)
         if a.has_frequencies:

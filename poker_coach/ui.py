@@ -1898,15 +1898,19 @@ class SessionTab(QWidget):
             return
         rated = [d for h in self.hands for d in h.decisions if d.matched is not None]
         ok = sum(d.matched for d in rated)
+        decisions = [d for h in self.hands for d in h.decisions]
+        priced = sum(d.ev_loss is not None for d in decisions)
         net = sum(h.net_bb for h in self.hands)
         self.summary.setText(f"Раздач: {len(self.hands)} · итог {net:+g} bb · по совету тренера {ok} из {len(rated)}"
-                             f" ({100 * ok / max(len(rated), 1):.0f}%)")
+                             f" ({100 * ok / max(len(rated), 1):.0f}%) · покрытие EV: {priced}/{len(decisions)}")
         icons = {True: dot_icon(pal.green), False: dot_icon(pal.red), None: dot_icon(pal.tertiary)}
         for n, h in enumerate(self.hands, 1):
             for d in h.decisions:
                 if self.only_errors.isChecked() and d.matched is not False:
                     continue
                 tail = f"тренер: {d.advice.headline}" if d.advice else "без оценки"
+                tail += (f" · потеря EV {d.ev_loss:.3g} {d.ev_unit}" if d.ev_loss is not None else
+                         " · без EV: " + (d.loss_reason or d.note or "нет расчёта"))
                 cards = " ".join(c[0].replace("T", "10") + {"s": "♠", "h": "♥", "d": "♦", "c": "♣"}[c[1]]
                                  for c in h.hero_cards)
                 item = QListWidgetItem(icons[d.matched], f"{STREET_RU[d.street]}: {d.actual}\n"

@@ -42,7 +42,11 @@ class ActionFreq:
     kind: str            # fold / check / call / bet / raise / allin
     amount: float        # сколько всего вложено на улице после действия
     freq: float          # как часто равновесная стратегия выбирает действие с рукой героя
-    ev: float            # ожидание действия в bb относительно начала улицы
+    ev: float            # raw solver EV relative to the beginning of the street
+
+    def from_decision(self, already_paid: float):
+        """Keep the backend contract untouched. A fold costs zero from here."""
+        return self.ev + already_paid
 
 
 @dataclass

@@ -48,7 +48,7 @@ from . import session as model
 from . import session_profile as profile
 from .coach import analyze, intermediate
 from .calculation import Calculation
-from .state import LINE_LABELS, PREFLOP_DECISIONS
+from .state import GameState, LINE_LABELS, PREFLOP_DECISIONS
 from .ui import CardPicker, CoachPanel, NumberField, _Job, image_task, page, page_header
 from .ui_widgets import label, panel, Switch, TableView
 
@@ -1096,6 +1096,7 @@ class LiveSession(QWidget):
                 actions=a.all_actions,
                 unit=a.unit,
                 options=opts,
+                solve_state=target.model_dump(mode="json"),
                 analysis=model.pack_analysis(a),
                 info=info,
             )
@@ -1136,23 +1137,35 @@ class LiveSession(QWidget):
                     self.warn("Пропущено решений · " + str(len(errors)) + "\n" + errors[0])
                 self.summary()
                 return
-            fid = pending[j]
+            entry = pending[j]
+            fid, move = entry if isinstance(entry, tuple) else (entry, None)
             t = self.store.get(fid)
+            old = self.store.db.execute("SELECT report FROM frames WHERE id=?", (fid,)).fetchone()[0]
+            previous = json.loads(old or "{}")
             progress.setLabelText(f"Базовый разбор · {j + 1} из {len(pending)}")
 
             def work():
                 try:
-                    a = analyze(model.state(t).model_copy(update={"calculation": settings}))
-                    return json.dumps(
-                        dict(
-                            headline=a.headline,
-                            text="\n".join(a.reasons + [a.source]),
-                            actions=a.all_actions, unit=a.unit,
-                            options=[0, True, False, False, False, False, settings.model_dump()],
-                            analysis=model.pack_analysis(a),
-                        ),
-                        ensure_ascii=False,
-                    )
+                    if previous:
+                        if not move or not previous.get("solve_state"):
+                            return old
+                        target = GameState.model_validate(previous["solve_state"])
+                        a = model.restore_analysis(previous)
+                    else:
+                        target = model.state(t).model_copy(update={"calculation": settings})
+                        a = analyze(target)
+                    reason = ""
+                    if move:
+                        a, _, reason = profile.assess_move(target, move, a, analyze)
+                    rec = dict(previous)
+                    if not previous or not reason:
+                        rec.update(headline=a.headline, text="\n".join(a.reasons + [a.source]),
+                                   actions=a.all_actions, unit=a.unit, analysis=model.pack_analysis(a),
+                                   solve_state=target.model_dump(mode="json"))
+                        rec.setdefault("options", [0, True, False, False, False, False, settings.model_dump()])
+                    if move:
+                        rec["ev_review"] = {"kind": move["kind"], "to": move.get("to"), "reason": reason}
+                    return json.dumps(rec, ensure_ascii=False)
                 except Exception as exc:
                     return exc
 
@@ -1164,7 +1177,7 @@ class LiveSession(QWidget):
                 else:
                     with self.store.db:
                         self.store.db.execute(
-                            "UPDATE frames SET report=? WHERE id=? AND report IS NULL", (job.result, fid)
+                            "UPDATE frames SET report=? WHERE id=? AND report IS ?", (job.result, fid, old)
                         )
                 progress.setValue(j + 1)
                 advance(j + 1)
@@ -1194,6 +1207,7 @@ class LiveSession(QWidget):
         net = 0
         points = [0.0]
         losses = []
+        measured = total = 0
         errors = {}
         for j, hand in enumerate(self.store.hands(self.gid)):
             if hand["result"] is not None:
@@ -1218,9 +1232,18 @@ class LiveSession(QWidget):
                 ):
                     continue
                 rec = json.loads(before["report"] or "{}")
-                if not rec:
-                    pending.append(before["id"])
+                total += 1
                 loss = profile.loss(rec.get("actions", []), e)
+                measured += loss is not None
+                attempt = rec.get("ev_review", {})
+                repeat = attempt.get("kind") == e["kind"] and attempt.get("to") == e.get("to")
+                off_tree = bool(rec.get("actions")) and e["kind"] in profile.AGGRESSIVE
+                if not rec or (loss is None and off_tree and rec.get("solve_state") and not repeat):
+                    pending.append((before["id"], e))
+                reason = (attempt.get("reason") if repeat else "") or (
+                    "нет расчёта" if not rec else "нет EV у источника" if not rec.get("actions")
+                    else "для старого отчёта настройки неизвестны" if not rec.get("solve_state")
+                    else "размер отсутствует в дереве")
                 if loss is not None and rec.get("unit","BB")=="BB":
                     losses.append(loss)
                     if loss > 0.01:
@@ -1228,7 +1251,7 @@ class LiveSession(QWidget):
                         errors[key] = errors.get(key, 0) + 1
                 lines.append(
                     f"<p><a href='{j}-{step}'>{STREET[e['street']]} · {model.MOVES[e['kind']]}</a> · совет {escape(rec.get('headline', '—'))} · потеря EV "
-                    + (f"{loss:.2f} {rec.get('unit','BB')}" if loss is not None else "—")
+                    + (f"{loss:.2f} {rec.get('unit','BB')}" if loss is not None else "пропуск: " + escape(reason))
                     + "</p>"
                 )
         if pending and self.run.isEnabled():
@@ -1264,7 +1287,7 @@ class LiveSession(QWidget):
         if repeated:
             lines.insert(0, "<p>Повторные потери EV · " + repeated + "</p>")
         report.setHtml(
-            f"<h2>Итог {net:+g} BB · {len(points) - 1} раздач с результатом</h2><p>Потеря EV по {len(losses)} сопоставимым решениям · {sum(losses):.2f} BB</p><p>Для оценки выберите шаг перед действием героя и нажмите «Рассчитать ход». Несовпадающие размеры ставок исключены.</p>"
+            f"<h2>Итог {net:+g} BB · {len(points) - 1} раздач с результатом</h2><p>Покрытие EV: {measured}/{total}. Потеря EV по {len(losses)} сопоставимым решениям · {sum(losses):.2f} BB</p><p>Для оценки выберите шаг перед действием героя и нажмите «Рассчитать ход». Неизвестный размер не считается нулевой потерей.</p>"
             + "".join(lines)
         )
         d.exec()

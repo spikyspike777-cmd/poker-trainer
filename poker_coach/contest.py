@@ -373,6 +373,8 @@ def estimate(state, a, preview=False):
     a.unit = "приз." if prizes else "BB"
     origin = rows[0][3] if prizes else 0.0
     a.all_actions = [(k, t, 0.0, float(np.mean(value - origin))) for k, t, _, value in rows]
+    a.raw_actions = [(k, t, 0.0, float(np.mean(value))) for k, t, _, value in rows]
+    a.raw_origin = "абсолютная ожидаемая выплата" if prizes else "текущее решение"
     a.modeled = True
     # Raw chip odds are not the ICM call threshold and can include ineligible side pots.
     if prizes or len(players) > 2:

@@ -42,6 +42,15 @@ class Analysis:
     hero_key: str = ""
     hand_ev: dict[str, tuple[float, float]] = field(default_factory=dict)
     unit: str = "BB"
+    ev_origin: str = "текущее решение"
+    ev_unit: str = "BB"
+    raw_origin: str = "текущее решение"
+    raw_actions: list = field(default_factory=list)
+    action_values: list = field(default_factory=list)
+    best_ev_action: dict | None = None
+    most_frequent_action: dict | None = None
+    close_decision: bool = False
+    stop_reason: str = ""
     opponents: list[tuple[str, ranges.VillainRange]] = field(default_factory=list)
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
@@ -153,15 +162,7 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             spr=calc.spr(state.stack, state.pot),
         )
         return _legal_advice(state, estimate(state, result, heuristic))
-    # В банке один на один излишек ставки возвращается оппоненту.
-    if state.board and not state.extra_villains and state.to_call > state.stack:
-        excess = state.to_call - state.stack
-        amounts = list(state.history_amounts)
-        if amounts and len(amounts) == len(state.history) and state.history[-1] in (
-                (state.street, "villain", "bet"), (state.street, "villain", "raise")):
-            amounts[-1] = state.hero_invested + state.stack
-        state = state.model_copy(update={"pot": state.pot - excess, "to_call": state.stack,
-                                         "history_amounts": amounts})
+    state = betting.effective_hu(state)
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     prior = ranges.flop_ranges(state) if (state.infer_line and state.preflop_actions is None
                                           and ranges.missing_history(state)) else None
@@ -234,6 +235,35 @@ def _legal_advice(state, a):
         a.reasons = ["Исходное дерево содержит недопустимое повышение. EV для изменённого дерева не рассчитан."]
     if a.action == "call":
         a.amount = b.due
+    if a.unit != "BB" and a.all_actions:
+        a.ev_origin = "относительно фолда" if a.all_actions[0][0] == "fold" else "относительно чека"
+        a.ev_unit = "единицы призовых выплат"
+    elif state.contest and state.contest.tournament:
+        a.ev_unit = "турнирные BB"
+    if not a.raw_actions and a.all_actions:
+        a.raw_actions = list(a.all_actions)
+        a.raw_origin = a.ev_origin
+    if not a.all_actions:
+        a.raw_actions = []
+        a.stop_reason = "EV не рассчитан"
+        return a
+    if a.converged is not None:
+        a.stop_reason = "порог сходимости" if a.converged else "лимит итераций"
+    else:
+        a.stop_reason = "бюджет выборки" if a.modeled or "MCCFR" in a.source else "завершённый расчёт без оценки сходимости"
+    a.action_values = [
+        dict(kind=k, paid_now=max(0., to-b.paid) if k not in ("fold", "check") else 0.,
+             total=to, frequency=f if a.has_frequencies else None, ev=value, unit=a.ev_unit,
+             origin=a.ev_origin, source=a.source, stop=a.stop_reason)
+        for k,to,f,value in a.all_actions
+    ]
+    rank = sorted(a.action_values, key=lambda x: -x["ev"])
+    a.best_ev_action = rank[0]
+    if a.has_frequencies:
+        a.most_frequent_action = max(a.action_values, key=lambda x: x["frequency"])
+    # Chip-EV proximity is scale dependent. Never reuse this threshold for ICM units.
+    if len(rank)>1 and a.unit == "BB":
+        a.close_decision = rank[0]["ev"] - rank[1]["ev"] <= .01 * state.pot
     return a
 
 
@@ -681,13 +711,16 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
         return                                       # сыгранной линии нет в дереве солвера — остаётся эвристика
     a.iterations, a.gap_bb, a.converged = res.iterations, res.gap_bb, res.converged
     a.diagnostics = res.diagnostics(pot0)
-    a.hand_ev, a.hero_key = res.hand_ev, charts.hand_key(s.hero_cards)
-    a.all_actions = [(x.kind, x.amount, x.freq, x.ev) for x in res.actions]
+    a.hand_ev = {k: (mass, value + s.hero_invested) for k,(mass,value) in res.hand_ev.items()}
+    a.hero_key = charts.hand_key(s.hero_cards)
+    a.raw_origin = "начало улицы"
+    a.raw_actions = [(x.kind, x.amount, x.freq, x.ev) for x in res.actions]
+    a.all_actions = [(x.kind, x.amount, x.freq, x.from_decision(s.hero_invested)) for x in res.actions]
     acts = [x for x in res.actions if x.freq >= 0.05] or res.actions
     total = sum(x.freq for x in acts)
     acts.sort(key=lambda x: -x.freq)
     a.mix = [(x.kind, s.to_call if x.kind == "call" else x.amount if x.kind in ("bet", "raise") else None,
-              x.freq / total, round(x.ev, 2) + 0.0) for x in acts]
+              x.freq / total, x.from_decision(s.hero_invested)) for x in acts]
     kind, amount, freq, _ev = a.mix[0]
     a.action, a.amount = kind, amount
     a.sizing = f"{amount / pot0:.0%} банка" if kind == "bet" else (f"{amount / max(1e-9, s.to_call + s.hero_invested):.2f}× ставки" if kind == "raise" else "")

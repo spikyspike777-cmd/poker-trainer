@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
-from . import calc
+from . import betting, calc, session_profile
 from .calculation import Calculation
 from .coach import Analysis, analyze, matches
 from .profile import BASE_VPIP, PlayerStats
@@ -31,6 +31,10 @@ class DecisionReview:
     advice: Analysis | None = None
     matched: bool | None = None           # None — спот не поддерживается
     note: str = ""
+    played_total: float | None = None
+    ev_loss: float | None = None
+    loss_reason: str = ""
+    ev_unit: str = ""
 
 
 @dataclass
@@ -132,7 +136,8 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
             continue
         um = re.match(rf"Uncalled bet \({_MONEY}\) returned to (.+)", ln)
         if um and um.group(2) in total:
-            total[um.group(2)] -= _num(um.group(1)) / bb
+            player = um.group(2)
+            put(player, inv[player] - _num(um.group(1)) / bb)
             continue
         cm = re.match(rf"(.+?) collected {_MONEY} from", ln)
         if cm:
@@ -212,6 +217,8 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
     ru = {"folds": "фолд", "checks": "чек", "calls": f"колл {amount:g} bb",
           "bets": f"бет {amount:g} bb", "raises": f"рейз до {to:g} bb"}[verb]
     d = DecisionReview(street, ru, kind)
+    d.played_total = (to if verb == "raises" else amount if verb == "bets" else
+                      inv[hero] + amount if verb == "calls" else inv[hero])
     others = sorted((p for p in active if p != hero), key=lambda p: (-inv[p],p))
     n = len(pre_raises)
     line = villain = None
@@ -275,7 +282,8 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
         )
         actors = {hero: "hero", villain: "villain", **{p: f"v{i}" for i, p in enumerate(others[1:], 2)}}
         d.state = GameState(
-            in_position_override=False if villain and pos[villain] == pos[hero] else None,
+            in_position_override=(pos[hero] == "SB" if not pre and len(pos) == 2 else
+                                  False if villain and pos[villain] == pos[hero] else None),
             infer_line=not pre and not n,
             contest=table,
             extra_villains=[(pos[p], L.VILLAIN_OPEN_HERO_CALL) for p in others[1:]] if multi else [],
@@ -286,16 +294,20 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             villain_pos=pos[villain] if villain else None,
             preflop_line=line,
             pot=round(pot, 6),
-            to_call=round(min(to_call, stacks[hero]), 6),
+            to_call=round(min(to_call, stacks[hero]) if multi else to_call, 6),
             stack=round(stacks[hero], 6),
-            hero_invested=0 if pre and not multi else round(inv[hero], 6),
+            hero_invested=round(inv[hero], 6),
             preflop_actions=pre_line if pre else None,
             history=[(st, actors[w], k) for (st, w, k), _a in history if w in actors],
             history_amounts=[a for _h, a in history if _h[1] in actors],
             villain_adj=profiles[villain].adjust() if villain in profiles else None,
         )
-        d.advice = analyze(d.state)
-        d.matched = matches(d.advice, kind)
+        d.state = betting.effective_hu(d.state)
+        move = {"kind": "bet" if verb == "bets" else kind, "to": d.played_total}
+        d.advice, d.ev_loss, d.loss_reason = session_profile.assess_move(d.state, move, analyze(d.state), analyze)
+        d.ev_unit = d.advice.ev_unit
+        d.matched = (d.ev_loss <= 1e-6 or (d.advice.unit == "BB" and d.ev_loss <= .01 * d.state.pot)
+                     if d.ev_loss is not None else matches(d.advice, kind))
     except (ValidationError, ValueError) as e:
         d.note = "Не удалось разобрать ситуацию: " + str(e).splitlines()[-1].strip()
     return d
