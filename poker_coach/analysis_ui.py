@@ -142,6 +142,10 @@ def inspect(parent, a, initial_key=None):
         grid.addWidget(bar, 2 * i + 2, 0, 1, 4)
     if not rows:
         col.addWidget(label("Для этого решения нет оценок EV.", "caption"))
+    if a.sizing_events:
+        col.addWidget(label("Проверка размеров · итоговый вклад за улицу","caption"))
+        for event in a.sizing_events:
+            col.addWidget(label(f"До {event['total']:g} BB · {event['status']}: {event['reason']}", "caption", wrap=True))
     if a.sensitivity:
         col.addWidget(label("Чувствительность · отрыв двух лучших EV", "caption"))
         for text in a.sensitivity:

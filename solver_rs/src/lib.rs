@@ -45,6 +45,8 @@ struct Tree {
 
 #[derive(Clone, Copy)]
 struct Cfg<'a> {
+    focus: (usize,f64,f64),
+    alternatives: &'a [f64],
     observed: &'a [f64],
     raises: &'a [f64],
     requested: Option<(f64, f64)>,
@@ -91,7 +93,7 @@ mod betting_fixtures {
     }
 }
 
-fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg: &Cfg) -> usize {
+fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg: &Cfg, matched: bool) -> usize {
     let id = push(t, Kind::Decision, player, c);
     let (me, opp) = (c[player], c[1 - player]);
     let mut acts = vec![(FOLD, me), (CALL, opp)];
@@ -128,13 +130,17 @@ fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg:
                 targets.push(to);
             }
         }
+        if matched && cfg.observed.len()==raises as usize+1 && player==cfg.focus.0 && (me-cfg.focus.1).abs()<1e-8 && (opp-cfg.focus.2).abs()<1e-8 {
+            targets.extend_from_slice(cfg.alternatives);
+        }
         targets.retain(|&to| legal_raise(opp, (opp - me).max(1.0), stack, to, true));
         targets.sort_by(f64::total_cmp);
         targets.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         for to in targets {
             let mut nc = c;
             nc[player] = to;
-            let ch = facing(t, 1 - player, nc, raises + 1, stack, cfg);
+            let next_match=matched && cfg.observed.get(raises as usize+1).is_some_and(|x| (x-to).abs()<1e-8);
+            let ch = facing(t, 1 - player, nc, raises + 1, stack, cfg, next_match);
             acts.push((if to >= stack - 1e-9 { ALLIN } else { RAISE }, to));
             children.push(ch);
         }
@@ -161,10 +167,15 @@ fn opening(t: &mut Tree, player: usize, stack: f64, sizes: &[f64], extra: f64, l
                 amounts.sort_by(f64::total_cmp);
             }
         }
+        if cfg.observed.is_empty() && player==cfg.focus.0 && cfg.focus.2==0.0 {
+            amounts.extend_from_slice(cfg.alternatives);
+            amounts.sort_by(f64::total_cmp);amounts.dedup_by(|a,b| (*a-*b).abs()<1e-8);
+        }
         for b in amounts {
             let mut c = [0.0, 0.0];
             c[player] = b;
-            let ch = facing(t, 1 - player, c, 0, stack, cfg);
+            let matched=cfg.observed.first().is_some_and(|x| (x-b).abs()<1e-8);
+            let ch = facing(t, 1 - player, c, 0, stack, cfg, matched);
             acts.push((if b >= stack - 1e-9 { ALLIN } else { BET }, b));
             children.push(ch);
         }
@@ -185,10 +196,30 @@ fn build(pot: f64, stack: f64, sizes: &[f64], extra: f64, lead: bool, cfg: &Cfg)
 #[pyfunction]
 fn audit_street(pot: f64, stack: f64, sizes: Vec<f64>, max_raises: u8, mult: f64)
  -> Vec<(u8, usize, Vec<f64>, Vec<(u8,f64)>, Vec<usize>)> {
-    let cfg = Cfg { observed:&[], raises:&[], requested:None, raise_mult:mult, max_raises };
+    let cfg = Cfg { focus:(0,0.,0.), alternatives:&[], observed:&[], raises:&[], requested:None, raise_mult:mult, max_raises };
     build(pot, stack, &sizes, 0.0, true, &cfg).nodes.into_iter().map(|n| (
         match n.kind {Kind::Decision=>0,Kind::Fold=>1,Kind::Close=>2}, n.player, n.c.to_vec(), n.acts, n.children
     )).collect()
+}
+
+#[cfg(test)]
+mod focus_fixtures {
+    use super::*;
+    fn child(t:&Tree,i:usize,k:u8,v:f64)->usize {
+        let n=&t.nodes[i];let p=n.acts.iter().position(|&(a,x)| a==k && (v-x).abs()<1e-8).unwrap();
+        n.children[p]
+    }
+    #[test]
+    fn exact_path_not_just_identical_contributions() {
+        let cfg=Cfg { focus:(0,3.,9.), alternatives:&[17.7], observed:&[3.,9.],
+                      raises:&[], requested:None, raise_mult:3.,max_raises:3 };
+        let t=build(12.,100.,&[1./12.,0.25],0.,true,&cfg);
+        let a=child(&t,child(&t,0,BET,3.),RAISE,9.);
+        let b=child(&t,child(&t,child(&t,child(&t,0,CHECK,0.),BET,1.),RAISE,3.),RAISE,9.);
+        assert_eq!(t.nodes[a].c,t.nodes[b].c);
+        assert!(t.nodes[a].acts.contains(&(RAISE,17.7)));
+        assert!(!t.nodes[b].acts.contains(&(RAISE,17.7)));
+    }
 }
 
 /// Накопленные сожаления и суммы стратегий для одного экземпляра дерева.
@@ -337,6 +368,8 @@ struct Ctx {
     rake: (f64, f64),
     root_raises: Vec<f64>,
     requested: Option<(f64, f64)>,
+    focus: (usize,f64,f64),
+    alternatives: Vec<f64>,
     root_len: usize,
     hands: [Vec<(u8, u8)>; 2],
     same: [Vec<Option<usize>>; 2], // индекс такой же комбинации в диапазоне оппонента
@@ -421,6 +454,7 @@ impl Ctx {
             raise_mult: self.raise_mult, max_raises, observed,
             raises: if root { &self.root_raises } else { &[] },
             requested: if root { self.requested } else { None },
+            focus:self.focus, alternatives:if root { &self.alternatives } else { &[] },
         });
         let store = Store::new(&tree, n);
         let mut leaf_of = vec![usize::MAX; tree.nodes.len()];
@@ -1063,7 +1097,7 @@ type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64,
                     pot, stack, sizes, root_raises, deeper_sizes, deeper_raises, raise_mult, extra_bet, oop_can_lead,
                     iterations, hero_player, hero_index, path, want_reach, want_expl, want_all, alternate, board,
                     want_values, net=None, quadratic=None, response_lock=None, rake=None,
-                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None))]
+                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None, alternatives=None))]
 #[allow(clippy::too_many_arguments)]
 fn solve(
     py: Python<'_>,
@@ -1108,6 +1142,7 @@ fn solve(
     edges: Option<Vec<f64>>,
     warm: Option<(Vec<f64>,Vec<f64>)>,
     snapshot: Option<PyRefMut<snapshot::Snapshot>>,
+    alternatives: Option<Vec<f64>>,
 ) -> PyResult<Answer> {
     let n = [hands0.len(), hands1.len()];
     let hands = [hands0, hands1];
@@ -1172,7 +1207,13 @@ fn solve(
         }
         Some(py.allow_threads(||flop::Control::new(edge,&hands,&shows,deals[0].weight*deals[1].weight)))
     } else {None};
+    let alternatives=alternatives.unwrap_or_default();
+    if alternatives.len()>4 || alternatives.iter().any(|&to| !legal_raise(last,increment,stack,to,true)) {
+        return Err(pyo3::exceptions::PyValueError::new_err("недопустимые дополнительные размеры или превышен лимит"));
+    }
+    let paid=observed.iter().rev().nth(1).copied().unwrap_or(0.0);
     let ctx = Ctx {
+        focus:(path.len()%2,paid,last), alternatives,
         dcfr, control, hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), response_lock, net,
         rake, root_raises: root_raises_list, root_len: board.len(),
         requested: requested_size.map(|to| (last, to.min(stack))),
@@ -1352,7 +1393,7 @@ fn leaf_features(
     }
     let next = (0..cards.len()).map(Next::Show).collect();
     let weight = 1.0 / (52 - board.len() - 4) as f64;
-    let ctx = Ctx { dcfr: false, control: None, rake: (0.0, 0.0), root_raises: vec![], requested: None, root_len: 0, hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, response_lock: None, net: None };
+    let ctx = Ctx { dcfr: false, control: None, rake: (0.0, 0.0), root_raises: vec![], requested: None, focus:(0,0.,0.), alternatives:vec![], root_len: 0, hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, response_lock: None, net: None };
     let lf = ctx.leaf_features(0, &board, pot, stack, &w0, &w1);
     let [f0, f1] = lf.f;
     let [e0, e1] = lf.e;
@@ -1361,7 +1402,7 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 8)?;
+    m.add("SOLVER_REVISION", 9)?;
     m.add_function(wrap_pyfunction!(flop::flop_edges, m)?)?;
     m.add_function(wrap_pyfunction!(multiway::multiway, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;

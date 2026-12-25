@@ -285,7 +285,7 @@ class RustCFR:
         return _bundled_turn_net() if cfg and cfg.turn_net else None
 
     def _run(self, board, ranges, weights, pot, stack, extra, lead, hero_p, hero_i, path, want_reach=False,
-             want_expl=False, want_all=False, response_lock=None, requested_size=None, additions=()):
+             want_expl=False, want_all=False, response_lock=None, requested_size=None, additions=(), alternatives=()):
         board = list(board)
         n = len(board)
         if n == 5:
@@ -368,6 +368,7 @@ class RustCFR:
             tolerance,
             rake,
             requested_size,
+            tuple(alternatives),
             root_raise,
             tuple(map(tuple, deeper_sizes)),
             tuple(deeper_raise),
@@ -390,6 +391,7 @@ class RustCFR:
             (n < 5 or predict)
             and hasattr(solver_rs, "Snapshot")
             and not requested_size
+            and not alternatives
             and not response_lock
             and not want_expl
         )
@@ -420,6 +422,10 @@ class RustCFR:
             from .warm import policy
 
             opts["warm"] = policy(board, ranges, weights, stack / pot)
+        if alternatives:
+            if getattr(solver_rs,"SOLVER_REVISION",0)<9:
+                raise ValueError("Для точечного уточнения размеров требуется движок ревизии 9")
+            opts["alternatives"]=list(alternatives)
         result = solver_rs.solve(
             [(_idx(a), _idx(b)) for a, b in ranges[0]],
             [(_idx(a), _idx(b)) for a, b in ranges[1]],
@@ -542,7 +548,7 @@ class RustCFR:
                 raise RuntimeError("Для ограничений стратегии пересоберите solver_rs")
             lock = (1 - hero_p, spot.response_bias)
 
-        def evaluate(additions=()):
+        def evaluate(additions=(), alternatives=()):
             return self._run(
                 spot.board,
                 ranges,
@@ -554,30 +560,40 @@ class RustCFR:
                 hero_p,
                 hero_i,
                 path,
-                want_all=spot.collect_ev,
+                want_all=spot.collect_ev or bool(self.calculation and self.calculation.refine),
                 response_lock=lock,
                 requested_size=spot.requested_size,
                 additions=additions,
+                alternatives=alternatives,
             )
 
         acts, equity, w, *_rest = evaluate()
         added = []
+        sizing_events = []
         first_pass = 0
-        if self.calculation and self.calculation.refine and not extra and len(spot.board) >= 4:
-            # Search only a free opening node. A single second solve contains
-            # every candidate, so final EVs share one opponent strategy.
-            bets = [(amt, value) for k, amt, _, value in acts if k in (3, 5)]
-            if bets:
-                pivot = max(bets, key=lambda item: item[1])[0]
-                bounds = [0.0, *[amt for amt, _ in bets], min(spot.stack, max(2 * spot.pot, 1.4 * pivot))]
-                i = bounds.index(pivot)
-                for other in (bounds[i - 1], bounds[i + 1]):
-                    new = round((pivot + other) / 2, 1)
-                    if 1 <= new < spot.stack and min(abs(new - x) for x in bounds) > 0.09:
-                        added.append(new / spot.pot)
-                if added:
-                    first_pass = _rest[-1]
-                    acts, equity, w, *_rest = evaluate(tuple(added))
+        if self.calculation and self.calculation.refine:
+            from .sizing import plan,joint_weights
+            def masses(pair):
+                return joint_weights(ranges[hero_p],ranges[1-hero_p],pair[hero_p],pair[1-hero_p])
+            initial=masses(weights); current=masses(_rest[:2])
+            reach=min(1.,sum(current)/max(1e-12,sum(initial))) if path else 1.
+            range_aggression=sum(sum(f*m for f,m in zip(row,current)) for act,row in zip(acts,_rest[3]) if act[0]>=3)/max(1e-12,sum(current))
+            picks,sizing_events=plan(acts,path,spot.pot,spot.stack,len(spot.board),reach,
+                                     max(len(ranges[0]),len(ranges[1])),self.flop_cards,spot.requested_size,
+                                     range_aggression=range_aggression)
+            if picks and getattr(solver_rs,"SOLVER_REVISION",0)>=9:
+                first_pass=_rest[-1]
+                # One re-solve; all candidates and the baseline options share its strategy.
+                acts,equity,w,*_rest=evaluate(alternatives=tuple(picks))
+                present=[amount for k,amount,_,_ in acts if k>=3]
+                for event in sizing_events:event.update(node_reach=reach,range_aggression=range_aggression)
+                for row in sizing_events:
+                    if row["status"]=="предложен" and not any(abs(row["total"]-x)<1e-6 for x in present):
+                        row.update(status="отклонён",reason="движок не включил размер в этот узел")
+                added=[x/spot.pot for x in picks if any(abs(x-v)<1e-6 for v in present)]
+            elif picks:
+                for row in sizing_events:
+                    if row["status"]=="предложен":row.update(status="отклонён",reason="нужен движок ревизии 9")
         actions = [ActionFreq(_KINDS[k], amt, f, ev) for k, amt, f, ev in acts]
         if len(spot.board) == 3 and sum(w) > 0:
             # Дерево торговли использует выборку, но для одной руки доступны все выходы.
@@ -613,9 +629,11 @@ class RustCFR:
             )
         gap = _rest[2]
         prof = self.calculation.profile if self.calculation else None
-        return SolverResult(actions, equity, ranges[1 - hero_p], list(w), name, _rest[-1],
+        result=SolverResult(actions, equity, ranges[1 - hero_p], list(w), name, _rest[-1],
                             gap if gap >= 0 else None, prof.tolerance * spot.pot if prof else None,
                             tuple(sorted(set(bet_sizes(spot.board, spot.pot, spot.stack, prof)).union(added))) if prof else (), by_hand)
+        result.sizing_events=sizing_events
+        return result
 
     def reach_after(self, board, oop, ip, w_oop, w_ip, pot, stack, path, lead=True):
         """Веса рук обоих игроков после того, как на улице сыграна линия `path` (по средней стратегии)."""

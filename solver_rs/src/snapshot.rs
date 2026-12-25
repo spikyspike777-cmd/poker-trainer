@@ -129,6 +129,7 @@ impl Snapshot {
                 observed: &observed,
                 raises: &self.raises,
                 requested: None,
+                focus:(0,0.,0.), alternatives:&[],
             },
         );
         if tree.nodes.len() != self.nodes.len()

@@ -114,7 +114,11 @@ def test_refine_preserves_original_bets_and_requested_size():
         "стартовая сеть"
         not in solver.configured(Calculation(mode="fast", warm_start=True, rake_pct=4)).solve(s).name
     )
-    assert "уточнение" not in extra.solve(replace(s, facing_bet=4, requested_size=None)).name
+    # Step 05 extends the formerly opening-only refinement to a response node.
+    facing=replace(s,facing_bet=4,requested_size=None)
+    basic=solver.solve(facing); expanded=extra.solve(facing)
+    assert {(a.kind,a.amount) for a in basic.actions} < {(a.kind,a.amount) for a in expanded.actions}
+    assert any(e["status"]=="предложен" for e in expanded.sizing_events)
 
 
 def test_replay_prices_no_double_conditioning_or_future_information():

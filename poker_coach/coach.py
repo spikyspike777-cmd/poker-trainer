@@ -52,6 +52,7 @@ class Analysis:
     close_decision: bool = False
     stop_reason: str = ""
     chance_diagnostics: dict = field(default_factory=dict)
+    sizing_events: list = field(default_factory=list)
     opponents: list[tuple[str, ranges.VillainRange]] = field(default_factory=list)
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
@@ -124,6 +125,18 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     fast=True — без цепочки решений прошлых улиц и с узкими диапазонами из чартов: в несколько раз
     быстрее и немного менее точно. Так считаются ходы ботов, чтобы стол не замирал.
     """
+    if state.requested_size is not None:
+        bounds=betting.from_state(state); to=state.requested_size
+        if not bounds.legal(to):
+            base=analyze(state.model_copy(update={"requested_size":None}),use_table,fast,heuristic=heuristic)
+            # Do not mutate a shared previously cached result.
+            from copy import copy
+            base=copy(base)
+            reason=(f"ниже минимума до {bounds.minimum:g} BB" if to<bounds.minimum else
+                    f"выше остатка до {bounds.maximum:g} BB" if to>bounds.maximum else "повышение не открыто")
+            base.sizing_events=[*base.sizing_events,dict(total=to,status="отклонён",reason=reason)]
+            base.reasons=[f"Запрошенный размер до {to:g} BB отклонён: {reason}. Базовое решение сохранено.",*base.reasons]
+            return base
     if fast:
         token = ranges.fast_mode.set(True)
         try:
@@ -715,6 +728,7 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
     a.iterations, a.gap_bb, a.converged = res.iterations, res.gap_bb, res.converged
     a.diagnostics = res.diagnostics(pot0)
     a.chance_diagnostics = dict(getattr(res,"chance_diagnostics",{}))
+    a.sizing_events=list(getattr(res,"sizing_events",[]))
     if a.chance_diagnostics:
         info=a.chance_diagnostics
         kind,total=info["leader"]
