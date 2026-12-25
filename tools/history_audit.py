@@ -16,7 +16,8 @@ def rm(state,ids):
     return state.model_copy(update={"history":[v for i,v in enumerate(state.history) if i not in ids],
                                    "history_amounts":[v for i,v in enumerate(state.history_amounts) if i not in ids]})
 def masks(s):
-    pre=dict(infer_line=True,preflop_actions=None,flop_start_pot=None,preflop_hero_paid=None)
+    from poker_coach.state import PreflopLine
+    pre=dict(infer_line=True,preflop_line=PreflopLine.HERO_OPEN_VILLAIN_CALL,preflop_actions=None,flop_start_pot=None,preflop_hero_paid=None)
     yield "префлоп",s.model_copy(update=pre)
     previous=[i for i,(street,actor,k) in enumerate(s.history) if street!=s.street]
     bet=next((i for i in previous if s.history[i][2] in ("bet","raise")),None)

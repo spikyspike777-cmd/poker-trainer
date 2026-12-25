@@ -187,8 +187,8 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
         return a
     state = betting.effective_hu(state)
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
-    prior = ranges.flop_ranges(state) if (state.infer_line and state.preflop_actions is None
-                                          and ranges.missing_history(state)) else None
+    missing_pre=bool(state.board and state.infer_line and state.preflop_actions is None and not state.extra_villains)
+    prior=(ranges.flop_ranges(state) if ranges.missing_history(state) else ranges.replay_fallback(state)) if missing_pre else None
     vr = ranges.villain_range(state, prior)
     fee = state.calculation.fee(state.pot + state.to_call) if board else 0
     a = Analysis(action="fold", villain=vr, spr=calc.spr(state.stack, state.pot),
@@ -630,7 +630,7 @@ CHECK_TO_AGGRESSOR = False      # игрок без позиции не став
 
 def _oop_can_lead(s: GameState) -> bool:
     """Игрок без позиции обычно чекает в того, кто ставил на прошлой улице, — убираем его ставку первым из дерева."""
-    if not CHECK_TO_AGGRESSOR:
+    if not CHECK_TO_AGGRESSOR or (s.infer_line and not s.preflop_actions):
         return True
     if s.to_call > 0 and s.in_position:
         return True                            # оппонент без позиции уже поставил первым

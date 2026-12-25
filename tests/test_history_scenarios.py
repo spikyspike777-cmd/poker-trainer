@@ -49,3 +49,12 @@ def test_import_exposes_only_earlier_known_facts():
     b=hh.parse_hand(raw.replace("[Js]","[7h]").replace("[Ts]","[Td]").replace("Villain: shows [4h 5h]","Villain: shows [9d 6c]"),state_only=True)
     x=next(d.state for d in a.decisions if d.street=="flop");y=next(d.state for d in b.decisions if d.street=="flop")
     assert x==y and x.flop_start_pot==8 and x.preflop_hero_paid==4
+
+def test_hidden_placeholder_cannot_change_public_preview():
+    s=state(hero_cards="Jh Jd",board="8h 4c 2s Kd",hero_pos="BB",villain_pos="BTN",pot=12,stack=40,
+            preflop_actions=None,infer_line=True,initial_hero_stack=None,
+            history=[("flop","hero","check"),("flop","villain","bet"),("flop","hero","call")],history_amounts=[0.,3.,0.])
+    from poker_coach.state import PreflopLine as L
+    q=s.model_copy(update={"preflop_line":L.VILLAIN_3BET_HERO_CALL})
+    a,b=coach.analyze(s,heuristic=True),coach.analyze(q,heuristic=True)
+    assert (a.action,a.amount,a.equity,a.villain.combos,a.villain.weights)==(b.action,b.amount,b.equity,b.villain.combos,b.villain.weights)

@@ -183,7 +183,16 @@ def explain(state,base,can_solve,solve,legal):
     note=reconstruct(state);base.history_scenarios=note
     note["question"]="Уточните прошлую улицу и итоговый размер ставки: это меняет диапазоны."
     note["status"]="Стандартный режим: совместимые гипотезы показаны, EV между ними не усреднялся."
-    if not can_solve or state.calculation.mode not in ("accurate","maximum") or len(note["scenarios"])<2:return base
+    if not can_solve or state.calculation.mode not in ("accurate","maximum") or not note["scenarios"]:return base
+    if len(note["scenarios"])==1 and note.get("other",0.)<=1e-10:
+        row=note["scenarios"][0]
+        if not row["approximate_range"]:
+            branch=solve(apply(state,row))
+            note["status"]="Условная оценка единственной совместимой линии в рассмотренной модели; факты и восстановленные действия разделены."
+            branch.history_scenarios=note;branch.reasons=[note["status"],*branch.reasons]
+            return branch
+        note["status"]="Для оставшейся гипотезы нет отдельного проверенного диапазона."
+        return base
     branches=[]
     for row in note["scenarios"]:
         if row["approximate_range"]:
