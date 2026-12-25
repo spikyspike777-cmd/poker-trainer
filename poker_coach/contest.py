@@ -81,6 +81,21 @@ def preflop_defense(pos, opener, band, scale):
     return np.array([key in keys for key in preflop_gto.ALL_KEYS])
 
 
+def public_prior(state):
+    """Approximate the shared pot per pair, retaining all known streets and prices."""
+    seats = state.contest.players
+    previous = max(0.0, state.pot - sum(p.bet for p in seats))
+    return state.model_copy(
+        update=dict(
+            pot=previous * 2 / sum(p.active for p in seats),
+            hero_invested=0.0,
+            to_call=0.0,
+            extra_villains=[],
+            contest=None,
+        )
+    )
+
+
 def player_range(state, player, index):
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     pos = player.pos if player.pos in POSITIONS else "UTG"
@@ -117,16 +132,41 @@ def player_range(state, player, index):
             contest=None,
         )
     )
-    prior = None
-    if sub.infer_line and ranges.missing_history(sub):
-        # The line prior is calibrated for two players before current bets.
-        seats = state.contest.players
-        previous = max(0.0, state.pot - sum(p.bet for p in seats))
-        shared = previous * 2 / sum(p.active for p in seats)
-        prior = ranges.flop_ranges(
-            sub.model_copy(update={"pot": shared, "to_call": 0.0, "hero_invested": 0.0})
+    from .solver.evidence import update, tilt
+
+    seats = state.contest.players
+    previous = max(0.0, state.pot - sum(p.bet for p in seats))
+    prior = ranges.flop_ranges(
+        public_prior(state).model_copy(update=dict(villain_pos=pos, villain_adj=adj, preflop_line=line))
+    )
+    if prior:
+        hands, mass = prior[2:]
+        high = max(p.bet for p in seats if p.active)
+        implied = None
+        if player.bet > state.hero_invested and player.bet == high:
+            implied = ("bet", player.bet / max(0.1, previous))
+        weights = update(
+            state,
+            actor,
+            hands,
+            mass,
+            current=True,
+            bluffs=adj.bluff_scale if adj else 1.0,
+            ip=not sub.in_position,
+            implied=implied,
         )
-    vr = ranges.villain_range(sub, prior)
+        weights = tilt(board, hands, weights, state.calculation.range_tilt)
+        keep = calc.live_combos(hands, hero)
+        by_hand = dict(zip(hands, weights))
+        vr = ranges.VillainRange(
+            keep,
+            "оценка по действиям и размерам ставок",
+            len(hands) / 13.26,
+            bool(actions or implied),
+            [by_hand[h] for h in keep],
+        )
+    else:
+        vr = ranges.villain_range(sub)
     if vr is None:
         raise ValueError(f"Уточните диапазон игрока {player.name}")
     return vr
@@ -195,6 +235,27 @@ def settle(totals, eligible, dead, scores, fee):
     return awards
 
 
+def knockout_value(final, totals, eligible, scores, bounties):
+    """50% paid immediately, remaining bounty pool valued by chip fraction."""
+    direct = np.zeros(len(final))
+    future = np.full(len(final), float(sum(bounties)))
+    for i, bounty in enumerate(bounties):
+        if not bounty:
+            continue
+        busted = final[:, i] <= 1e-7
+        winners = [j for j in eligible if totals[j] >= totals[i] - 1e-7]
+        if not winners or not np.any(busted):
+            continue
+        future[busted] -= 0.5 * bounty
+        if 0 in winners:
+            ranks = scores[:, winners]
+            best = ranks.max(axis=1)
+            mask = busted & (scores[:, 0] == best)
+            ties = (ranks == best[:, None]).sum(axis=1)
+            direct[mask] += 0.5 * bounty / ties[mask]
+    return direct + future * final[:, 0] / final.sum(axis=1)
+
+
 def estimate(state, a, preview=False):
     """Compare actions using paired samples. Opponents decide before the runout is exposed."""
     table = state.contest
@@ -217,14 +278,15 @@ def estimate(state, a, preview=False):
         board
         and use_cfr
         and not preview
-        and len(players) > 2
-        and not table.payouts
+        and (len(players) > 2 or table.payouts)
         and sum(p.stack > 0 for p in players) > 1
     ):
         from .solver.rust_cfr import solver_rs
         from .solver import multiway
 
-        if hasattr(solver_rs, "multiway"):
+        if table.payouts and getattr(solver_rs, "SOLVER_REVISION", 0) < 7:
+            fallback = "Для многоуличного ICM нужна ревизия 7 расширения Rust."
+        elif hasattr(solver_rs, "multiway"):
             try:
                 return multiway.solve(state, a, players, list(candidates(state, players, high)), n)
             except ValueError as exc:
@@ -258,6 +320,7 @@ def estimate(state, a, preview=False):
     initial = tuple(p.stack + p.bet + p.prior for p in players + inactive)
     starting = tuple(stack + p.ante_paid for stack, p in zip(initial, players + inactive))
     prizes = table.payouts
+    bounty=[p.bounty for p in players+inactive] if prizes else []
     fee = (lambda pot: 0.0) if table.tournament or not board else state.calculation.fee
 
     @lru_cache(maxsize=8192)
@@ -312,12 +375,13 @@ def estimate(state, a, preview=False):
             chip[sample] = awards[:, 0] - costs[0]
             if prizes:
                 final = np.maximum(0.0, np.round(awards + np.array(initial) - np.array(totals), 7))
+                bonus=knockout_value(final,totals,eligible,scores[sample],bounty) if any(bounty) else 0.
                 # ICM is symmetric in live opponents. Keep identities only for
                 # simultaneous eliminations where initial stacks break ties.
                 if not folded and hero.stack > costs[0]:
                     final[:, 1:].sort(axis=1)
                 unique, reverse = np.unique(final, axis=0, return_inverse=True)
-                payout[sample] = np.array([prize(tuple(v)) for v in unique])[reverse.reshape(-1)]
+                payout[sample] = np.array([prize(tuple(v)) for v in unique])[reverse.reshape(-1)] + bonus
         rows.append((kind, to, chip, payout if prizes else chip))
     best = max(rows, key=lambda r: r[3].mean())
     a.action = best[0]
@@ -359,6 +423,9 @@ def estimate(state, a, preview=False):
         "Модель одного решения. Ответы соперников — фолд или колл, затем вскрытие без новых ставок. "
         "Учитываются разные стеки и побочные банки."
     )
+    if any(bounty):
+        a.source += " · PKO"
+        a.reasons.append("PKO · 50% баунти сразу, будущие баунти оценены пропорционально фишкам.")
     if fallback:
         a.reasons.append(fallback)
     if not board:

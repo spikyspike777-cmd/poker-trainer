@@ -30,6 +30,14 @@ class Calculation(BaseModel):
     model_config = ConfigDict(frozen=True, allow_inf_nan=False)
     mode: Mode = "standard"
     extended: bool = False
+    algorithm: Literal["auto", "plus", "dcfr"] = "auto"
+    adaptive: bool = False
+    progressive: bool = False
+    gpu: bool = False
+    warm_start: bool = False
+    refine: bool = False
+    range_sensitivity: bool = False
+    range_tilt: float = Field(0.0, ge=-1, le=1)
     multiway_cfr: bool = False
     turn_net: bool = False
     disk_cache: bool = False

@@ -58,7 +58,7 @@ def fresh(n=6, previous=None):
     dealer = 0
     if previous:
         for i, s in enumerate(previous["seats"][:n]):
-            seats[i].update(name=s["name"], stack=s["stack"])
+            seats[i].update(name=s["name"], stack=s["stack"],bounty=s.get("bounty",0.))
             if s["pos"] == "BTN":
                 dealer = (i + 1) % n
         t.update(hero=previous["hero"] % n, villain=previous["villain"] % n, blind=previous["blind"])
@@ -466,6 +466,7 @@ def contest(t, order):
                 active=p["active"],
                 prior=prior,
                 ante_paid=paid if i == ante_seat else 0.0,
+                bounty=p.get("bounty",0.) if t.get("payouts") else 0.,
             )
         )
     if sum(p.bet + p.prior for p in seats) > t["pot"] + 1e-5:

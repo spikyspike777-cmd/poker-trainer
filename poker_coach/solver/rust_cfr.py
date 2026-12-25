@@ -6,7 +6,11 @@
 from __future__ import annotations
 
 import random
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore
 from copy import copy
+from array import array
+from itertools import combinations
 from functools import lru_cache
 
 import eval7
@@ -23,6 +27,22 @@ try:
 except ImportError:                      # расширение не собрано
     solver_rs = None
 
+_background = ThreadPoolExecutor(max_workers=1, thread_name_prefix="river")
+_idle = BoundedSemaphore(1)
+
+
+def _prefetch(task):
+    """Allow one speculative river solve across the application, never queue stale work."""
+    if not _idle.acquire(blocking=False):
+        return
+    try:
+        job = _background.submit(task)
+    except RuntimeError:
+        _idle.release()
+        return
+    job.add_done_callback(lambda _: _idle.release())
+
+
 @lru_cache(maxsize=1)
 def _bundled_turn_net():
     from .. import valuenet
@@ -36,6 +56,46 @@ CHECK, CALL, BET = (1, 0.0), (2, 0.0), 3
 
 def _idx(card: eval7.Card) -> int:
     return card.rank * 4 + card.suit
+
+
+@lru_cache(maxsize=12)
+def _runouts(board):
+    deck = [c for c in eval7.Deck().cards if c not in board]
+    return [(x, y, [*board, x, y]) for x, y in combinations(deck, 2)]
+
+
+@lru_cache(maxsize=5000)
+def _rank_vector(board, hand):
+    a, b = hand
+    return array(
+        "I",
+        (0 if x in hand or y in hand else eval7.evaluate([a, b, *full]) for x, y, full in _runouts(board)),
+    )
+
+
+def _flop_edges(board, ranges, gpu=False):
+    # Relabel suits consistently across public cards and both ranges. This
+    # allows equivalent boards to reuse cached rank vectors without changing
+    # the caller's ordering of hands or the original card-removal constraints.
+    deck = eval7.Deck().cards
+    order = sorted(
+        range(4),
+        key=lambda s: tuple(sorted((c.rank for c in board if c.suit == s), reverse=True)),
+        reverse=True,
+    )
+
+    def canonical(cards):
+        return tuple(sorted((deck[4 * c.rank + order.index(c.suit)] for c in cards), key=_idx))
+
+    public = canonical(board)
+    left, right = ([_rank_vector(public, canonical(hand)) for hand in side] for side in ranges)
+    if gpu:
+        from .accelerate import cuda_edges
+
+        edges = cuda_edges(left, right)
+        if edges is not None:
+            return edges
+    return solver_rs.flop_edges(left, right)
 
 
 def _spread(cards, k: int, offset: int):
@@ -95,9 +155,12 @@ class RustCFR:
         # Keep the low-level constructor compatible with RiverCFR and old benchmarks.
         self.alternate = False
         self.quadratic = None
+        self.dcfr = False
+        self.exact_flop = False
         self.max_raises = max_raises
         self.river_raises = None
         self._cache: dict = {}
+        self._policies: dict = {}
         self.calculation = None
 
     @classmethod
@@ -125,6 +188,7 @@ class RustCFR:
             solver.solve_flop = self.solve_flop
             solver.value_net = self.value_net
             solver._cache = self._cache
+            solver._policies = self._policies
         else:
             solver = copy(self)
         solver.calculation = settings
@@ -143,7 +207,7 @@ class RustCFR:
 
     # ---------- раскладка продолжений борда ----------
 
-    def _layout(self, board):
+    def _layout(self, board, draws=None):
         """-> (полные борды для вскрытий, карты выходов, что дальше, веса, что после текущей улицы)."""
         deck = [c for c in eval7.Deck().cards if c not in board]
         if len(board) == 5:
@@ -155,7 +219,7 @@ class RustCFR:
         rng = random.Random(seed + (str(self.flop_seed) if self.flop_seed else ""))
         if self.flop_cards < 1:
             raise ValueError("Нужна хотя бы одна карта продолжения")
-        k = min(self.flop_cards, len(deck))
+        k = min(draws if draws is not None else self.flop_cards, len(deck))
 
         def pick(cards, off):
             count = min(k, len(cards))
@@ -179,6 +243,35 @@ class RustCFR:
             shows += [board + [t, r] for r in rivers]
         return shows, cards, nexts, weights, -1
 
+    def _discount(self, street):
+        if getattr(solver_rs, "SOLVER_REVISION", 0) < 7:
+            return False
+        if not self.calculation:
+            return self.dcfr
+        cfg = self.calculation
+        return cfg.algorithm == "dcfr" or (cfg.algorithm == "auto" and street in (4, 5))
+
+    def _control(self, street):
+        return (
+            street == 3
+            and self.flop_cards < 48
+            and hasattr(solver_rs, "flop_edges")
+            and (self.exact_flop or (self.calculation and self.calculation.mode != "fast"))
+        )
+
+    def _warm(self, street):
+        if not (
+            street == 5
+            and self.calculation
+            and self.calculation.warm_start
+            and not self.calculation.rake_pct
+            and getattr(solver_rs, "SOLVER_REVISION", 0) >= 7
+        ):
+            return False
+        from .warm import MODEL
+
+        return MODEL.exists()
+
     def _network(self, street):
         cfg = self.calculation
         if street != 4 or (cfg and cfg.rake_pct):
@@ -188,7 +281,7 @@ class RustCFR:
         return _bundled_turn_net() if cfg and cfg.turn_net else None
 
     def _run(self, board, ranges, weights, pot, stack, extra, lead, hero_p, hero_i, path, want_reach=False,
-             want_expl=False, want_all=False, response_lock=None, requested_size=None):
+             want_expl=False, want_all=False, response_lock=None, requested_size=None, additions=()):
         board = list(board)
         n = len(board)
         if n == 5:
@@ -234,14 +327,76 @@ class RustCFR:
                         deeper_sizes[1] = [0.5, 1.25]
                 elif maximum and width <= 240:
                     deeper_sizes[0] = [0.33, 0.75]
-        key = (tuple(board), tuple(ranges[0]), tuple(ranges[1]), tuple(weights[0]), tuple(weights[1]),
-               pot, stack, extra, lead, hero_p, hero_i, tuple(path), want_reach, want_expl, want_all, iters,
-               self.flop_cards, self.flop_sampling, self.flop_seed, self.alternate, self.quadratic, id(net), response_lock,
-               tuple(sizes), raises, tolerance, rake, requested_size, root_raise, tuple(map(tuple, deeper_sizes)), tuple(deeper_raise), self.raise_mult)
+        if additions:
+            sizes = sorted(set(sizes).union(additions))
+        draws = 18 if n == 3 and settings and settings.mode == "maximum" and width <= 90 else self.flop_cards
+        warm = self._warm(n)
+        native7 = getattr(solver_rs, "SOLVER_REVISION", 0) >= 7
+        control = bool(self._control(n))
+        dcfr = self._discount(n)
+        adaptive = bool(native7 and settings and settings.adaptive and tolerance > 0)
+        gpu = bool(control and settings and settings.gpu)
+        tree_key = (
+            warm,
+            dcfr,
+            adaptive,
+            control,
+            gpu,
+            tuple(board),
+            tuple(ranges[0]),
+            tuple(ranges[1]),
+            tuple(weights[0]),
+            tuple(weights[1]),
+            pot,
+            stack,
+            lead,
+            iters,
+            draws,
+            self.flop_sampling,
+            self.flop_seed,
+            self.alternate,
+            self.quadratic,
+            id(net),
+            response_lock,
+            tuple(sizes),
+            raises,
+            tolerance,
+            rake,
+            requested_size,
+            root_raise,
+            tuple(map(tuple, deeper_sizes)),
+            tuple(deeper_raise),
+            self.raise_mult,
+        )
+        key = (tree_key, extra, hero_p, hero_i, tuple(path), want_reach, want_expl, want_all)
+        predict = bool(
+            settings
+            and settings.progressive
+            and n == 5
+            and not path
+            and not extra
+            and hero_p == 0
+            and not want_reach
+            and not additions
+            and not settings.refine
+            and not settings.range_tilt
+        )
+        reusable = (
+            (n < 5 or predict)
+            and hasattr(solver_rs, "Snapshot")
+            and not requested_size
+            and not response_lock
+            and not want_expl
+        )
+        if reusable and want_reach:
+            saved = self._policies.get(tree_key)
+            reaches = saved.reach(path) if saved else None
+            if reaches is not None:
+                return ([], 0.0, [], *reaches, -1.0, [], [], [], [], 0)
         result = self._cache.get(key)
         if result is not None:
             return result
-        shows, cards, nexts, dweights, root_next = self._layout(board)
+        shows, cards, nexts, dweights, root_next = self._layout(board,draws)
         base = set(board)
         strengths = [[[0 if (set(h) & (set(full) - base)) else eval7.evaluate(list(h) + full) for h in r]
                       for full in shows] for r in ranges]
@@ -249,13 +404,79 @@ class RustCFR:
             root_next = -1000
         if len(self._cache) > 200:
             self._cache.clear()
+        opts = {}
+        if native7:
+            opts = dict(
+                dcfr=dcfr, adaptive=adaptive, edges=_flop_edges(board, ranges, gpu) if control else None
+            )
+        if reusable:
+            opts["snapshot"] = solver_rs.Snapshot()
+        if warm:
+            from .warm import policy
+
+            opts["warm"] = policy(board, ranges, weights, stack / pot)
         result = solver_rs.solve(
-            [(_idx(a), _idx(b)) for a, b in ranges[0]], [(_idx(a), _idx(b)) for a, b in ranges[1]],
-            [float(w) for w in weights[0]], [float(w) for w in weights[1]], strengths[0], strengths[1],
-            cards, nexts, dweights, root_next, float(pot), float(stack), sizes, root_raise,
-            deeper_sizes, deeper_raise, self.raise_mult, float(extra), lead, iters, hero_p, hero_i,
-            [(int(k), float(a)) for k, a in path], want_reach, want_expl, want_all, self.alternate,
-            [_idx(c) for c in board], False, net, self.quadratic, response_lock, rake, tolerance, list(raises), requested_size)
+            [(_idx(a), _idx(b)) for a, b in ranges[0]],
+            [(_idx(a), _idx(b)) for a, b in ranges[1]],
+            [float(w) for w in weights[0]],
+            [float(w) for w in weights[1]],
+            strengths[0],
+            strengths[1],
+            cards,
+            nexts,
+            dweights,
+            root_next,
+            float(pot),
+            float(stack),
+            sizes,
+            root_raise,
+            deeper_sizes,
+            deeper_raise,
+            self.raise_mult,
+            float(extra),
+            lead,
+            iters,
+            hero_p,
+            hero_i,
+            [(int(k), float(a)) for k, a in path],
+            want_reach,
+            want_expl,
+            want_all,
+            self.alternate,
+            [_idx(c) for c in board],
+            False,
+            net,
+            self.quadratic,
+            response_lock,
+            rake,
+            tolerance,
+            list(raises),
+            requested_size,
+            **opts,
+        )
+        if reusable and predict:
+            hero = set(ranges[hero_p][hero_i])
+            bet = opts["snapshot"].next_bet([hero.isdisjoint(h) for h in ranges[1]])
+            if bet:
+                _prefetch(
+                    lambda: self._run(
+                        board,
+                        ranges,
+                        weights,
+                        pot,
+                        stack,
+                        bet,
+                        lead,
+                        hero_p,
+                        hero_i,
+                        [CHECK, (BET, bet)],
+                        want_all=want_all,
+                    )
+                )
+        elif reusable:
+            if len(self._policies) >= 4:
+                self._policies.pop(next(iter(self._policies)), None)
+            self._policies[tree_key] = opts["snapshot"]
         self._cache[key] = result
         return result
 
@@ -293,12 +514,48 @@ class RustCFR:
             if getattr(solver_rs, "SOLVER_REVISION", 0) < 4:
                 raise RuntimeError("Для ограничений стратегии пересоберите solver_rs")
             lock = (1 - hero_p, spot.response_bias)
-        acts, equity, w, *_rest = self._run(spot.board, ranges, weights, spot.pot, spot.stack, extra,
-                                              spot.oop_can_lead, hero_p, hero_i, path, want_all=spot.collect_ev, response_lock=lock, requested_size=spot.requested_size)
+
+        def evaluate(additions=()):
+            return self._run(
+                spot.board,
+                ranges,
+                weights,
+                spot.pot,
+                spot.stack,
+                extra,
+                spot.oop_can_lead,
+                hero_p,
+                hero_i,
+                path,
+                want_all=spot.collect_ev,
+                response_lock=lock,
+                requested_size=spot.requested_size,
+                additions=additions,
+            )
+
+        acts, equity, w, *_rest = evaluate()
+        added = []
+        first_pass = 0
+        if self.calculation and self.calculation.refine and not extra and len(spot.board) >= 4:
+            # Search only a free opening node. A single second solve contains
+            # every candidate, so final EVs share one opponent strategy.
+            bets = [(amt, value) for k, amt, _, value in acts if k in (3, 5)]
+            if bets:
+                pivot = max(bets, key=lambda item: item[1])[0]
+                bounds = [0.0, *[amt for amt, _ in bets], min(spot.stack, max(2 * spot.pot, 1.4 * pivot))]
+                i = bounds.index(pivot)
+                for other in (bounds[i - 1], bounds[i + 1]):
+                    new = round((pivot + other) / 2, 1)
+                    if 1 <= new < spot.stack and min(abs(new - x) for x in bounds) > 0.09:
+                        added.append(new / spot.pot)
+                if added:
+                    first_pass = _rest[-1]
+                    acts, equity, w, *_rest = evaluate(tuple(added))
         actions = [ActionFreq(_KINDS[k], amt, f, ev) for k, amt, f, ev in acts]
         if len(spot.board) == 3 and sum(w) > 0:
             # Дерево торговли использует выборку, но для одной руки доступны все выходы.
-            equity = equity_vs_range(list(spot.hero), ranges[1 - hero_p], spot.board, weights=w)
+            if not self._control(3):
+                equity = equity_vs_range(list(spot.hero), ranges[1 - hero_p], spot.board, weights=w)
             if {a.kind for a in actions} == {"fold", "call"}:
                 fold, call = sorted(actions, key=lambda a: a.kind == "call")
                 if abs(call.amount - spot.stack) < 1e-8:
@@ -311,7 +568,15 @@ class RustCFR:
                         fold.freq = 1 - call.freq
         if sum(w) <= 0:
             raise ValueError("После исключения блокеров у линии нет положительного веса")
-        name = self.name + (" · ограничение ответов соперника" if lock else "")
+        name = self.name.replace("CFR+", "DCFR") if self._discount(len(spot.board)) else self.name
+        if lock:
+            name += " · ограничение ответов соперника"
+        if self._control(len(spot.board)):
+            name += " · точная оценка вскрытия"
+        if self._warm(len(spot.board)):
+            name += " · стартовая сеть"
+        if added:
+            name += f" · уточнение ставок после {first_pass} ит."
         if self._network(len(spot.board)) is not None:
             name += " с нейросетевой оценкой ривера"
         by_hand = {}
@@ -323,7 +588,7 @@ class RustCFR:
         prof = self.calculation.profile if self.calculation else None
         return SolverResult(actions, equity, ranges[1 - hero_p], list(w), name, _rest[-1],
                             gap if gap >= 0 else None, prof.tolerance * spot.pot if prof else None,
-                            bet_sizes(spot.board, spot.pot, spot.stack, prof) if prof else (), by_hand)
+                            tuple(sorted(set(bet_sizes(spot.board, spot.pot, spot.stack, prof)).union(added))) if prof else (), by_hand)
 
     def reach_after(self, board, oop, ip, w_oop, w_ip, pot, stack, path, lead=True):
         """Веса рук обоих игроков после того, как на улице сыграна линия `path` (по средней стратегии)."""

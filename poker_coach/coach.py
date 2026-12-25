@@ -77,6 +77,35 @@ def matches(a: Analysis, kind: str) -> bool:
     return _group(kind) == _group(a.action)
 
 
+def intermediate(state):
+    """Cheap solver pass for an interactive preview. Never persist as the final result."""
+    cfg = state.calculation
+    if not (cfg.progressive and state.board and cfg.mode != "fast"):
+        return None
+    local = cfg.model_copy(
+        update=dict(
+            mode="fast",
+            adaptive=False,
+            extended=False,
+            refine=False,
+            progressive=False,
+            sensitivity=False,
+            range_sensitivity=False,
+            disk_cache=False,
+            multiway_cfr=cfg.multiway_cfr or cfg.mode in ("accurate", "maximum"),
+        )
+    )
+    try:
+        result = analyze(state.model_copy(update={"calculation": local}))
+    except ValueError:
+        return None
+    if not result.all_actions:
+        return None
+    result.diagnostics = "Предварительный расчёт · уточняю EV…"
+    result.converged = None
+    return result
+
+
 def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heuristic: bool = False) -> Analysis:
     """Совет для ситуации.
 
@@ -88,16 +117,20 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     if fast:
         token = ranges.fast_mode.set(True)
         try:
-            settings = state.calculation.model_copy(update={"mode": "fast", "extended": False, "disk_cache":False, "sensitivity":False,"multiway_cfr":False,"turn_net":False})
+            from .calculation import Calculation
+
+            settings = Calculation(
+                mode="fast", rake_pct=state.calculation.rake_pct, cap_bb=state.calculation.cap_bb
+            )
             return analyze(state.model_copy(update={"calculation": settings}), use_table, heuristic=heuristic)
         finally:
             ranges.fast_mode.reset(token)
     cfg = state.calculation
-    if not heuristic and (state.board or state.contest) and (cfg.sensitivity or cfg.disk_cache):
+    if not heuristic and (state.board or state.contest) and (cfg.sensitivity or cfg.range_sensitivity or cfg.disk_cache):
         from .solver import storage, sensitivity
 
         def compute(query):
-            local = cfg.model_copy(update={"sensitivity": False, "disk_cache": False})
+            local = query.calculation.model_copy(update={"sensitivity":False,"range_sensitivity":False,"disk_cache":False})
             return analyze(query.model_copy(update={"calculation": local}), use_table)
 
         def run(query):
@@ -106,7 +139,7 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             return compute(query)
 
         base = run(state)
-        if cfg.sensitivity and base.all_actions:
+        if (cfg.sensitivity or cfg.range_sensitivity) and base.all_actions:
             return sensitivity.check(state, base, run)
         return base
     if state.contest is not None:
@@ -569,10 +602,18 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
     chained = solved is not None
     if not chained and ranges.missing_history(s):
         solved = prior or ranges.flop_ranges(s)  # без прошлых улиц — взвешенный префлоп-диапазон
+    partial = False
+    if not solved and s.history and not ranges.fast_mode.get():
+        solved = ranges.replay_fallback(s)
+        partial = solved is not None
     if solved:
         h_range, h_w, v_range, v_w = solved
     else:
         h_range, h_w, v_range, v_w = ranges.hero_range(s), None, ranges.villain_start(s), None
+    if s.calculation.range_tilt:
+        from .solver.evidence import tilt
+
+        v_w = tilt(board, v_range, v_w, s.calculation.range_tilt)
     lead = _oop_can_lead(s) or bool(path and path[0][0] == 3)
     spot = Spot(
         hero=tuple(hero),
@@ -650,13 +691,23 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
             "Предполагаемые линии префлопа · "
             + " · ".join(f"{labels[k]} {w:.0%}" for k, w in ranges.line_weights(s).items() if w >= 0.005)
         )
-    if solved and not chained and len(board) > 3:
+    if partial:
+        r.append(
+            "История неполная. Веса рук обновлены по действиям и известным размерам ставок на прошлых улицах."
+        )
+    elif solved and not chained and len(board) > 3:
         r.append("Без истории веса рук на прошлых улицах оценены по росту банка, силе рук и дро.")
+    ranked = sorted((x.ev for x in res.actions), reverse=True)
+    if len(ranked) > 1:
+        margin = ranked[0] - ranked[1]
+        if margin < 0.01 * pot0:
+            r.insert(1, f"Два лучших хода близки по EV. Разница {margin:.3f} BB, меньше 1% банка.")
     a.reasons = r
     budget = " · лимит ×2" if s.calculation.extended else ""
     a.source = f"{res.name} · {s.calculation.profile.title}{budget} · {a.diagnostics} · диапазоны — " + (
         "из решения солвером прошлых улиц"
         if chained
+        else "вероятностная оценка по неполной истории" if partial
         else "оценка без истории"
         if solved and (prior or len(board) > 3)
         else "взвешенные префлоп-диапазоны"

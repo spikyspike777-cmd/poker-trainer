@@ -150,7 +150,7 @@ def inspect(parent, a, initial_key=None):
             )
             + (
                 " Частоты относятся к группе похожих рук. EV рассчитано для ваших карт."
-                if a.has_frequencies and a.source.startswith("Мультивей · MCCFR+")
+                if a.has_frequencies and "MCCFR+" in a.source
                 else ""
             )
             + (" Модель фолда и колла без дальнейших ставок." if a.modeled else ""),
@@ -190,7 +190,7 @@ class TournamentFields(QWidget):
         self.post = QCheckBox("Выставить анте BB и блайнды 0,5 / 1")
         form.addRow(self.post)
         self.note = label(
-            "В готовой раздаче анте уже входит в банк. Для ICM укажите все оставшиеся стеки, включая игроков в пасе.",
+            "В готовой раздаче анте уже входит в банк. Для ICM укажите все оставшиеся стеки, включая игроков в пасе. Для PKO укажите баунти в единицах выплат. Выплата за выбивание составляет 50%.",
             "caption",
             wrap=True,
         )
@@ -249,7 +249,7 @@ def edit_table(tab):
     col.addLayout(row)
     grid = QGridLayout()
     col.addLayout(grid)
-    for j, t in enumerate(("Место", "Позиция", "Стек, BB", "На улице", "Ранее, BB", "В игре")):
+    for j, t in enumerate(("Место", "Позиция", "Стек, BB", "На улице", "Ранее, BB", "В игре","Баунти PKO")):
         grid.addWidget(label(t, "caption"), 0, j)
     positions = ["UTG", "UTG+1", "UTG+2", "LJ", "HJ", "CO", "BTN", "SB", "BB"]
 
@@ -273,7 +273,7 @@ def edit_table(tab):
                 pos.setCurrentText(used[i])
         stack = tab.stack.value() / bb if not i else p.stack if p else 100.0
         bet = p.bet if p else tab.to_call.value() / bb if i == 1 else 0.0
-        cells = (QLabel(name), pos, amount(stack), amount(bet), amount(p.prior if p else 0.0), active)
+        cells = (QLabel(name), pos, amount(stack), amount(bet), amount(p.prior if p else 0.0), active,amount(p.bounty if p else 0.))
         cells[0].setTextFormat(Qt.TextFormat.PlainText)
         cells[0].setMaximumWidth(110)
         rows.append(cells)
@@ -284,8 +284,11 @@ def edit_table(tab):
         for i, cells in enumerate(rows):
             for cell in cells:
                 cell.setVisible(i < n)
+            cells[-1].setVisible(i < n and fields.mode.currentIndex() == 2)
+        grid.itemAtPosition(0, 6).widget().setVisible(fields.mode.currentIndex() == 2)
         d.adjustSize()
 
+    fields.mode.currentIndexChanged.connect(lambda _:resize(int(count.currentText())))
     count.currentIndexChanged.connect(lambda i: resize(i + 2))
     resize(int(count.currentText()))
     col.addWidget(
@@ -311,9 +314,10 @@ def edit_table(tab):
                     stack=stack.value(),
                     bet=bet.value(),
                     prior=prior.value(),
+                    bounty=bounty.value() if fields.mode.currentIndex()==2 else 0.,
                     active=active.isChecked(),
                 )
-                for name, pos, stack, bet, prior, active in rows[: int(count.currentText())]
+                for name, pos, stack, bet, prior, active,bounty in rows[: int(count.currentText())]
             ]
             if len(set(p.pos for p in players)) != len(players):
                 raise ValueError("У каждого игрока должна быть своя позиция")

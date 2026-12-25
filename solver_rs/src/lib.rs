@@ -8,6 +8,9 @@
 //! вычитаются через суммы «по карте».
 
 mod multiway;
+mod prizes;
+mod snapshot;
+mod flop;
 use pyo3::prelude::*;
 use rayon::prelude::*;
 
@@ -298,6 +301,8 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 
 /// Неизменяемая часть задачи.
 struct Ctx {
+    dcfr: bool,
+    control: Option<flop::Control>,
     rake: (f64, f64),
     root_raises: Vec<f64>,
     requested: Option<(f64, f64)>,
@@ -400,6 +405,11 @@ impl Ctx {
                     leaf_of[id] = kids.len();
                     let c = nd.c[0];
                     let rest = (stack - c).max(0.0);
+                    // Exact flop checkdowns need no child trees.
+                    if root && self.control.is_some() && (rest <= 1e-9 || deeper.iter().all(|cfg| cfg.sizes.is_empty())) {
+                        kids.push(vec![]);
+                        continue;
+                    }
                     if by_net && rest > 1e-9 {
                         kids.push(vec![]); // этот лист оценит сеть; олл-ины считаются точно, перебором карт
                         continue;
@@ -719,6 +729,16 @@ impl Ctx {
         if self.deals[d].cards.len() + st.board.len() < 52 { (st.tree.pot - self.fee(st.tree.pot)) * 0.5 } else { 0.0 }
     }
 
+    fn correct(&self, out: &mut [f64], seat: usize, reach: &[f64], pot: f64, paid: f64, terminal: bool) {
+        let net = pot + 2. * paid - self.fee(pot + 2. * paid);
+        if terminal {
+            for (u, mass) in out.iter_mut().zip(self.compat(seat, reach)) {
+                *u = (net * 0.5 - paid) * mass;
+            }
+        }
+        if let Some(cv) = &self.control { cv.add(out, seat, reach, net, terminal); }
+    }
+
     /// Один проход CFR+. iter == 0 — только оценка по средней стратегии, без обновления.
     /// upd — чьи сожаления обновляем на этом проходе (0 или 1; 2 — обоих).
     fn cfr(&self, st: &mut Street, node: usize, r0: &[f64], r1: &[f64], iter: usize, upd: usize) -> Util {
@@ -734,7 +754,15 @@ impl Ctx {
                     Next::Deal(d) => {
                         let leaf = st.leaf_of[node];
                         let baseline = self.baseline(st, d);
-                        self.chance(&mut st.kids[leaf], d, c[0], baseline, r0, r1, iter, upd)
+                        let terminal = st.kids[leaf].is_empty();
+                        let (mut a, mut b) = if terminal {
+                            (vec![0.; self.n(0)], vec![0.; self.n(1)])
+                        } else { self.chance(&mut st.kids[leaf], d, c[0], baseline, r0, r1, iter, upd) };
+                        if d == 0 && self.control.is_some() {
+                            self.correct(&mut a, 0, r1, pot, c[0], terminal);
+                            self.correct(&mut b, 1, r0, pot, c[0], terminal);
+                        }
+                        (a,b)
                     }
                     Next::Net(d) => {
                         let leaf = st.leaf_of[node];
@@ -800,7 +828,10 @@ impl Ctx {
             }
         }
         if iter > 0 && (upd == 2 || upd == player) {
-            let w = if self.quadratic { (iter * iter) as f64 } else { iter as f64 }; // вес итерации в средней стратегии
+            let t = iter as f64;
+            let power = t * t.sqrt();
+            let discount = power / (power + 1.);
+            let w = if self.quadratic || self.dcfr { t * t } else { t }; // вес итерации в средней стратегии
             for h in 0..n_me {
                 for a in 0..n_acts {
                     let i = h * n_acts + a;
@@ -809,7 +840,12 @@ impl Ctx {
                         Some((k, m)) => (1.0 - m) * utils[a][h] + m * utils[k][h],
                         None => utils[a][h],
                     };
-                    st.store.regret[node][i] = (st.store.regret[node][i] + deviation - mine[h]).max(0.0);
+                    let regret = st.store.regret[node][i] + deviation - mine[h];
+                    // DCFR(1.5, 0, 2). Keep negative regrets, discount by
+                    // sign after each update. Regret matching reads only positives.
+                    st.store.regret[node][i] = if self.dcfr {
+                        regret * if regret > 0. { discount } else { 0.5 }
+                    } else { regret.max(0.) };
                     st.store.ssum[node][i] += w * reach_me[h] * strat[i];
                 }
             }
@@ -863,6 +899,9 @@ impl Ctx {
                         for (x, y) in out.iter_mut().zip(v) {
                             *x += y;
                         }
+                    }
+                    if d == 0 && self.control.is_some() {
+                        self.correct(&mut out, br, r_opp, pot, nd.c[0], kids.is_empty());
                     }
                     out
                 }
@@ -993,7 +1032,7 @@ type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64,
                     pot, stack, sizes, root_raises, deeper_sizes, deeper_raises, raise_mult, extra_bet, oop_can_lead,
                     iterations, hero_player, hero_index, path, want_reach, want_expl, want_all, alternate, board,
                     want_values, net=None, quadratic=None, response_lock=None, rake=None,
-                    tolerance=0.0, raise_options=None, requested_size=None))]
+                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None))]
 #[allow(clippy::too_many_arguments)]
 fn solve(
     py: Python<'_>,
@@ -1033,6 +1072,11 @@ fn solve(
     tolerance: f64,
     raise_options: Option<Vec<f64>>,
     requested_size: Option<f64>,
+    dcfr: bool,
+    adaptive: bool,
+    edges: Option<Vec<f64>>,
+    warm: Option<(Vec<f64>,Vec<f64>)>,
+    snapshot: Option<PyRefMut<snapshot::Snapshot>>,
 ) -> PyResult<Answer> {
     let n = [hands0.len(), hands1.len()];
     let hands = [hands0, hands1];
@@ -1088,8 +1132,19 @@ fn solve(
             return Err(pyo3::exceptions::PyValueError::new_err("Недопустимый размер ответа"));
         }
     }
+    let control = if let Some(edge) = edges {
+        if root_next != -1 || board.len()!=3 || uses_net || deals.len()<2 || n.contains(&0)
+            || edge.len()!=n[0]*n[1] || edge.iter().enumerate().any(|(i,e)| {
+                let (a,b) = hands[0][i/n[1]];
+                let other = hands[1][i%n[1]];
+                !e.is_finite() || (e.abs()>0.500001 && !has(other,a) && !has(other,b))
+            }) {
+            return Err(pyo3::exceptions::PyValueError::new_err("Invalid exact flop payoff matrix"));
+        }
+        Some(py.allow_threads(||flop::Control::new(edge,&hands,&shows,deals[0].weight*deals[1].weight)))
+    } else {None};
     let ctx = Ctx {
-        hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), response_lock, net,
+        dcfr, control, hands, same, shows, deals, raise_mult, quadratic: quadratic.unwrap_or(alternate), response_lock, net,
         rake, root_raises: root_raises_list, root_len: board.len(),
         requested: requested_size.map(|to| (last, to.min(stack))),
     };
@@ -1097,24 +1152,46 @@ fn solve(
     let mut root = py.allow_threads(|| ctx.make_street(&board, pot, stack, &sizes, extra,
         oop_can_lead, root_raises, to_next(root_next), &deeper, &observed));
 
+    if let Some((oop,ip))=warm {
+        // A tiny positive regret vector sets only the opening policy, without
+        // committing the average to pseudo-iterations or exposing private cards.
+        for (seat,prior) in [oop,ip].into_iter().enumerate() {
+            if prior.len()!=n[seat] || prior.iter().any(|&v| !(0.0..=1.0).contains(&v)) {
+                return Err(pyo3::exceptions::PyValueError::new_err("Invalid warm policy"));
+            }
+            let node=if seat==0 {0} else {root.tree.nodes[0].children[0]};
+            let actions=root.tree.nodes[node].acts.len();
+            if actions>1 {
+                for (row,p) in root.store.regret[node].chunks_exact_mut(actions).zip(prior) {
+                    row[0]=(1.-p)*1e-10;
+                    row[1..].fill(p*1e-10/(actions-1) as f64);
+                }
+            }
+        }
+    }
     let mut expl = -1.0;
     let mut used = iterations;
     py.allow_threads(|| {
         let interval = (iterations / 5).max(4);
-        for it in 1..=iterations {
+        let can_extend = adaptive && tolerance > 0. && !uses_net && iterations >= 8;
+        let hard_cap = if can_extend { iterations.saturating_mul(2) } else { iterations };
+        let mut previous = f64::INFINITY;
+        let mut stagnant = 0;
+        for it in 1..=hard_cap {
             if alternate {
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 0); // поочерёдные обновления: сначала один игрок,
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 1); // затем другой — уже против его новой стратегии
             } else {
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 2); // оба игрока за один проход
             }
-            let checkpoint = tolerance > 0.0 && (it == iterations || (it >= interval && it % interval == 0));
+            let checkpoint = tolerance > 0.0 && (it == iterations || it == hard_cap || (it >= interval && it % interval == 0));
             if !uses_net && (checkpoint || (want_expl && it == iterations)) {
                 expl = ctx.gap(&mut root, &w0, &w1);
-                if tolerance > 0.0 && expl >= 0.0 && expl <= tolerance * pot {
-                    used = it;
-                    break;
-                }
+                used = it;
+                if expl < 0. || expl <= tolerance * pot { break; }
+                if expl >= previous * 0.98 { stagnant += 1; } else { stagnant = 0; }
+                previous = expl;
+                if it >= iterations && stagnant >= 2 { break; }
             }
         }
     });
@@ -1128,6 +1205,9 @@ fn solve(
     }
 
     // идём по сыгранным действиям к нужному узлу
+    if let Some(mut out) = snapshot {
+        out.record(&root, [&w0,&w1], &sizes, oop_can_lead, root_raises, &ctx.root_raises,raise_mult);
+    }
     let mut reach = [w0, w1];
     let mut node = 0usize;
     for (kind, amount) in path {
@@ -1191,7 +1271,11 @@ fn solve(
             all_ev.push((0..n[hero_player]).map(|h| if comp[h] > 0.0 { u[h] / comp[h] } else { 0.0 }).collect());
         }
     }
-    let (num, den) = ctx.equity(root.after, hero_player, hero_index, &reach[opp]);
+    let (num, den) = if let Some(cv) = &ctx.control {
+        let mut v = vec![0.; n[hero_player]];
+        cv.add(&mut v,hero_player,&reach[opp],1.,true);
+        (0.5*comp[hero_index]+v[hero_index],comp[hero_index])
+    } else {ctx.equity(root.after, hero_player, hero_index, &reach[opp])};
     let equity = if den > 0.0 { num / den } else { 0.0 };
     let hero_hand = ctx.hands[hero_player][hero_index];
     let weights: Vec<f64> = ctx.hands[opp]
@@ -1239,7 +1323,7 @@ fn leaf_features(
     }
     let next = (0..cards.len()).map(Next::Show).collect();
     let weight = 1.0 / (52 - board.len() - 4) as f64;
-    let ctx = Ctx { rake: (0.0, 0.0), root_raises: vec![], requested: None, root_len: 0, hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, response_lock: None, net: None };
+    let ctx = Ctx { dcfr: false, control: None, rake: (0.0, 0.0), root_raises: vec![], requested: None, root_len: 0, hands, same, shows, deals: vec![Deal { cards, weight, next }], raise_mult: 3.0, quadratic: false, response_lock: None, net: None };
     let lf = ctx.leaf_features(0, &board, pot, stack, &w0, &w1);
     let [f0, f1] = lf.f;
     let [e0, e1] = lf.e;
@@ -1248,10 +1332,12 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 6)?;
+    m.add("SOLVER_REVISION", 7)?;
+    m.add_function(wrap_pyfunction!(flop::flop_edges, m)?)?;
     m.add_function(wrap_pyfunction!(multiway::multiway, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;
     m.add_class::<ValueNet>()?;
+    m.add_class::<snapshot::Snapshot>()?;
     m.add_function(wrap_pyfunction!(leaf_features, m)?)?;
     Ok(())
 }

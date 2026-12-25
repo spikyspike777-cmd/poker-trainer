@@ -193,13 +193,32 @@ def villain_range(state: GameState, prior=None) -> VillainRange | None:
         # and condition on the current bet only in this heuristic copy.
         hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
         combos = calc.live_combos(prior[2], hero)
-        weights = dict(zip(prior[2], prior[3]))
-        if state.history:
-            combos = _through_history(combos, state, "villain", not state.in_position, True)
-        elif state.to_call > 0:
-            combos = narrow(combos, board, "bet", not state.in_position, _scales(state)[1])
-        return VillainRange(combos, "оценка по позициям, стеку и банку",
-                            100 * len(prior[2]) / 1326, True, [weights[c] for c in combos])
+        from .solver.evidence import update
+
+        implied = None
+        if state.to_call > 0:
+            implied = (
+                "raise" if state.hero_invested else "bet",
+                state.to_call / max(0.1, state.pot - state.to_call),
+            )
+        weights = update(
+            state,
+            "villain",
+            prior[2],
+            prior[3],
+            current=True,
+            bluffs=_scales(state)[1],
+            ip=not state.in_position,
+            implied=implied,
+        )
+        by_hand = dict(zip(prior[2], weights))
+        return VillainRange(
+            combos,
+            "оценка по позициям, стеку и банку",
+            100 * len(prior[2]) / 1326,
+            True,
+            [by_hand[c] for c in combos],
+        )
     start = _start(state)
     if start is None:
         return None
@@ -341,15 +360,29 @@ def _paths(state):
         three = min(0.55, max(0.04, state.villain_adj.three_bet * 2.4))
     from .calculation import texture
 
-    paths = [(1.0, 1.0, ())]
+    # The pot evolves as base * multiplier + known contributions.
+    # A recorded street must not also receive an inferred barrel.
+    paths = [(1.0, 0.0, 1.0, ())]
+    recorded = {}
+    for i, (street, _, kind) in enumerate(state.history):
+        amt = state.history_amounts[i] if i < len(state.history_amounts) else 0
+        if kind in ("bet", "raise") and amt > 0:
+            recorded[street] = max(recorded.get(street, 0.0), 2 * amt)
+        elif kind == "check":
+            recorded.setdefault(street, 0.0)
+
     board = to_eval7(state.board)
     for count in range(3, len(board)):
+        st = STREETS_ORDER[count - 3]
+        if st in recorded:
+            paths = [(x, paid + recorded[st], w, (*sizes, 0.0)) for x, paid, w, sizes in paths]
+            continue
         # Only the public board as it was on that street is available.
         wet = texture(board[:count]) == "wet"
         priors = (0.32, 0.18, 0.28, 0.16, 0.06) if wet else (0.42, 0.28, 0.19, 0.08, 0.03)
         paths = [
-            (x * (1 + 2 * size), w * q, (*sizes, size))
-            for x, w, sizes in paths
+            (x * (1 + 2 * size), paid * (1 + 2 * size), w * q, (*sizes, size))
+            for x, paid, w, sizes in paths
             for size, q in zip((0.0, 1 / 3, 0.75, 1.0, 1.5), priors)
         ]
     probs = {}
@@ -362,8 +395,8 @@ def _paths(state):
         if key == "four" and depth < 16:
             continue
         center = min(base, max(2.0, depth * 1.35))
-        for x, w, sizes in paths:
-            probs[key, sizes] = prior * w * exp(-0.5 * (log(pot / (center * x)) / 0.32) ** 2)
+        for x, paid, w, sizes in paths:
+            probs[key, sizes] = prior * w * exp(-0.5 * (log(pot / (center * x + paid)) / 0.32) ** 2)
     total = sum(probs.values())
     if not total:
         return {("open", (0.0,) * max(0, len(board) - 3)): 1.0}
@@ -481,7 +514,23 @@ def flop_ranges(state: GameState):
             return None
         live = [combos[k] for k in keep]
         ws = [weights[k] for k in keep]
-        if missing_history(state):
+        if missing_history(state) or (state.infer_line and len(board)>3):
             ws = _past_weights(live, ws, board, state)
         out += [live, ws]
     return tuple(out)
+
+
+def replay_fallback(state):
+    """Previous-street posterior for the subgame, excluding current-street evidence."""
+    from .solver.evidence import update
+
+    prior = flop_ranges(state)
+    if not prior:
+        return None
+    h, hw, v, vw = prior
+    return (
+        h,
+        update(state, "hero", h, hw, current=False, ip=state.in_position),
+        v,
+        update(state, "villain", v, vw, current=False, bluffs=_scales(state)[1], ip=not state.in_position),
+    )

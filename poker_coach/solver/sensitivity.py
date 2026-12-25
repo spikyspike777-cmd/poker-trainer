@@ -55,7 +55,12 @@ def check(state, base, compute):
 
     lines = []
     changes = 0
-    for name, query in variants(state):
+    queries = list(variants(state)) if state.calculation.sensitivity else []
+    if state.calculation.range_sensitivity and state.board:
+        for name, value in (("Сильнее", 0.5), ("Слабее", -0.5)):
+            cfg = state.calculation.model_copy(update={"range_tilt": value})
+            queries.append(("Диапазон " + name.lower(), state.model_copy(update={"calculation": cfg})))
+    for name, query in queries:
         try:
             result = compute(query)
         except ValueError:
@@ -69,7 +74,7 @@ def check(state, base, compute):
     base.sensitivity = lines
     if lines:
         base.reasons.append(
-            f"Чувствительность ±10% · тип решения изменился в {changes} из {len(lines)} проверок. Подробности в «Диапазоны и EV»."
+            f"Устойчивость решения · тип действия совпал в {len(lines)-changes} из {len(lines)} проверок. Подробности в «Диапазоны и EV»."
         )
     else:
         base.reasons.append("Нет сопоставимых вариантов для проверки чувствительности.")

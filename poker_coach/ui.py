@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from PySide6.QtCore import QSettings, QLocale, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QDoubleValidator, QFont, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QMessageBox, QProgressDialog, QAbstractButton, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFileDialog, QFrame, QGridLayout,
+    QMessageBox, QProgressDialog, QAbstractButton, QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFrame, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QPushButton, QScrollArea,
     QSizePolicy, QSlider, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
@@ -18,7 +18,7 @@ from . import charts, ranges, theory, analysis_ui
 from .bots import STYLES
 from .context import with_context
 from .calculation import Calculation, PROFILES
-from .coach import Analysis, analyze
+from .coach import Analysis, intermediate, analyze
 from .engine import STREET_RU, Game, H
 from .hh import review_session
 from .scenarios import random_state
@@ -112,7 +112,9 @@ def dot_icon(col: str) -> QIcon:
 
 
 class _Job(QThread):
-    """Тяжёлый расчёт (ходы ботов, совет тренера) в фоновом потоке, чтобы окно не замирало."""
+    """Тяжёлый расчёт в фоновом потоке."""
+
+    preview = Signal(object)
 
     def __init__(self, fn, parent=None):
         super().__init__(parent)
@@ -643,6 +645,9 @@ class AnalysisJob(QThread):
         try:
             if self.quick and state.board:
                 self.ready.emit(*self.args, analyze(state, heuristic=True), True)
+            early = intermediate(state)
+            if early:
+                self.ready.emit(*self.args, early, True)
             result = analyze(state)
         except Exception as error:
             result = error
@@ -1307,8 +1312,10 @@ class TrainerTab(QWidget):
         style = "accent"
         if a.modeled:
             status = "ICM" if a.unit != "BB" else "Модель EV"
+        if preliminary and a.all_actions:
+            status = "Уточняю EV…"
         if a.converged is False:
-            status, style = "Лимит CFR+", "warn"
+            status,style="Лимит итераций","warn"
         if self.overlay and self.overlay.review:
             self.overlay.show_advice(headline, a, status, style)
         self.matrix.set_data(ranges.matrix(a.villain), charts.hand_key(st.hero_cards))
@@ -1963,7 +1970,7 @@ class MainWindow(QMainWindow):
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.nav.setObjectName("nav")
         sl.addWidget(self.nav, 1)
-        sl.addWidget(label("Расчёт CFR+", "sidebarFooter"))
+        sl.addWidget(label("Расчёт солвера", "sidebarFooter"))
         self.preferences = QSettings("PokerTrainer", "Calculation")
         try:
             self.calculation = Calculation.model_validate_json(self.preferences.value("settings", "{}"))
@@ -1981,7 +1988,7 @@ class MainWindow(QMainWindow):
         sl.addWidget(self.solve_mode)
         self.extended = Switch("Лимит ×2")
         self.extended.setToolTip(
-            "Удвоить предел итераций CFR+ или число симуляций. Досрочная остановка сохраняется."
+            "Удвоить предел итераций или число симуляций. Досрочная остановка сохраняется."
         )
         self.extended.setChecked(self.calculation.extended)
         sl.addWidget(self.extended)
@@ -2061,39 +2068,104 @@ class MainWindow(QMainWindow):
     def edit_rake(self):
         dialog = QDialog(self)
         dialog.setWindowTitle("Настройки солвера")
-        dialog.setMinimumWidth(465)
+        screen = dialog.screen().availableGeometry()
         layout = QVBoxLayout(dialog)
-        layout.addWidget(label("Расчёт решений", "section"))
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(14)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        content.setObjectName("scrollBody")
+        panels = QHBoxLayout(content)
+        panels.setContentsMargins(0, 0, 0, 0)
+        panels.setSpacing(22)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
+        left, right = QVBoxLayout(), QVBoxLayout()
+        for col in (left, right):
+            panels.addLayout(col, 1)
+            col.setSpacing(7)
+        left.addWidget(label("Стратегия один на один", "section"))
+        algorithm = QComboBox()
+        for value, text in (("auto", "Авто · по улице"), ("plus", "CFR+"), ("dcfr", "DCFR")):
+            algorithm.addItem(text, value)
+        algorithm.setCurrentIndex(algorithm.findData(self.calculation.algorithm))
+        left.addWidget(algorithm)
+        left.addWidget(label("Авто выбирает CFR+ на флопе и DCFR на тёрне и ривере.", "caption", wrap=True))
+        right.addWidget(label("Проверка решения", "section"))
         controls = {}
-        for key, title, note in (
+        for column, key, title, note in (
             (
-                "multiway_cfr",
-                "Мультивей MCCFR+ во всех режимах",
-                "Игра до ривера для 3–9 игроков по фишкам. В точном и максимальном режимах включена автоматически.",
+                left,
+                "adaptive",
+                "Адаптивный лимит",
+                "Если порог ещё не достигнут, продолжать расчёт до удвоенного лимита, пока ошибка снижается.",
             ),
             (
+                left,
+                "refine",
+                "Уточнять размеры ставок",
+                "На тёрне и ривере проверить ещё до двух размеров рядом с лучшей ставкой по EV.",
+            ),
+            (
+                left,
+                "warm_start",
+                "Стартовая сеть на ривере",
+                "Начальные частоты чека и ставки без рейка. Дальше стратегию уточняет солвер.",
+            ),
+            (
+                left,
                 "turn_net",
                 "Нейросеть на тёрне",
-                "Экспериментальный режим один на один без рейка. Заменяет перебор риверов и отключает проверку сходимости.",
+                "Без рейка. Заменяет перебор риверов и отключает проверку сходимости.",
             ),
             (
+                left,
+                "gpu",
+                "Вычисления на GPU",
+                "Точный расчёт вскрытия с флопа через PyTorch с CUDA. При отсутствии поддержки используется CPU.",
+            ),
+            (
+                right,
+                "progressive",
+                "Показывать промежуточный EV",
+                "Сначала быстрый расчёт, затем результат выбранного режима. В журнал попадёт только итог.",
+            ),
+            (
+                right,
                 "sensitivity",
-                "Проверять чувствительность ±10%",
-                "До шести дополнительных расчётов с изменением банка, стека и колла. Результаты в «Диапазоны и EV».",
+                "Чувствительность ±10%",
+                "До шести пересчётов при изменении банка, стека и колла. Сравнение в «Диапазоны и EV».",
             ),
             (
+                right,
+                "range_sensitivity",
+                "Устойчивость к диапазонам",
+                "Два пересчёта с более сильными и более слабыми руками соперников.",
+            ),
+            (
+                right,
+                "multiway_cfr",
+                "MCCFR+ во всех режимах",
+                "Постфлоп с несколькими игроками или ICM. В точном и максимальном режимах включён автоматически.",
+            ),
+            (
+                right,
                 "disk_cache",
                 "Сохранять расчёты на диске",
-                "До 64 МБ в локальном кэше. Расчёты и карты хранятся без шифрования.",
+                "До 64 МиБ в локальном кэше. Расчёты и карты хранятся без шифрования.",
             ),
         ):
             toggle = Switch(title)
             toggle.setChecked(getattr(self.calculation, key))
             controls[key] = toggle
-            layout.addWidget(toggle)
-            layout.addWidget(label(note, "caption", wrap=True))
-        layout.addWidget(label("Рейк покер-рума", "section"))
-        form = QFormLayout()
+            column.addWidget(toggle)
+            column.addWidget(label(note, "caption", wrap=True))
+            column.addSpacing(4)
+        left.addStretch()
+        right.addWidget(label("Рейк покер-рума", "section"))
+        form = QGridLayout()
         rate, cap = QDoubleSpinBox(), QDoubleSpinBox()
         for box, limit, value, unit in ((rate, 99.99, self.calculation.rake_pct, " %"),
                                         (cap, 1e6, self.calculation.cap_bb or 0, " BB")):
@@ -2104,12 +2176,19 @@ class MainWindow(QMainWindow):
             box.setValue(value)
         rate.setSpecialValueText("Без рейка")
         cap.setSpecialValueText("Без лимита")
-        form.addRow("Процент банка", rate)
-        form.addRow("Максимум за раздачу", cap)
-        layout.addLayout(form)
-        layout.addWidget(label("Укажите банк до вычета рейка. Солвер вычитает комиссию один раз "
-                               "из уравненного банка после флопа. Префлоп-чарты и баланс игры не меняются.",
-                               "caption", wrap=True))
+        for i, (title, box) in enumerate((("Процент банка", rate), ("Лимит за раздачу", cap))):
+            form.addWidget(label(title, "caption"), 0, i)
+            form.addWidget(box, 1, i)
+            form.setColumnStretch(i, 1)
+        right.addLayout(form)
+        right.addWidget(
+            label(
+                "Укажите банк до вычета рейка. В турнирах комиссия за раздачу не взимается.",
+                "caption",
+                wrap=True,
+            )
+        )
+        right.addStretch()
         row = QHBoxLayout()
         cancel, apply = QPushButton("Отмена"), QPushButton("Применить")
         apply.setObjectName("primary")
@@ -2118,11 +2197,16 @@ class MainWindow(QMainWindow):
         row.addWidget(cancel)
         row.addWidget(apply)
         layout.addLayout(row)
+        width = min(852, screen.width() - 32)
+        dialog.ensurePolished()
+        content.setMinimumHeight(panels.heightForWidth(width - 62))
+        dialog.resize(width, min(content.minimumHeight() + 94, screen.height() - 80))
         if dialog.exec():
             self.apply_calculation(
                 Calculation(
                     mode=self.calculation.mode,
                     extended=self.calculation.extended,
+                    algorithm=algorithm.currentData(),
                     rake_pct=rate.value(),
                     cap_bb=cap.value() or None,
                     **{k: b.isChecked() for k, b in controls.items()},

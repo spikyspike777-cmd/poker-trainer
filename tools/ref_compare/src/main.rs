@@ -7,7 +7,7 @@ use std::time::Instant;
 
 #[derive(Deserialize)]
 struct Spot {
-    board: Vec<u8>,          // 4 или 5 карт, номер = ранг*4 + масть
+    board: Vec<u8>,          // 3, 4 или 5 карт, номер = ранг*4 + масть
     oop: Vec<(u8, u8)>,
     ip: Vec<(u8, u8)>,
     w_oop: Vec<f32>,
@@ -67,11 +67,12 @@ fn node(game: &mut PostFlopGame) -> NodeOut {
 
 fn solve_spot(s: &Spot) -> Out {
     let range = |h: &Vec<(u8, u8)>, w: &Vec<f32>| Range::from_hands_weights(h, w).unwrap();
+    let flop = s.board.len() == 3;
     let river = s.board.len() == 5;
     let card_config = CardConfig {
         range: [range(&s.oop, &s.w_oop), range(&s.ip, &s.w_ip)],
         flop: [s.board[0], s.board[1], s.board[2]],
-        turn: s.board[3],
+        turn: if flop { NOT_DEALT } else { s.board[3] },
         river: if river { s.board[4] } else { NOT_DEALT },
     };
     let sizes = |b: &str| BetSizeOptions::try_from((b, "")).unwrap();     // без рейзов — как в нашем дереве сравнения
@@ -79,13 +80,13 @@ fn solve_spot(s: &Spot) -> Out {
     let rv = sizes(&s.river_sizes);
     let none = sizes("");
     let tree_config = TreeConfig {
-        initial_state: if river { BoardState::River } else { BoardState::Turn },
+        initial_state: if river { BoardState::River } else if flop { BoardState::Flop } else { BoardState::Turn },
         starting_pot: (s.pot * SCALE).round() as i32,
         effective_stack: (s.stack * SCALE).round() as i32,
         rake_rate: 0.0,
         rake_cap: 0.0,
-        flop_bet_sizes: [none.clone(), none.clone()],
-        turn_bet_sizes: if river { [none.clone(), none.clone()] } else { [street.clone(), street.clone()] },
+        flop_bet_sizes: if flop { [street.clone(), street.clone()] } else { [none.clone(), none.clone()] },
+        turn_bet_sizes: if flop { [rv.clone(), rv.clone()] } else if river { [none.clone(), none.clone()] } else { [street.clone(), street.clone()] },
         river_bet_sizes: if river { [street.clone(), street.clone()] } else { [rv.clone(), rv.clone()] },
         turn_donk_sizes: None,
         river_donk_sizes: None,

@@ -41,6 +41,7 @@ struct State {
 }
 
 struct Game {
+    prizes: Option<super::prizes::Prizes>,
     n: usize,
     hero: usize,
     last: usize,
@@ -212,6 +213,19 @@ impl Game {
     }
 
     fn payoff(&self, s: &State, d: &Deal, me: usize) -> f64 {
+        if let Some(prizes) = &self.prizes {
+            let mut final_stacks = [0.; N];
+            let mut levels = [0.; N];
+            for i in 0..self.n {
+                final_stacks[i] = (self.behind[i] + self.chips(s, d, i)).max(0.);
+                levels[i] = self.initial[i] + s.paid[i];
+            }
+            return prizes.utility(&final_stacks, &levels, s.live, d, me);
+        }
+        self.chips(s, d, me)
+    }
+
+    fn chips(&self, s: &State, d: &Deal, me: usize) -> f64 {
         // Match contributions layer by layer. The sole excess is a refund
         // even if the player won, so no rake is charged on it.
         let mut levels = [0.; N];
@@ -327,7 +341,7 @@ struct Pass<'a> {
 }
 impl Pass<'_> {
     fn walk(&mut self, s: State, reach: f64) -> f64 {
-        if s.pending == 0 || s.live & (1 << self.me) == 0 {
+        if s.pending == 0 || (self.g.prizes.is_none() && s.live & (1 << self.me) == 0) {
             return self.g.payoff(&s, self.deal, self.me);
         }
         let key = (s.path, self.deal[s.actor].0[s.street]);
@@ -374,6 +388,7 @@ type ResultData = (
     (usize, usize, usize),
 );
 #[pyfunction]
+#[pyo3(signature=(seats,hero,pot,remaining,root,increment,raises,wide,fee,train,test,tournament=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn multiway(
     py: Python<'_>,
@@ -388,10 +403,11 @@ pub fn multiway(
     fee: (f64, f64),
     train: Vec<Deal>,
     test: Vec<Deal>,
+    tournament: Option<(Vec<f64>, Vec<f64>, Vec<f64>)>,
 ) -> PyResult<ResultData> {
     let n = seats.len();
     let money = |x: f64| x.is_finite() && x >= 0.;
-    if !(3..=N).contains(&n)
+    if !(2..=N).contains(&n)
         || hero >= n
         || remaining > 2
         || raises > 2
@@ -412,7 +428,27 @@ pub fn multiway(
     {
         return Err(PyValueError::new_err("Invalid multiway configuration"));
     }
+    let prizes = if let Some((payouts, initial, bounty)) = tournament {
+        if payouts.is_empty()
+            || payouts.len() > n
+            || initial.len() != n
+            || fee.0 != 0.
+            || (!bounty.is_empty() && bounty.len() != n)
+            || payouts.windows(2).any(|w| w[0] < w[1])
+            || payouts
+                .iter()
+                .chain(&initial)
+                .chain(&bounty)
+                .any(|&v| !money(v))
+        {
+            return Err(PyValueError::new_err("Invalid tournament payouts"));
+        }
+        Some(super::prizes::Prizes::new(payouts, initial, bounty))
+    } else {
+        None
+    };
     let mut g = Game {
+        prizes,
         n,
         hero,
         last: remaining,
@@ -518,7 +554,8 @@ pub fn multiway(
                     .map(|(k, &action)| {
                         let mut r = 0x96a712f3u64.wrapping_mul(j as u64 + 1) ^ 0x61bf332c325d;
                         let mut s = g.apply(start, action, k);
-                        while s.pending != 0 && s.live & (1 << g.hero) != 0 {
+                        while s.pending != 0 && (g.prizes.is_some() || s.live & (1 << g.hero) != 0)
+                        {
                             let acts = g.actions(&s);
                             let key = (s.path, d[s.actor].0[s.street]);
                             let n = acts.len();

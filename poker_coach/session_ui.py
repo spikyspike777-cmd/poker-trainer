@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
 from . import analysis_ui, table_text, vision
 from . import session as model
 from . import session_profile as profile
-from .coach import analyze
+from .coach import analyze, intermediate
 from .calculation import Calculation
 from .state import LINE_LABELS, PREFLOP_DECISIONS
 from .ui import CardPicker, CoachPanel, NumberField, _Job, image_task, page, page_header
@@ -593,6 +593,11 @@ class LiveSession(QWidget):
         row.addWidget(QLabel("Вклад на улице, BB"))
         row.addWidget(bet)
         f.addRow("Стек, BB", row)
+        bounty = number(s.get("bounty", 0.0))
+        if t.get("payouts"):
+            f.addRow("Баунти PKO, в единицах выплат", bounty)
+        else:
+            bounty.hide()
         role = combo(
             ["Игрок", "Моя рука", "Главный соперник"], 1 if i == t["hero"] else 2 if i == t["villain"] else 0
         )
@@ -716,7 +721,7 @@ class LiveSession(QWidget):
             row.addWidget(w)
         l.addLayout(row)
         if not self.live:
-            for w in [nick, stack, bet, active, show, role, notes, tags, *fields.values()]:
+            for w in [nick, stack, bet,bounty, active, show, role, notes, tags, *fields.values()]:
                 w.setEnabled(False)
             d.exec()
             return
@@ -741,6 +746,8 @@ class LiveSession(QWidget):
                 if s[k] != val:
                     t["pins"].append(f"{i}.{k}")
                 s[k] = val
+            if t.get("payouts"):
+                s["bounty"] = bounty.value()
             s["show"] = ["", "won", "lost"][show.currentIndex()]
             if role.currentIndex():
                 key = "hero" if role.currentIndex() == 1 else "villain"
@@ -1014,6 +1021,9 @@ class LiveSession(QWidget):
 
         def work():
             try:
+                early = intermediate(target)
+                if early:
+                    job.preview.emit(early)
                 a = analyze(target)
                 ref = analyze(base) if compare and mode and target != base else None
                 return a, ref
@@ -1021,7 +1031,26 @@ class LiveSession(QWidget):
                 return str(exc)
 
         self.range_btn.setEnabled(False)
-        self.job = _Job(work, self)
+        job = self.job = _Job(work, self)
+
+        def preview_result(report):
+            if (
+                self.job is not job
+                or self.run.isEnabled()
+                or fid != self.fid
+                or opts
+                != [
+                    self.mode.currentIndex(),
+                    *[w.isChecked() for w in self.options],
+                    self.calculation.model_dump(),
+                ]
+            ):
+                return
+            self.coach.show_analysis(report)
+            self.coach.pill.show_status("Уточняю EV…", "accent")
+            self.sync_overlay()
+
+        job.preview.connect(preview_result)
         self.run.setEnabled(False)
         self.coach.show_message("Считаю…", "Можно продолжить просмотр раздачи.")
         self.sync_overlay()

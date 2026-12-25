@@ -80,6 +80,7 @@ class TablePlayer(BaseModel):
     pos: str
     stack: float = Field(ge=0)
     bet: float = Field(0, ge=0)
+    bounty: float = Field(0,ge=0)
     ante_paid: float = Field(0, ge=0)  # common money, used only to break simultaneous bust ties
     prior: float = Field(0, ge=0)  # verified contributions before this street
     active: bool = True

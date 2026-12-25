@@ -1,0 +1,30 @@
+{
+  "control": true,
+  "count": 12,
+  "draws": 10,
+  "live": true,
+  "results": {
+    "3": {
+      "dcfr": {
+        "check_pp": 16.889931,
+        "ev": 5.520686,
+        "ev_p95": 12.280539,
+        "gap": 2.190035,
+        "loss": 0.007073,
+        "loss_p95": 0.170122,
+        "reference_gap": 0.074082
+      },
+      "plus": {
+        "check_pp": 19.822111,
+        "ev": 5.601075,
+        "ev_p95": 12.200145,
+        "gap": 2.319537,
+        "loss": 0.002643,
+        "loss_p95": 0.489506,
+        "reference_gap": 0.074082
+      }
+    }
+  },
+  "seed": 1923,
+  "width": 16
+}

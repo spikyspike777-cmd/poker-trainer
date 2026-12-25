@@ -16,7 +16,7 @@ from ..params import P
 from .rust_cfr import solver_rs
 
 # Bump for changes to strategies, tree construction or serialization.
-VERSION = 1
+VERSION = 2
 LIMIT = 64 * 1024**2
 
 
@@ -33,7 +33,7 @@ def location():
 def assets():
     root = Path(__file__).resolve().parents[1] / "data"
     digest = hashlib.sha256()
-    for name in ("ranges_pb.json", "preflop_gto.json", "calibrator.joblib", "value_turn.npz"):
+    for name in ("ranges_pb.json", "preflop_gto.json", "calibrator.joblib", "value_turn.npz", "river_policy.npz"):
         path = root / name
         if path.is_file():
             digest.update(path.read_bytes())

@@ -49,29 +49,30 @@ def encode(hand, board, full, bins):
     key = 0
     for j in range(len(board), 6):
         known = tuple(sorted(full[:j], key=str))
-        bucket, rank = _visible(known, tuple(hand), bins if j == len(board) else 4)
-        key = key * 32 + bucket + 1
+        bucket, rank = _visible(known, tuple(hand), bins if j == len(board) else 6 if bins == 15 else 4)
+        texture = 0
+        if bins == 15 and j > len(board):
+            # Keep paired boards and three-flush boards distinct on later streets.
+            texture = int(len({c.rank for c in known}) < j) + 2 * int(
+                max(sum(c.suit == s for c in known) for s in range(4)) >= 3
+            )
+        key = key * 128 + texture * 32 + bucket + 1
         seq[j - len(board)] = key
     return seq, rank
 
 
 def public_ranges(state, players):
-    from ..contest import player_range
+    from ..contest import player_range, public_prior
 
     public = state.model_copy(update={"hero_cards": []})
     views = [player_range(public, p, i) for i, p in enumerate(players[1:], 1)]
-    single = public.model_copy(update={"extra_villains": [], "contest": None})
-    if single.infer_line and ranges.missing_history(single):
-        previous = max(0.0, state.pot - sum(p.bet for p in state.contest.players))
-        single = single.model_copy(
-            update={"pot": previous * 2 / len(players), "hero_invested": 0.0, "to_call": 0.0}
-        )
+    single = public_prior(public)
     prior = ranges.flop_ranges(single)
     if prior:
         hands, weights = prior[:2]
-        by_hand = dict(zip(hands, weights))
-        hands = ranges._through_history(hands, single, "hero", single.in_position, True)
-        weights = [by_hand[c] for c in hands]
+        from .evidence import update
+
+        weights = update(public, "hero", hands, weights, current=True, ip=single.in_position)
     else:
         hands, weights = ranges.hero_range(single), None
     return hands, weights, views
@@ -84,7 +85,7 @@ def solve(state, a, players, actions, n):
     board = to_eval7(state.board)
     cfg = state.calculation
     wide = cfg.mode in ("accurate", "maximum")
-    bins = 12 if wide else 8
+    bins = 15 if cfg.mode == "maximum" else 12 if wide else 8
     # Place folded players last. Their chips fund the pots but they cannot act.
     order = sorted(range(len(players)), key=lambda i: POSTFLOP.index(players[i].pos))
     inactive = [p for p in state.contest.players if not p.active]
@@ -121,6 +122,13 @@ def solve(state, a, players, actions, n):
     rate = 0.0 if state.contest.tournament else cfg.rake_pct / 100
     fee = (rate, cfg.cap_bb or state.pot + sum(p.stack for p in players))
     root = [(KINDS.index(kind), to) for kind, to in actions]
+    opts = {}
+    prizes = state.contest.payouts
+    if prizes:
+        ordered = [*[players[i] for i in order], *inactive]
+        initial = [p.stack + p.prior + p.bet + p.ante_paid for p in ordered]
+        bounties = [p.bounty for p in ordered]
+        opts["tournament"] = (prizes, initial, bounties if any(bounties) else [])
     freq, values, infos, truncated, visits, coverage = solver_rs.multiway(
         seats,
         order.index(0),
@@ -132,9 +140,12 @@ def solve(state, a, players, actions, n):
         wide,
         fee,
         train,
-        test,
+        test,**opts
     )
     samples = np.asarray(values)
+    if prizes:
+        samples = samples - samples[:, [0]]
+        a.unit = "приз."
     ev = samples.mean(axis=0)
     # Show exactly the prior used by the rollouts, conditioning only on blockers.
     a.opponents = []
@@ -156,21 +167,28 @@ def solve(state, a, players, actions, n):
     a.action, to = actions[best]
     a.amount = to - players[0].bet if a.action == "call" else to if a.action in ("bet", "raise") else None
     a.source = f"Мультивей · MCCFR+ · {cfg.profile.title} · {n} раздач обучения · {n} проверочных"
-    if state.contest.tournament:
+    if prizes:
+        a.source = a.source.replace("Мультивей", "ICM") + (" · PKO" if any(bounties) else "")
+    elif state.contest.tournament:
         a.source += " · Турнир по фишкам"
     elif rate:
         a.source += " · " + cfg.rake_label
+    origin=("относительно фолда" if actions[0][0]=="fold" else "относительно чека") if prizes else "от текущего решения"
     a.reasons = [
-        f"{len(players)} в банке. Эквити при общем вскрытии {a.equity:.1%}. EV выбранного действия {ev[best]:+.2f} BB от текущего решения.",
+        f"{len(players)} в банке. Эквити при общем вскрытии {a.equity:.1%}. EV выбранного действия {ev[best]:+.2f} {a.unit} {origin}.",
         f"Игра до ривера с рейзами. Обучено {infos} узлов стратегии. Ваша группа рук встретилась {visits} раз. Частоты относятся к группе, EV рассчитано для ваших карт.",
         "Приближённая стратегия. Сходимость к равновесию для нескольких игроков не гарантирована.",
     ]
+    if prizes:
+        a.reasons.append("ICM по конечным стекам каждой ветки, включая игру после вашего фолда.")
+        if any(bounties):
+            a.reasons.append("PKO · 50% баунти сразу, будущие баунти оценены пропорционально фишкам.")
     if len(actions) > 1:
         second = max((i for i in range(len(ev)) if i != best), key=ev.__getitem__)
         diff = samples[:, best] - samples[:, second]
         err = 1.96 * diff.std(ddof=1) / np.sqrt(n)
         a.reasons.append(
-            f"Преимущество над вторым ходом {diff.mean():+.3f} ± {err:.3f} BB по выборке проверочных раздач."
+            f"Преимущество над вторым ходом {diff.mean():+.3f} ± {err:.3f} {a.unit} по выборке проверочных раздач."
         )
         if diff.mean() <= err:
             a.diagnostics = "По этой выборке два лучших хода близки по EV."
