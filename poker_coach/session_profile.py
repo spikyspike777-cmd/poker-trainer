@@ -72,7 +72,11 @@ def observations(previous):
         total[k] += 1
         hit[k] += int(ok)
 
-    for _, t, i in previous:
+    seen=set()
+    for hand, t, i in previous:
+        seat=t['seats'][i];ident=(t.get('room'),t.get('external_hand_id') or t.get('hand_id') or hand,seat.get('player_id') or seat.get('name') or i)
+        if ident in seen or t.get('replay') or t.get('exercise'):continue
+        seen.add(ident)
         stats.hands += 1
         ev = [e for e in t["events"] if e["kind"] != "refund"]
         pre = [e for e in ev if e["street"] == "preflop" and e["kind"] != "blind"]
@@ -93,20 +97,29 @@ def observations(previous):
                     record("F3BET", e["kind"] == "fold")
             if e["kind"] in aggression:
                 raisers.append(e["i"])
-        cbet = False
+        cbet = False;checked=set();opened=set();counted_cbet=False
         for e in ev:
             if e["street"] == "preflop":
                 continue
-            k = e["kind"]
-            if e["street"] == "flop" and raisers and e["i"] == raisers[-1] and k in ("bet", "check"):
+            k = e['kind'];st=e['street'];actor=e['i']
+            if k not in ('bet','raise','fold','call','check'):continue
+            if st=='flop' and not counted_cbet and st not in opened and raisers and actor==raisers[-1] and k in ('bet','check'):
+                counted_cbet=True
                 cbet = k == "bet"
                 if e["i"] == i:
                     record("CBET", cbet)
+            if actor==i and st in checked and e['facing']>0 and k in ('fold','call','raise'):
+                record('XR',k=='raise');checked.discard(st)
+            if actor==i and k=='check':checked.add(st)
+            if k in ('bet','raise'):opened.add(st)
             if e["i"] == i:
                 stats.record_postflop(k, e["facing"] > 0)
                 record("AGG", k in aggression)
                 if e["facing"] > 0:
-                    record("FOLD", k == "fold")
+                    record('FOLD',k=='fold')
+                    frac=(e['facing']/max(.01,e['pot']-e['facing'])) if e['pot'] is not None else -1
+                    bucket='?' if frac<0 else '<1/2' if frac<.5 else '1/2–1' if frac<=1 else '>1'
+                    record(f'FOLD|{st}|{e["pos"]}|{bucket}',k=='fold')
                     if e["pot"] is not None:
                         examples.append((features(e), float(k == "fold")))
                     if e["street"] == "flop" and cbet and i != raisers[-1]:
@@ -148,6 +161,12 @@ def predict_fold(examples, query):
     return float(predict(np.asarray(query)))
 
 
+def context_fold(examples,query,cap=.25):
+    from .profile import posterior_rate
+    weights=[(1. if x[1:4]==query[1:4] else .25)*(.7 if x[5]!=query[5] else 1.)/(1+4*abs(x[4]-query[4])) for x,y in examples]
+    mass=sum(weights)
+    return posterior_rate(sum(w*y for w,(_,y) in zip(weights,examples)),mass,BASE_FOLD_TO_BET,cap=cap),mass
+
 def adjustment(previous, manual, street, bet, pot, position, neural=False):
     stats, counts, examples = observations(previous)
     adj = stats.adjust()
@@ -175,14 +194,8 @@ def adjustment(previous, manual, street, bet, pot, position, neural=False):
         adj.fold_to_bet = estimate("FOLD", BASE_FOLD_TO_BET)
     elif examples:
         query = features(dict(street=street, facing=bet, pot=pot + bet, pos=position))
-        local = [(1.0 if x[1:4] == query[1:4] else 0.25, x, y) for x, y in examples]
-        weights = [
-            w * (0.7 if x[5] != query[5] else 1.0) / (1 + 4 * abs(x[4] - query[4])) for w, x, y in local
-        ]
-        mass = sum(weights)
-        if mass >= 3:
-            baseline = adj.fold_to_bet if adj.fold_to_bet is not None else BASE_FOLD_TO_BET
-            adj.fold_to_bet = (sum(w * y for w, (_, y) in zip(weights, local)) + 12 * baseline) / (mass + 12)
+        adj.fold_to_bet,mass=context_fold(examples,query)
+        if mass:
             adj.notes.append(
                 f"Фолд с учётом улицы, позиции и размера ставки {adj.fold_to_bet:.0%} · {len(examples)} ответов"
             )
@@ -192,7 +205,8 @@ def adjustment(previous, manual, street, bet, pot, position, neural=False):
             examples, features(dict(street=street, facing=bet, pot=pot + bet, pos=position))
         )
         if learned is not None:
-            adj.fold_to_bet = (learned + (adj.fold_to_bet if adj.fold_to_bet is not None else BASE_FOLD_TO_BET)) / 2
+            # Alternative predictive model on the same observations, NOT additional evidence.
+            adj.fold_to_bet = min(BASE_FOLD_TO_BET+.25,max(BASE_FOLD_TO_BET-.25,learned))
     p = adj.fold_to_bet
     # Reserve part of the strategy for folding or calling relative to the population baseline.
     bias = (

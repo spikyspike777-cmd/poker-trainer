@@ -119,6 +119,13 @@ def intermediate(state):
     return result
 
 
+def with_opponent_evidence(base,mode,adjustment,bias,table=None):
+    """0 — тот же базовый ввод; 1 — только диапазон; 2 — также модель ответа."""
+    if not mode:return base
+    adj=adjustment.model_copy(update={'fold_to_bet':None}) if mode==1 else adjustment
+    return base.model_copy(update={'contest':table if table is not None else base.contest,
+            'villain_adj':adj,'response_bias':bias if mode==2 and not base.extra_villains else 0})
+
 def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heuristic: bool = False) -> Analysis:
     """Совет для ситуации.
 

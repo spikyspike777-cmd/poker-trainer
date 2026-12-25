@@ -3,9 +3,15 @@ from copy import deepcopy
 import json
 
 def install(db):
+    db.execute('CREATE TABLE IF NOT EXISTS frame_asof(id INTEGER PRIMARY KEY,frame INTEGER,barrier INTEGER,data TEXT)')
+    db.execute('CREATE INDEX IF NOT EXISTS frame_asof_lookup ON frame_asof(frame,barrier,id)')
     db.execute("""CREATE TABLE IF NOT EXISTS hand_revisions(
       id INTEGER PRIMARY KEY AUTOINCREMENT,hand INTEGER NOT NULL,changed_frame INTEGER NOT NULL,
       previous TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 1,created TEXT DEFAULT CURRENT_TIMESTAMP)""")
+
+def protect(db,ids):
+    barrier=db.execute('SELECT coalesce(max(id),0)+1 FROM frames').fetchone()[0]
+    for fid in ids:db.execute('INSERT INTO frame_asof(frame,barrier,data) SELECT id,?,data FROM frames WHERE id=?',(barrier,fid))
 
 def revise(journal,hand,frame,amount):
     from . import session as m
@@ -48,6 +54,7 @@ def revise(journal,hand,frame,amount):
         edits.append((rows[j],result));current=result
     backup=[dict(id=r['id'],data=r['data'],caption=r['caption'],report=r['report']) for r,_ in edits]
     with db:
+        protect(db,[r['id'] for r,_ in edits])
         rid=db.execute("INSERT INTO hand_revisions(hand,changed_frame,previous) VALUES(?,?,?)",
              (hand,frame,json.dumps(backup,ensure_ascii=False))).lastrowid
         for r,state in edits:
@@ -63,6 +70,7 @@ def restore(journal,hand):
     current=db.execute("SELECT max(id) FROM frames WHERE hand=?",(hand,)).fetchone()[0]
     if current!=backup[-1]['id']:raise ValueError("Сначала отмените шаги, добавленные после правки.")
     with db:
+        protect(db,[x['id'] for x in backup])
         for x in backup:db.execute("UPDATE frames SET data=?,caption=?,report=? WHERE id=?",(x['data'],x['caption'],x['report'],x['id']))
         db.execute("UPDATE hand_revisions SET active=0 WHERE id=?",(row['id'],))
     return row['id']

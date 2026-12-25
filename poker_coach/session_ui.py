@@ -417,7 +417,7 @@ class LiveSession(QWidget):
             )
         )
         self.tags = {
-            s["name"]: self.store.profile(s["name"]).get("tag", 0) for s in self.t["seats"] if s["name"]
+            s["name"]: self.store.profile(s['name'],player_id=s.get('player_id'),at_frame=self.fid).get('tag',0) for s in self.t["seats"] if s["name"]
         }
         self.felt.sync()
         t = self.t
@@ -469,7 +469,9 @@ class LiveSession(QWidget):
     def new_game(self):
         n, ok = QInputDialog.getInt(self, "Новая сессия", "Количество мест", 6, 2, 9)
         if ok:
-            self.store.new_game(n)
+            room,confirmed=QInputDialog.getText(self,'Источник профилей','Комната / серия (пусто: только эта сессия)')
+            if not confirmed:return
+            self.store.new_game(n,room)
             self.refresh()
 
     def next_hand(self):
@@ -624,7 +626,8 @@ class LiveSession(QWidget):
         nick = QLineEdit(s["name"])
         nick.setMaxLength(48)
         nick.setPlaceholderText("Укажите ник для сохранения профиля")
-        f.addRow("Имя игрока", nick)
+        f.addRow('Имя игрока',nick)
+        account=QLineEdit(s.get('player_id',''));account.setPlaceholderText('Необязательно: точный ID, иначе ник в этой комнате');f.addRow('Устойчивый ID',account)
         row = QHBoxLayout()
         stack, bet = number(s["stack"]), number(s["bet"])
         row.addWidget(stack)
@@ -664,11 +667,17 @@ class LiveSession(QWidget):
         l.addWidget(notes)
         tags = combo(["Без метки", "Зелёный", "Оранжевый", "Красный", "Синий"])
         past = combo([])
-
+        def legacy():
+            old=self.store.legacy_profile(nick.text().strip())
+            if not old:return self.warn('В старом локальном профиле данных нет.')
+            for k,field in fields.items():field.setText(str(old.get(k,'')))
+            notes.setPlainText(old.get('notes',''));tags.setCurrentIndex(int(old.get('tag',0)))
+            stat.setText('Старые сведения без комнаты и даты. Проверьте и сохраните как новые данные, не как прошлые наблюдения.')
+        if self.store.legacy_profile(s['name']):l.addWidget(button('Открыть старый локальный профиль для сверки',legacy,'plain'))
         def fill():
             name = nick.text().strip()
-            data = self.store.profile(name)
-            previous = self.store.previous(name, self.hid)
+            data=self.store.profile(name,player_id=account.text().strip() or None,at_frame=self.fid)
+            previous=self.store.previous(name,self.hid,player_id=account.text().strip() or None,at_frame=self.fid)
             _, counts, _ = profile.observations(previous)
             stat.setText(
                 f"Прошлых раздач {len(previous)}   ·   "
@@ -688,7 +697,7 @@ class LiveSession(QWidget):
         def fill_changed():
             value = nick.text().strip()
             if loaded[0] != value:
-                if loaded[0] or self.store.profile(value):
+                if loaded[0] or self.store.profile(value,at_frame=self.fid):
                     fill()
                 loaded[0] = value
 
@@ -764,7 +773,7 @@ class LiveSession(QWidget):
             d.exec()
             return
         if accept(d, l):
-            name = nick.text().strip()
+            name = nick.text().strip();s['player_id']=account.text().strip()
             try:
                 data = {
                     k: float(w.text().replace(",", ".").strip().rstrip("%"))
@@ -798,7 +807,7 @@ class LiveSession(QWidget):
             if t["hero"] != self.t["hero"] or s["bet"] != self.t["seats"][i]["bet"]:
                 model.recalc(t)
             if self.save(t, "Место · " + model.title(t, i)) and name:
-                self.store.set_profile(name, data)
+                self.store.set_profile(name,data,player_id=s.get('player_id'),at_frame=self.fid)
                 self.tags[name] = data["tag"]
                 self.felt.sync()
 
@@ -1065,8 +1074,8 @@ class LiveSession(QWidget):
         except ValueError as exc:
             return self.warn(exc)
         s = t["seats"][t["villain"]]
-        previous = self.store.previous(s["name"], self.hid) if use_past and mode else []
-        manual = self.store.profile(s["name"]) if use_hud and mode else {}
+        previous = self.store.previous(s['name'],self.hid,player_id=s.get('player_id'),at_frame=self.fid) if use_past and mode else []
+        manual = self.store.profile(s['name'],player_id=s.get('player_id'),at_frame=self.fid) if use_hud and mode else {}
         adj, bias, learned = profile.adjustment(
             previous, manual, base.street, 0.75 * base.pot, base.pot, s["pos"], neural and mode == 2
         )
@@ -1077,6 +1086,8 @@ class LiveSession(QWidget):
             info.append("Префлоп · таблица и правила, без ограничения ответов.")
         if mode:
             info.extend(adj.notes)
+            _,counts,_=profile.observations(previous)
+            info.append('Диапазон учитывает VPIP/PFR; частота ответа оценивается отдельно. Возможности: '+', '.join(f'{k} {counts[k][0]}/{counts[k][1]}' for k in ('VPIP','PFR','3BET','CBET','FOLD','XR') if k in counts))
         if mode and base.contest:
             info.append("Диапазоны соперников рассчитаны отдельно.")
             updates = []
@@ -1086,8 +1097,9 @@ class LiveSession(QWidget):
                     updates.append(player)
                     continue
                 name = names[player.pos]
-                history_rows = self.store.previous(name, self.hid) if name and use_past else []
-                hud = self.store.profile(name) if name and use_hud else {}
+                pid=next((x.get('player_id') for x in t['seats'] if x['pos']==player.pos),None)
+                history_rows=self.store.previous(name,self.hid,player_id=pid,at_frame=self.fid) if name and use_past else []
+                hud=self.store.profile(name,player_id=pid,at_frame=self.fid) if name and use_hud else {}
                 other, _, _ = profile.adjustment(
                     history_rows,
                     hud,
@@ -1113,13 +1125,8 @@ class LiveSession(QWidget):
             info.append("История текущей улицы неполная. Проверьте допущения по вкладам.")
         if mode == 2 and not bias:
             info.append("Нет отклонения частоты фолда или мало данных для ограничения.")
-        target = base.model_copy(
-            update={
-                "contest": table if base.contest and mode else base.contest,
-                "villain_adj": adj if mode else None,
-                "response_bias": bias if mode == 2 and not base.extra_villains else 0,
-            }
-        )
+        from .coach import with_opponent_evidence
+        target=with_opponent_evidence(base,mode,adj,bias,table if base.contest and mode else None)
         fid = self.fid
         revision_input=json.dumps(self.t,sort_keys=True,ensure_ascii=False)
         opts = [mode, history, use_past, use_hud, neural, compare, self.calculation.model_dump()]

@@ -16,6 +16,12 @@ BASE_BLUFF = 0.27         # доля блефов среди ставок на �
 BASE_VPIP = 0.24          # как часто входит в игру за столом 6-max (для hand history)
 
 
+def posterior_rate(hits,opportunities,base,strength=18.,cap=.25):
+    """Бета-биномиальное сглаживание; одинаковый ответ учитывается один раз."""
+    if not 0<=hits<=opportunities or not 0<base<1 or strength<=0:raise ValueError("Неверные возможности или априорная частота")
+    p=(hits+base*strength)/(opportunities+strength)
+    return min(base+cap,max(base-cap,p))
+
 class Adjust(BaseModel):
     """Поправки для тренера. Значения 1.0 и None означают «как у стандартного игрока»."""
     three_bet: float | None = Field(None, ge=0, le=1)

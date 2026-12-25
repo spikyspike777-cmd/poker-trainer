@@ -61,8 +61,8 @@ def fresh(n=6, previous=None):
     if previous:
         for i, s in enumerate(previous["seats"][:n]):
             seats[i].update(seat_id=s.get('seat_id',seats[i]['seat_id']),name=s['name'], stack=s['stack'],bounty=s.get('bounty',0.))
-            if s["pos"] == "BTN":
-                dealer = (i + 1) % n
+            if s.get('player_id'):seats[i]['player_id']=s['player_id']
+            if s['pos']=='BTN':dealer=(i+1)%n
         t.update(hero=previous["hero"] % n, villain=previous["villain"] % n, blind=previous["blind"])
         for k in ("tournament", "payouts", "ante"):
             t[k] = deepcopy(previous.get(k, t[k]))
@@ -584,6 +584,9 @@ class Journal:
         CREATE INDEX IF NOT EXISTS frames_hand ON frames(hand,id);
         CREATE TABLE IF NOT EXISTS profiles(name TEXT PRIMARY KEY,data TEXT);
         """)
+        if "room" not in {r[1] for r in self.db.execute("PRAGMA table_info(games)")}:self.db.execute("ALTER TABLE games ADD COLUMN room TEXT")
+        self.db.execute("CREATE TABLE IF NOT EXISTS profile_versions(id INTEGER PRIMARY KEY,room TEXT,person TEXT,frame INTEGER,data TEXT)")
+        self.db.execute("CREATE INDEX IF NOT EXISTS profile_lookup ON profile_versions(room,person,frame)")
         from .session_revision import install
         install(self.db)
         if not self.games():
@@ -606,9 +609,9 @@ class Journal:
         for i,p in enumerate(t['seats']):p.setdefault('seat_id',f"legacy-{row[1]}-{i}")
         return t
 
-    def new_game(self, n=6):
+    def new_game(self,n=6,room=None):
         with self.db:
-            g = self.db.execute("INSERT INTO games DEFAULT VALUES").lastrowid
+            g=self.db.execute("INSERT INTO games(room) VALUES(?)",((room or "").strip() or None,)).lastrowid
             self.new_hand(g, fresh(n))
         return g
 
@@ -648,37 +651,47 @@ class Journal:
             with self.db:
                 self.db.execute("DELETE FROM frames WHERE id=?", (rows[-1]["id"],))
 
-    def previous(self, name, before):
-        if not name:
-            return []
-        rows = self.db.execute(
-            """SELECT h.id,f.data FROM hands h JOIN frames f ON
-        f.id=(SELECT max(id) FROM frames WHERE hand=h.id)
-        WHERE h.id<? AND EXISTS(SELECT 1 FROM hands n WHERE n.game=h.game AND n.id>h.id AND n.id<=?)
-        ORDER BY h.id""",
-            (before, before),
-        )
-        result = []
-        for row in rows:
-            t = json.loads(row["data"])
-            if t.get("replay"):
-                continue
-            for i, s in enumerate(t["seats"]):
-                if s["name"] == name:
-                    result.append((row["id"], t, i))
-        return result
+    def _room(self,game):
+        value=self.db.execute('SELECT room FROM games WHERE id=?',(game,)).fetchone()
+        return value[0] if value and value[0] else f'локальная сессия:{game}'
 
-    def profile(self, name):
-        row = self.db.execute("SELECT data FROM profiles WHERE name=?", (name,)).fetchone()
-        return json.loads(row[0]) if row else {}
+    def _profile_context(self,frame=None):
+        query='SELECT f.id,f.report,h.game FROM frames f JOIN hands h ON h.id=f.hand '
+        r=self.db.execute(query+('WHERE f.id=?' if frame is not None else 'ORDER BY f.id DESC LIMIT 1'),(frame,) if frame is not None else ()).fetchone()
+        return (r[0],self._room(r[2]),bool(r[1])) if r else (0,'локальная',False)
 
-    def set_profile(self, name, data):
-        if not name.strip():
-            raise ValueError("Укажите ник игрока")
+    def previous(self,name,before,*,room=None,player_id=None,at_frame=None):
+        if not (name or player_id):return []
+        game=self.db.execute('SELECT game FROM hands WHERE id=?',(before,)).fetchone()
+        if not game:return []
+        limit=at_frame if at_frame is not None else self.db.execute('SELECT max(id) FROM frames WHERE hand=?',(before,)).fetchone()[0]
+        scope=room or self._room(game[0]);ident=player_id or name;seen=set();rows=[]
+        for r in self.db.execute("""SELECT h.id,h.game,coalesce((SELECT a.data FROM frame_asof a WHERE a.frame=f.id AND a.barrier>? ORDER BY a.barrier,a.id LIMIT 1),f.data) FROM hands h JOIN games g ON g.id=h.game JOIN frames f
+          ON f.id=(SELECT max(id) FROM frames WHERE hand=h.id AND id<=?) WHERE h.id<? AND (h.game=? OR g.room=?) ORDER BY h.id""",(limit,limit,before,game[0],scope)):
+            if self._room(r[1])!=scope:continue
+            t=json.loads(r[2]);key=t.get('external_hand_id') or t.get('hand_id') or r[0]
+            if key in seen or t.get('replay') or t.get('exercise'):continue
+            for i,seat in enumerate(t['seats']):
+                if (seat.get('player_id') or seat['name'])==ident:
+                    seen.add(key);rows.append((r[0],t,i));break
+        return rows
+
+    def profile(self,name,*,room=None,player_id=None,at_frame=None):
+        stamp,default,_=self._profile_context(at_frame);identity=player_id or name
+        r=self.db.execute('SELECT data FROM profile_versions WHERE room=? AND person=? AND frame<=? ORDER BY frame DESC,id DESC LIMIT 1',(room or default,identity,stamp)).fetchone()
+        return json.loads(r[0]) if r else {}
+
+    def legacy_profile(self,name):
+        r=self.db.execute('SELECT data FROM profiles WHERE name=?',(name,)).fetchone()
+        return json.loads(r[0]) if r else {}
+
+    def set_profile(self,name,data,*,room=None,player_id=None,at_frame=None):
+        if not (name.strip() or player_id):raise ValueError('Укажите идентификатор игрока')
+        stamp,default,finished=self._profile_context(at_frame)
+        newest,_,new_done=self._profile_context()
+        effective=max(stamp+int(finished),newest+int(new_done))
         with self.db:
-            self.db.execute(
-                "INSERT OR REPLACE INTO profiles VALUES(?,?)", (name, json.dumps(data, ensure_ascii=False))
-            )
+            self.db.execute('INSERT INTO profile_versions(room,person,frame,data) VALUES(?,?,?,?)',(room or default,player_id or name,effective,json.dumps(data,ensure_ascii=False)))
 
 
 def pack_analysis(analysis):
