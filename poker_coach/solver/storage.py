@@ -16,7 +16,7 @@ from ..params import P
 from .rust_cfr import solver_rs
 
 # Bump for changes to strategies, tree construction or serialization.
-VERSION = 2
+VERSION = 3
 LIMIT = 64 * 1024**2
 
 

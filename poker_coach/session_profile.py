@@ -74,7 +74,7 @@ def observations(previous):
 
     for _, t, i in previous:
         stats.hands += 1
-        ev = t["events"]
+        ev = [e for e in t["events"] if e["kind"] != "refund"]
         pre = [e for e in ev if e["street"] == "preflop" and e["kind"] != "blind"]
         mine = [e["kind"] for e in pre if e["i"] == i]
         aggression = ("bet", "raise")

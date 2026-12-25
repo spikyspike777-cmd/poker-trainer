@@ -111,14 +111,8 @@ def solve(state, a, players, actions, n):
         if ranks[order.index(0)] == best:
             share += 1 / ranks.count(best)
     high = max(p.bet for p in players)
-    amounts = [
-        amt
-        for (st, _, k), amt in zip(state.history, state.history_amounts)
-        if st == state.street and k in ("bet", "raise")
-    ]
-    increment = max(1.0, high - players[0].bet)
-    if amounts and abs(amounts[-1] - high) < 1e-5:
-        increment = max([1.0, *[x - y for x, y in zip(amounts, [0.0, *amounts])]])
+    from ..betting import from_state
+    increment = from_state(state).increment
     rate = 0.0 if state.contest.tournament else cfg.rake_pct / 100
     fee = (rate, cfg.cap_bb or state.pot + sum(p.stack for p in players))
     root = [(KINDS.index(kind), to) for kind, to in actions]

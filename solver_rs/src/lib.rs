@@ -72,6 +72,25 @@ fn push(t: &mut Tree, kind: Kind, player: usize, c: [f64; 2]) -> usize {
     t.nodes.len() - 1
 }
 
+fn legal_raise(high: f64, increment: f64, max_to: f64, target: f64, reopened: bool) -> bool {
+    let eps = 1e-6;
+    reopened && target.is_finite() && target > high + eps && target <= max_to + eps
+        && target + eps >= (high + increment).min(max_to)
+}
+
+#[cfg(test)]
+mod betting_fixtures {
+    use super::legal_raise;
+    #[test]
+    fn common_python_rust_cases() {
+        for line in include_str!("../../tests/data/betting_cases.tsv").lines().skip(1) {
+            let v: Vec<&str> = line.split('\t').collect();
+            let num = |i: usize| v[i].parse::<f64>().unwrap();
+            assert_eq!(legal_raise(num(0), num(1), num(2), num(3), v[4] == "1"), v[5] == "1", "{line}");
+        }
+    }
+}
+
 fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg: &Cfg) -> usize {
     let id = push(t, Kind::Decision, player, c);
     let (me, opp) = (c[player], c[1 - player]);
@@ -109,6 +128,7 @@ fn facing(t: &mut Tree, player: usize, c: [f64; 2], raises: u8, stack: f64, cfg:
                 targets.push(to);
             }
         }
+        targets.retain(|&to| legal_raise(opp, (opp - me).max(1.0), stack, to, true));
         targets.sort_by(f64::total_cmp);
         targets.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         for to in targets {
@@ -1117,18 +1137,16 @@ fn solve(
     }
     let observed: Vec<f64> = path.iter().filter(|(k, _)| *k >= BET).map(|(_, a)| *a).collect();
     let mut last = 0.0;
-    let mut increment = 0.0;
+    let mut increment = 1.0;
     for &amount in &observed {
-        if !amount.is_finite() || amount <= last || amount > stack + 1e-8 ||
-            (amount < stack - 1e-8 && amount - last < increment - 1e-8) {
+        if !legal_raise(last, increment, stack, amount, true) {
             return Err(pyo3::exceptions::PyValueError::new_err("недопустимый размер ставки или рейза"));
         }
         increment = amount - last;
         last = amount;
     }
     if let Some(to) = requested_size {
-        if !to.is_finite() || to <= last || to > stack + 1e-8 ||
-            (to < stack - 1e-8 && to - last < increment - 1e-8) {
+        if !legal_raise(last, increment, stack, to, true) {
             return Err(pyo3::exceptions::PyValueError::new_err("Недопустимый размер ответа"));
         }
     }

@@ -7,6 +7,7 @@ import math
 import sqlite3
 from copy import deepcopy
 
+from . import betting
 from .state import Contest, GameState, TablePlayer, classify_preflop
 from .state import PreflopLine as Line
 
@@ -75,7 +76,8 @@ def title(t, i):
 
 
 def recalc(t):
-    t["call"] = round(max(s["bet"] for s in t["seats"]) - t["seats"][t["hero"]]["bet"], 6)
+    hero = t["seats"][t["hero"]]
+    t["call"] = round(min(hero["stack"], max(s["bet"] for s in t["seats"]) - hero["bet"]), 6)
 
 
 def change_cards(t, cards, board):
@@ -86,6 +88,18 @@ def change_cards(t, cards, board):
     ):
         raise ValueError("Сначала отмените действия более поздней улицы")
     if len(board) != len(t["board"]):
+        if len(board) > len(t["board"]):
+            i, extra = betting.refund([p["bet"] for p in t["seats"]])
+            p = t["seats"][i]
+            # Do not silently settle incomplete OCR positions with a pending caller.
+            closed = all(j == i or not q["active"] or q["stack"] <= betting.EPS
+                         for j, q in enumerate(t["seats"]))
+            if extra > betting.EPS and closed and any(e["street"] == STREETS[len(t["board"])] for e in t["events"]):
+                p["bet"] -= extra
+                p["stack"] = round(p["stack"] + extra, 6)
+                t["pot"] = round(t["pot"] - extra, 6)
+                t["events"].append(dict(i=i, street=STREETS[len(t["board"])], kind="refund",
+                                        to=p["bet"], paid=-extra, facing=0., pot=t["pot"], pos=p["pos"]))
         for s in t["seats"]:
             s["bet"] = 0.0
         t["call"] = 0.0
@@ -101,6 +115,13 @@ def action(t, i, kind, amount=0.0):
         # A partial preflop snapshot may show the pot but omit both blind chips.
         high = max(1.0, high)
     due = max(high - s["bet"], t["call"] if i == t["hero"] else 0)
+    limits = betting.from_session(t, i)
+    if kind != "blind":
+        high, due = limits.high, limits.due
+    if not math.isfinite(amount):
+        raise ValueError("Размер ставки должен быть конечным числом")
+    if kind in ("bet", "raise"):
+        limits.validate(amount)
     if kind not in MOVES or not s["active"] or s["stack"] <= 0:
         raise ValueError("Выберите игрока в раздаче со стеком")
     if (kind == "check" and due > 0) or (kind == "call" and due <= 0):
@@ -152,6 +173,17 @@ def backfill(t, i, street, kind, amount):
     if street == "preflop" and kind != "blind":
         high = max(1.0, high)
     mine = max((e["to"] for e in same if e["i"] == i), default=0)
+    if kind not in MOVES or not math.isfinite(amount):
+        raise ValueError("Проверьте действие и размер ставки")
+    if kind in ("bet", "raise"):
+        r = betting.Round(1. if street == "preflop" else 0.)
+        for e in same:
+            if e["kind"] != "refund":
+                r.observe(e["i"], e["kind"], e["to"])
+        # The chips have already been charged. A positive current stack
+        # rules out a short all-in at this unrecorded final action.
+        stack = amount - mine + t["seats"][i]["stack"]
+        r.bounds(i, mine, stack, high).validate(amount)
     if kind == "blind" and street != "preflop":
         raise ValueError("Блайнд возможен только на префлопе")
     if kind == "check" and high > mine or kind == "call" and high <= mine:
@@ -369,7 +401,7 @@ def reconstruct(old, t, seats, reading, notes):
         return None
     # The seat after the last known actor, or the first to act on a fresh street.
     street = STREETS[len(old["board"])]
-    last = [e["i"] for e in old["events"] if e["street"] == street and e["kind"] != "blind"]
+    last = [e["i"] for e in old["events"] if e["street"] == street and e["kind"] not in ("blind", "refund")]
     n = len(seats)
     dealer = next((i for i, s in enumerate(before) if s["pos"] == "BTN"), None)
     if dealer is None:
@@ -491,8 +523,9 @@ def state(t, history=True):
         return "UTG" if s["pos"] in ("UTG+1", "UTG+2", "LJ") else s["pos"]
 
     hp, vp = pos(hero), pos(opp)
+    bounds = betting.from_session(t if history else {**t, 'events': []}, h)
     events = t["events"] if history else []
-    pre = [e for e in events if e["street"] == "preflop" and e["kind"] != "blind"]
+    pre = [e for e in events if e["street"] == "preflop" and e["kind"] not in ("blind", "refund")]
     raises = [e["i"] for e in pre if e["kind"] in ("bet", "raise")]
     extra = [i for i, s in enumerate(t["seats"]) if s["active"] and i not in (h, v)]
     actions = None
@@ -515,7 +548,7 @@ def state(t, history=True):
         if line == Line.OTHER:
             actions = ""
     actors = {h: "hero", v: "villain", **{i: f"v{j + 2}" for j, i in enumerate(extra)}}
-    post = [e for e in events if e["street"] != "preflop" and e["i"] in actors and e["kind"] != "fold"]
+    post = [e for e in events if e["street"] != "preflop" and e["i"] in actors and e["kind"] not in ("fold", "refund")]
     detailed = t.get("tournament") or bool(extra and (t["board"] or any(p["bet"] > 1 for p in t["seats"])))
     if detailed and not t["board"]:
         vp = pos(opp)
@@ -541,7 +574,9 @@ def state(t, history=True):
         villain_pos=vp,
         preflop_line=line,
         preflop_actions=actions,
-        hero_invested=hero["bet"] if t["board"] or detailed else 0,
+        hero_invested=hero["bet"],
+        betting_context=dict(high=bounds.high, increment=bounds.increment, reopened=bounds.reopened,
+                             complete=bounds.complete, opponent=bounds.opponent),
         extra_villains=[
             (pos(t["seats"][i]), Line.VILLAIN_OPEN_HERO_CALL if i in raises else Line.HERO_OPEN_VILLAIN_CALL)
             for i in extra

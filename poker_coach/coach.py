@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import calc, charts, preflop_gto, ranges
+from . import betting, calc, charts, preflop_gto, ranges
 from .params import P
 from .solver import Solver, Spot, default_solver
 from .state import GameState, PreflopLine as L, to_eval7
@@ -152,7 +152,7 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             required=calc.pot_odds(state.pot - fee, call),
             spr=calc.spr(state.stack, state.pot),
         )
-        return estimate(state, result, heuristic)
+        return _legal_advice(state, estimate(state, result, heuristic))
     # В банке один на один излишек ставки возвращается оппоненту.
     if state.board and not state.extra_villains and state.to_call > state.stack:
         excess = state.to_call - state.stack
@@ -197,6 +197,43 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             a.source += " · " + state.calculation.rake_label
             if not a.all_actions:
                 a.source += " (только шансы банка)"
+    return _legal_advice(state, a)
+
+
+def _legal_advice(state, a):
+    """Do not publish a solver's value for an action removed from its tree."""
+    b = betting.from_state(state)
+    aggressive = ("bet", "raise", "allin")
+    def legal(kind, amount):
+        if kind in aggressive:
+            to = b.maximum if kind == "allin" else amount
+            return to is not None and b.legal(to)
+        return True
+    if not b.complete and b.high > 0:
+        a.reasons.append("История ставок неполная: точный минимум рейза и права игроков не подтверждены.")
+    if not legal(a.action, a.amount) or any(not legal(k, v) for k, v, _, _ in a.all_actions):
+        previous = a.action
+        # A constrained tree needs a new solve. Never keep strategy weights
+        # or EVs from the illegal tree attached to this fallback.
+        a.mix, a.all_actions, a.hand_ev = [], [], {}
+        a.converged = a.gap_bb = None
+        a.diagnostics = ""
+        a.sizing = ""
+        if previous in aggressive and b.can_raise:
+            a.amount = min(b.maximum, max(b.minimum, a.amount or b.maximum))
+            a.action = ("allin" if abs(a.amount - b.maximum) <= betting.EPS else
+                        "raise" if b.high else "bet")
+            if a.action == "allin":
+                a.amount = None
+        elif b.due > betting.EPS:
+            a.action = "call" if a.equity is not None and a.equity >= a.required else "fold"
+            a.amount = b.due if a.action == "call" else None
+        else:
+            a.action, a.amount = "check", None
+        a.source = "Запасная эвристика по легальным действиям"
+        a.reasons = ["Исходное дерево содержит недопустимое повышение. EV для изменённого дерева не рассчитан."]
+    if a.action == "call":
+        a.amount = b.due
     return a
 
 
@@ -226,6 +263,10 @@ def _preflop_table(s: GameState, a: Analysis) -> bool:
         return False
     key = charts.hand_key(s.hero_cards)
     a.source = "префлоп-таблица из решений солвера (PokerBench, 6-max, 100bb)"
+    if not hit.same_sizes:
+        a.source += "; другая линия размеров, оценка"
+        a.reasons.append(f"Для этой руки использована линия {hit.source_line}, исходная линия {line}. "
+                         "Перенос размера ставки — эвристика, а не решение исходного дерева.")
     if hit.kind == "raise":
         amount = hit.amount
         if not hit.same_sizes and s.to_call > 0:          # размеры ставок в раздаче другие — масштабируем рейз

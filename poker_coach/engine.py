@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+from . import betting
+
 import random
 from dataclasses import dataclass, field
 
@@ -78,6 +80,22 @@ class Player:
 
 
 class Game:
+    def _bounds(self, i):
+        p = self.players[i]
+        other = any(j != i and not q.folded and q.stack > betting.EPS and
+                    q.inv + q.stack > self.cur + betting.EPS for j, q in enumerate(self.players))
+        return self.round.bounds(i, p.inv, p.stack, self.cur, other)
+
+    def _validate_action(self, i, kind, to):
+        if self.finished or self.to_act != i:
+            raise ValueError("Сейчас ход другого игрока")
+        b = self._bounds(i)
+        if kind == "raise":
+            b.validate(to)
+        elif kind not in ("check", "call", "fold") or (kind == "check" and b.due > betting.EPS) or (
+                kind == "call" and b.due <= betting.EPS):
+            raise ValueError("Действие недоступно при текущей цене колла")
+
     def __init__(self, n_players: int = 6, styles: str | list[str] = "standard",
                  rng: random.Random | None = None, use_profile: bool = True, adaptive: bool = False):
         self.calculation = Calculation()
@@ -128,6 +146,7 @@ class Game:
         self.board: list[str] = []
         self.prev = 0.0                           # вложено на прошлых улицах
         self.street = "preflop"
+        self.round = betting.Round(1.)
         self.cur = 1.0                            # текущая ставка на улице
         self.raises = 0                           # число рейзов на префлопе
         self.pre_raisers: list[int] = []
@@ -192,7 +211,9 @@ class Game:
         p = self.players[i]
         pos = model_pos(p.pos)
         to_call = max(0.0, round(min(self.cur - p.inv, p.stack), 2))
-        common = dict(calculation=self.calculation, hero_cards=p.cards, board=self.board, hero_pos=pos, pot=max(self.pot, to_call + 0.1),
+        b = self._bounds(i)
+        common = dict(betting_context=dict(high=b.high, increment=b.increment, reopened=b.reopened,
+                                           complete=b.complete, opponent=b.opponent), calculation=self.calculation, hero_cards=p.cards, board=self.board, hero_pos=pos, pot=max(self.pot, to_call + 0.1),
                       to_call=to_call, stack=p.stack)
         if self.street == "preflop":
             actions = "/".join(self.pre_tokens)
@@ -201,7 +222,7 @@ class Game:
             common["hero_tight"] = EARLY_TIGHT.get(p.pos, 0.0)
             if v is not None:
                 common["villain_tight"] = EARLY_TIGHT.get(self.players[v].pos, 0.0)
-            return GameState(**common, villain_pos=vpos, preflop_line=line, preflop_actions=actions,
+            return GameState(**common, hero_invested=p.inv, villain_pos=vpos, preflop_line=line, preflop_actions=actions,
                              in_position_override=self._ip(i, v) if v is not None else None,
                              villain_adj=self._adjust_for(i, v))
         v = self._main_villain(i)
@@ -272,8 +293,8 @@ class Game:
             opts += [Option("Фолд", "fold"), Option(f"Колл {min(to_call, p.stack):g}", "call")]
         else:
             opts.append(Option("Чек", "check"))
-        can_reraise = any(self.players[j].stack > 0 for j in self.alive() if j != H)
-        if p.stack <= to_call or not can_reraise:
+        bounds = self._bounds(H)
+        if not bounds.can_raise:
             return opts
         allin_to = p.inv + p.stack
         sizes: list[tuple[str, float]] = []
@@ -299,13 +320,15 @@ class Game:
         limit = allin_to * .8 if self.street == "preflop" else allin_to
         seen = set()
         for name, to in sizes:
-            if self.cur < to < limit and to not in seen:
+            to = max(bounds.minimum, to)
+            if bounds.legal(to) and to < limit and to not in seen:
                 opts.append(Option(f"{name} {to:g}", "raise", to))
                 seen.add(to)
         opts.append(Option(f"Олл-ин {allin_to:g}", "raise", allin_to))
         return opts
 
     def hero_act(self, opt: Option) -> None:
+        self._validate_action(H, opt.kind, opt.to)
         adv = self.advice(H)
         d = Decision(self.street, opt.label, adv, matches(adv, opt.kind))
         self.decisions.append(d)
@@ -340,9 +363,10 @@ class Game:
             p.style, self.rng, preflop=self.street == "preflop", kind=kind, to=to, cards=p.cards,
             equity=a.equity, pot=self.pot, cur_bet=self.cur, to_call=to_call, raises=self.raises)
         if kind == "raise":
-            to = min(max(to, 2 * self.cur, self.cur + 1), allin_to)
+            b = self._bounds(i)
+            to = min(max(to, b.minimum), allin_to)
             others_have_chips = any(self.players[j].stack > 0 for j in self.alive() if j != i)
-            if not others_have_chips or p.stack <= to_call or to <= self.cur:
+            if not others_have_chips or not b.legal(to):
                 kind = "call"
         if kind == "fold" and to_call <= 0:
             kind = "check"
@@ -375,6 +399,8 @@ class Game:
 
     def _apply(self, i: int, kind: str, to: float) -> None:
         p = self.players[i]
+        self._validate_action(i, kind, to)
+        self.round.observe(i, kind, to if kind == "raise" else self.cur)
         self._record(i, kind)
         pre = self.street == "preflop"
         tag = f"{STREET_RU[self.street]}: {p.name} ({p.label})"
@@ -436,11 +462,10 @@ class Game:
 
     def _refund(self) -> None:
         """Вернуть неуравненную часть ставки."""
-        invs = sorted(((p.inv, i) for i, p in enumerate(self.players)), reverse=True)
-        (top, i), second = invs[0], invs[1][0]
-        if top > second:
+        i, extra = betting.refund([p.inv for p in self.players])
+        if extra > betting.EPS:
             p = self.players[i]
-            p.inv, p.stack = second, round(p.stack + top - second, 2)
+            p.inv, p.stack = round(p.inv - extra, 2), round(p.stack + extra, 2)
 
     def _end_round(self) -> None:
         self._refund()
@@ -448,6 +473,7 @@ class Game:
         for p in self.players:
             p.inv = 0.0
         self.cur = 0.0
+        self.round = betting.Round()
         while True:
             if self.street == "river":
                 self._showdown()

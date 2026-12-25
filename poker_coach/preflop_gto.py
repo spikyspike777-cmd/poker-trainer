@@ -27,6 +27,8 @@ class Hit:
     neighbours: list[str]    # если нет — по каким рукам взято решение
     same_sizes: bool         # совпали ли размеры ставок с линией из таблицы
 
+    source_line: str = ""    # concrete line that supplied the chosen hand or neighbour
+
     @property
     def kind(self) -> str:
         return "raise" if self.label.endswith("bb") else self.label
@@ -55,6 +57,18 @@ def _load():
     return raw, dict(by_abs)
 
 
+@lru_cache(maxsize=1)
+def _sources():
+    raw, _ = _load()
+    sources = defaultdict(dict)
+    for k, hands in raw.items():
+        line, pos = k.rsplit("|", 1)
+        dst = sources[abstract(line) + "|" + pos]
+        for hand in hands:
+            dst.setdefault(hand, line)
+    return sources
+
+
 def _dist(a: str, b: str) -> float:
     """Расстояние между двумя стартовыми руками: старшая карта, младшая карта, тип."""
     ah, al, bh, bl = (_ORDER.index(x) for x in (a[0], a[1], b[0], b[1]))
@@ -65,22 +79,26 @@ def _dist(a: str, b: str) -> float:
 def lookup(line: str, hero_pos: str, cards: list[str]) -> Hit | None:
     exact_t, abs_t = _load()
     key = charts.hand_key(cards)
-    hands, same = exact_t.get(f"{line}|{hero_pos}"), True
+    hands = exact_t.get(f"{line}|{hero_pos}")
+    sources = None
     if hands is None or key not in hands:
         alt = abs_t.get(f"{abstract(line)}|{hero_pos}")
         if alt is not None and (hands is None or key in alt):
-            hands, same = alt, hands is not None
+            hands = alt
+            sources = _sources()[f"{abstract(line)}|{hero_pos}"]
     if not hands:
         return None
     if key in hands:
-        return Hit(hands[key], True, [], same)
+        origin = line if sources is None else sources[key]
+        return Hit(hands[key], True, [], origin == line, origin)
     near = sorted(hands, key=lambda h: _dist(key, h))[:3]
     if len(hands) < 12 or _dist(key, near[0]) > 3:
         return None                                    # в этой линии слишком мало рук, чтобы судить
     kinds = Counter("raise" if hands[h].endswith("bb") else hands[h] for h in near)
     best = kinds.most_common(1)[0][0]
-    label = next(hands[h] for h in near if ("raise" if hands[h].endswith("bb") else hands[h]) == best)
-    return Hit(label, False, near, same)
+    selected = next(h for h in near if ("raise" if hands[h].endswith("bb") else hands[h]) == best)
+    origin = line if sources is None else sources[selected]
+    return Hit(hands[selected], False, near, origin == line, origin)
 
 
 _RANKS = "AKQJT98765432"
@@ -122,6 +140,8 @@ def build(csv_path: Path) -> int:
     TABLE.parent.mkdir(parents=True, exist_ok=True)
     TABLE.write_text(json.dumps(table, separators=(",", ":")))
     _load.cache_clear()
+    _sources.cache_clear()
+    range_keys.cache_clear()
     return sum(len(v) for v in table.values())
 
 

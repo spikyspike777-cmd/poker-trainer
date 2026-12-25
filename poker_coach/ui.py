@@ -1,6 +1,8 @@
 """Окно приложения. Запуск: python -m poker_coach.ui"""
 from __future__ import annotations
 
+import re
+
 import sys
 from html import escape
 from pathlib import Path
@@ -963,22 +965,33 @@ class TrainerTab(QWidget):
             paid = self.contest.players[0].bet * bb
             call = self.to_call.value()
         top = paid + call
-        increment = max(bb, top - bb if pre and paid <= bb else call)
-        hi = paid + self.stack.value()
-        lo = min(hi, top + increment)
+        # Complete positions use the same rules as advice and the journal.
+        from .betting import Bounds, from_state
+        b = Bounds(paid, self.stack.value(), top, max(bb, top), complete=False)
+        if bb > 0:
+            try:
+                b = from_state(self.state())
+            except ValueError:
+                pass
+            else:
+                b = Bounds(b.paid * bb, b.stack * bb, b.high * bb, b.increment * bb,
+                           b.reopened, b.opponent, b.complete)
+        top, lo, hi = b.high, b.minimum, b.maximum
         limits = lo, hi, top, self.pot.value() + call, bb
-        if limits == self._limits:
+        flags = b.can_raise, b.complete
+        if limits == self._limits and flags == getattr(self, '_limit_flags', None):
             return
-        self._limits = limits
-        enabled = hi > top and bb > 0
+        self._limits, self._limit_flags = limits, flags
+        enabled = b.can_raise and bb > 0
         self.sizing.setEnabled(enabled)
-        self.raise_slider.setEnabled(hi > lo)
+        self.raise_slider.setEnabled(enabled and hi > lo)
         button = self.answer_btns["aggressive"]
         button.setEnabled(enabled)
         button.setText("Олл-ин" if lo == hi else "Рейз" if top else "Бет")
         unit = "BB" if bb == 1 else "фишек"
         prefix = "Рейз до" if top else "Ставка"
-        self.size_caption.setText(f"{prefix} · {lo:g} – {hi:g} {unit}" if enabled else "Нет фишек для повышения")
+        note = "" if b.complete else " · история неполная"
+        self.size_caption.setText(f"{prefix} · {lo:g} – {hi:g} {unit}{note}" if enabled else "Повышение недоступно")
         self._preset(.5)
 
     def _set_amount(self, amount):
@@ -1057,6 +1070,19 @@ class TrainerTab(QWidget):
                 raise ValueError("Проверьте позиции в составе банка")
             extras = [(p.pos, PreflopLine.HERO_OPEN_VILLAIN_CALL) for p in players[2:] if p.active]
             base.update(contest=table, extra_villains=extras, hero_invested=players[0].bet)
+        if text and not self.picker.board and not self.contest and "/" in text:
+            from .state import classify_preflop
+            from .betting import from_state
+            tokens = text.split("/")
+            if len(tokens) % 2 or any(p not in POSITIONS for p in tokens[::2]) or any(
+                k not in ("fold", "call", "check", "allin") and not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?bb", k)
+                for k in tokens[1::2]
+            ):
+                raise ValueError("Проверьте запись префлопа: SB/call/BB/5.0bb")
+            line, vpos = classify_preflop(text, base["hero_pos"])
+            base.update(preflop_actions=text, preflop_line=line, villain_pos=vpos or self.vil_pos.currentText())
+            st = GameState(**base)
+            return st.model_copy(update={"hero_invested": from_state(st).paid})
         if not text:
             return GameState(**base)
         state = GameState(**base)
@@ -1086,7 +1112,7 @@ class TrainerTab(QWidget):
         self.pot.setValue(s.pot)
         self.to_call.setValue(s.to_call)
         self.stack.setValue(s.stack)
-        self.actions_edit.clear()
+        self.actions_edit.setText(s.preflop_actions or "" if not s.board else "")
         self.reset_result()
 
     # ---------- скриншот ----------

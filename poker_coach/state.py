@@ -111,7 +111,18 @@ class Contest(BaseModel):
         return self
 
 
+class BettingContext(BaseModel):
+    """Tracked street history, serialized with each decision; old states may omit it."""
+    model_config = {"allow_inf_nan": False}
+    high: float = Field(ge=0)
+    increment: float = Field(gt=0)
+    reopened: bool
+    opponent: bool
+    complete: bool
+
+
 class GameState(BaseModel):
+    betting_context: BettingContext | None = None
     hero_cards: list[str]
     board: list[str] = Field(default_factory=list)
     hero_pos: str

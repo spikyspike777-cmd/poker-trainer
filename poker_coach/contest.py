@@ -180,6 +180,10 @@ def candidates(state, players, high):
         yield "call", hero.bet + due
     else:
         yield "check", hero.bet
+    from .betting import from_state
+    b = from_state(state)
+    if not b.can_raise:
+        return
     cap = min(hero.bet + hero.stack, max(p.bet + p.stack for p in players[1:]))
     if cap <= high or not any(p.stack > 0 and p.bet + p.stack > high for p in players[1:]):
         return
@@ -194,32 +198,12 @@ def candidates(state, players, high):
         targets.add(cap)
     if state.requested_size:
         targets.add(state.requested_size)
-    amounts = [
-        v
-        for (st, _, k), v in zip(state.history, state.history_amounts)
-        if st == state.street and k in ("bet", "raise")
-    ]
-    previous = max(hero.bet, 0.0 if state.board else 1.0)
-    increment = max(1.0, high - previous)
-    if amounts and abs(amounts[-1] - high) < 1e-5:
-        # A partial all-in does not reduce the last full raise or reopen
-        # action for someone who already called or raised that amount.
-        previous = 0.0 if state.board else 1.0
-        increment = 1.0
-        for amount in amounts:
-            increment = max(increment, amount - previous)
-            previous = amount
-        if high - hero.bet < increment - 1e-6 and any(
-            st == state.street and actor == "hero" and k in ("bet", "raise", "call")
-            for st, actor, k in state.history
-        ):
-            return
-    minimum = min(hero.bet + hero.stack, high + increment)
-    # A covering stack must still announce a legal raise. Uncalled chips
-    # are refunded by layers() rather than displayed as an illegal size.
+    minimum = b.minimum
+    # Covering players may need to announce the full minimum; any excess
+    # is refunded at settlement. Do not invent a short raise to another stack.
     cap = max(cap, minimum)
-    for to in sorted({min(cap, x) for x in targets if x >= min(minimum, cap)}):
-        yield ("allin" if to == hero.bet + hero.stack else "raise" if high else "bet"), to
+    for to in sorted({min(cap, x) for x in targets | {minimum} if b.legal(min(cap, x))}):
+        yield ("allin" if abs(to - b.maximum) < 1e-6 else "raise" if high else "bet"), to
 
 
 def settle(totals, eligible, dead, scores, fee):

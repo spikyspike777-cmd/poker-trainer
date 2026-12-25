@@ -1213,7 +1213,7 @@ class LiveSession(QWidget):
                 if (
                     e["i"] != t["hero"]
                     or e.get("backfill")
-                    or e["kind"] == "blind"
+                    or e["kind"] in ("blind", "refund")
                     or after["caption"].startswith("История ·")
                 ):
                     continue
