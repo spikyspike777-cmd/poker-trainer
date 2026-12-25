@@ -18,16 +18,16 @@ def quant(values,q):
     x=(len(s)-1)*q;i=int(x)
     return s[i]+(s[min(i+1,len(s)-1)]-s[i])*(x-i)
 
-def interval(values,seed=3003):
+def interval(values,seed=3003,q=.5):
     if not values:return None
     rng=random.Random(seed)
-    boot=[statistics.median(rng.choices(values,k=len(values))) for _ in range(600)]
+    boot=[quant(rng.choices(values,k=len(values)),q) for _ in range(600)]
     return [quant(boot,.025),quant(boot,.975)]
 def group(rows):
     out={}
     for key in FIELDS:
         vals=[r[key] for r in rows if key in r]
-        out[key]=dict(n=len(vals),denominator=len(rows),median=quant(vals,.5),p95=quant(vals,.95),median_ci95=interval(vals))
+        out[key]=dict(n=len(vals),denominator=len(rows),median=quant(vals,.5),p95=quant(vals,.95),median_ci95=interval(vals),p95_ci95=interval(vals,q=.95))
     out["material_miss"]=dict(n=sum(r.get("material_miss_n",0) for r in rows),denominator=sum(r.get("material_miss_d",0) for r in rows),
                               definition="hands with >1% pot loss divided by reachable hands whose reference EV spread exceeds 1% pot")
     out["hands"]=dict(n=sum(r.get("hands_seen",0) for r in rows),denominator=sum(r.get("hands_total",0) for r in rows))
@@ -75,6 +75,7 @@ def run(argv=None):
         print(json.dumps(result,allow_nan=False));return
     if not args.report:p.error("--report required")
     if not(args.timeout>0 and args.memory_mb>0 and args.draws>0):p.error("positive budgets required")
+    start_commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
     jobs=list(suite(args.split))
     if args.case:
         jobs=[j for j in jobs if j["id"]==args.case]
@@ -110,9 +111,9 @@ def run(argv=None):
     lock=(Path(__file__).parent/"ref_compare/Cargo.lock").read_text()
     ref_rev=re.search(r'postflop-solver[^\n]*#([a-f0-9]{40})',lock).group(1)
     report=dict(schema=1,split=args.split,seed=SEEDS[args.split],native_revision=solver_rs.SOLVER_REVISION,
-                ref_revision=ref_rev,native_commit=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip(),
+                ref_revision=ref_rev,native_commit=start_commit,
                 settings=dict(draws=args.draws,memory_mb=args.memory_mb,timeout=args.timeout,no_app=args.no_app,tree_only=args.tree_only),
-                warning="NashConv/2 is inside this tree; independent EV errors are across engines. Neither validates ranges from real players.",
+                warning="½ NashConv описывает оптимизацию внутри дерева; ошибка EV измеряет расхождение двух движков. Ни одна величина не подтверждает достоверность исходных диапазонов.",
                 evaluated=sum("skip" not in r for r in rows),scheduled=len(rows),groups={"all":group(rows)},rows=rows)
     for k in ("street","node","range_source","spr","texture","preflop"):
         for v in sorted({r[k] for r in rows}):report["groups"][f"{k}={v}"]=group([r for r in rows if r[k]==v])

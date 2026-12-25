@@ -1,14 +1,14 @@
-# Independent offline solver audit
+# Независимая сверка солвера
 
-The original 3,000 simplified and 12 continuation comparisons are unchanged. The new frozen corpus uses 100 flops with later betting, 50 turns and 50 rivers. A separate set of 40/20/20 is evaluated without tuning. SHA fingerprints cover the exact board, ranges, weights, action path, stacks, rake and tree settings. No recorded real hands or screen access is required.
+Прежние проверки на 3000 упрощённых позициях и 12 флопах с продолжением не изменены. В новом наборе для разработки 100 флопов с дальнейшей торговлей, 50 тёрнов и 50 риверов. Отдельные 40/20/20 позиций оставлены для итоговой проверки без подбора параметров. Входы зафиксированы полностью: карты, веса, стеки, рейк, разрешённые ставки, последовательность действий и seed. При парном сравнении сверяется контрольная сумма каждой позиции. Реальные раздачи игроков и доступ к экрану не требуются.
 
-* Both engines implement the control game explicitly: a half-pot opening bet, one 3× raise at the current street, and a half-pot bet but no raises at later streets. Short stacks can shove. This fixed tree is **not** the production profile's entire action set. Different settings are reported separately, never compared by the nearest size. The native builder and upstream ActionTree independently enumerate all decision histories across later streets; the first disagreement stops pricing. The public chance-card sample varies by implementation, so agreement of betting edges does **not** mean identical chance sampling.
-* OOP root, IP after check, IP facing a bet and OOP facing a raise are crossed with board textures. Ranges include blocked, weighted samples from the application's preflop ranges; the other cases use seeded random weights. Inputs are checked for blockers, duplicate hands and board overlap up to suit isomorphism. The external upstream is pinned by Cargo.lock; the Python extension has revision 8.
-* The metrics distinguish action-value error, policy-value error, regret of the most frequent native action and regret of a real `coach.analyze` recommendation. The last uses a deterministic hand draw by node reach and records the actual source and size. It evaluates the returned choice under the frozen reference model, **not** under an identical full app range. Off-tree output is counted as unpriced; there is no nearest-size proxy. A zero-reach combination, impossible node or exceeded resource budget is not assigned zero EV.
-* The reference returns decision-origin EV. Add already paid chips to native street-origin EV only. Weight by joint reach with card removal. ½ NashConv concerns optimization in a given tree; the cross-engine percentages concern agreement in outputs. Neither metric validates the original range data. Loss/error numbers are in % of the **starting pot**.
-* Report groups include denominator, median, p95 and bootstrap median CI resampled by position (not by correlated hands). The paired gate aligns exact IDs/hashes and settings, gives CIs for differences including p95, and rejects lost observations or measured regressions without rewriting the baseline. Timings are wall seconds; separate Linux peak RSS for the worker and reference are not the engine's allocation estimate.
+* **Какое дерево проверяется.** В отдельном контрольном режиме оба движка независимо строят ставки в полбанка, один рейз 3× на начальной улице и ставки без рейзов на последующих улицах. Правила добавления олл-ина зависят от стека. Это не всё дерево приложения. Оба реальных построителя перебирают историю действий до последней улицы, включая сграничные олл-ины и переходы; при первом различии размер EV не сравнивается. Совпадение дерева ставок не означает совпадения выборки карт продолжения.
+* **Какие решения.** Первый ход без позиции, ход в позиции после чека, ответ на ставку и на рейз перекрещены с типами досок. Часть диапазонов получена выборкой из взвешенных диапазонов приложения, остальные созданы случайно с фиксированным seed. Проверяются дубликаты рук, блокеры, веса и совпадения досок с точностью до перестановки мастей. Внешний движок зафиксирован в Cargo.lock; у расширения приложения ревизия 8.
+* **Что измеряется.** Ошибки EV отдельных действий и средней стратегии, потеря EV самого частого хода солвера и реального совета из `coach.analyze` считаются отдельно. Для совета рука выбирается воспроизводимо с вероятностью, пропорциональной достижимости узла. Отчёт сохраняет вероятность, реальный размер и источник совета. Измеряется ценность этого выбора в независимой контрольной модели; выбор диапазона приложения при этом может отличаться. Отсутствующий размер не заменяется ближайшим. Недостижимая рука, неподдерживаемая линия и превышение бюджета оставляют пропуск, а не нулевую потерю.
+* **Единицы.** Внешний движок возвращает EV от текущего решения. Только к исходным оценкам Rust от начала улицы прибавляется уже внесённое. Вес учитывает достижимость и взаимные блокеры карт. Ошибки и потери выражены в процентах исходного банка. Величина ½ NashConv показывает остаточную эксплуатируемость внутри выбранного дерева, а расхождение EV сравнивает два движка. Ни та ни другая величина не проверяет достоверность исходных диапазонов игроков.
+* **Как читать отчёт.** Для каждой группы указаны знаменатель, медиана, p95 и доверительные интервалы с повторной выборкой по независимым позициям, а не по связанным рукам. Парная проверка сопоставляет одинаковые входы и настройки, сравнивает медиану и p95, обнаруживает пропавшие ранее измеренные решения. Эталон не перезаписывается. Время в секундах, память в МиБ: отдельно фактический пик RSS каждого процесса и ожидаемый размер выделяемой памяти внешнего движка.
 
-## Reproduce
+## Воспроизведение
 
 ```bash
 source .venv/bin/activate
@@ -20,8 +20,17 @@ python tools/solver_suite.py quality --smoke --report smoke.json
 python tools/solver_suite.py quality --report development.json
 python tools/solver_suite.py quality --split heldout --report heldout.json
 python tools/solver_suite.py quality --case development-3-001 --report replay.json
-# Identical positions/settings only. Never automatically replaces before.json.
 python tools/solver_suite.py quality --baseline before.json --report after.json
 ```
 
-The `Independent multi-street audit` workflow runs a development smoke on relevant pull requests. A manually dispatched full run writes separate development and held-out JSON artifacts. Do not select or tune a strategy based on the held-out results.
+В GitHub Actions короткий тест работает на pull request. Для полного аудита запустите «Независимая сверка сложных деревьев» вручную, включив параметр полного прогона. JSON по набору разработки и отложенному набору сохраняются отдельно. Не используйте отложенные данные для выбора параметров.
+
+## Причины пропусков в JSON
+
+| Код | Что означает |
+|---|---|
+| `tree mismatch` | Разрешённые действия различаются; сохранена первая несовместимая ветка. |
+| `zero joint reach at probe` | Нет одновременно достижимых совместимых рук в этом узле. |
+| `application action size absent in reference tree` | Реальное приложение посоветовало размер вне эталонной сетки. |
+| `reference estimated memory exceeds configured limit` | Оценка требуемой памяти эталона превышает установленный бюджет. |
+| `wall-time limit` / `worker failed` | Расчёт остановлен по времени либо с ошибкой. |
