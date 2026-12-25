@@ -16,7 +16,7 @@ from ..params import P
 from .rust_cfr import solver_rs
 
 # Bump for changes to strategies, tree construction or serialization.
-VERSION = 8
+VERSION = 13
 LIMIT = 64 * 1024**2
 
 
@@ -33,10 +33,10 @@ def location():
 def assets():
     root = Path(__file__).resolve().parents[1] / "data"
     digest = hashlib.sha256()
-    for name in ("ranges_pb.json", "preflop_gto.json", "calibrator.joblib", "value_turn.npz", "river_policy.npz"):
+    for name in ("params.json","ranges_pb.json", "preflop_gto.json", "calibrator.joblib", "value_turn.npz", "river_policy.npz"):
         path = root / name
         if path.is_file():
-            digest.update(path.read_bytes())
+            digest.update(name.encode()+b'\0'+path.read_bytes())
     return digest.hexdigest()
 
 
@@ -81,7 +81,12 @@ def remember(state, backend, use_table, compute):
         with closing(connect()) as db:
             row = db.execute("SELECT data FROM cache WHERE key=?", (ident,)).fetchone()
         if row:
-            report = json.loads(zlib.decompress(row[0]))
+            data=zlib.decompressobj();raw=data.decompress(row[0],16*1024**2)
+            if not data.eof or data.unused_data:raise ValueError('Некорректная запись кэша')
+            def invalid(_):raise ValueError('Неконечное число в кэше')
+            report=json.loads(raw,parse_constant=invalid)
+            for k,to,f,ev in report['actions']:
+                if k not in ('bet','raise','fold','check','call','allin') or not all(isinstance(z,(int,float)) for z in (to,f,ev)):raise ValueError('Повреждён ход в кэше')
             if state.contest:
                 opponents = [p.name for p in state.contest.players[1:] if p.active]
                 for view, name in zip(report["analysis"]["views"], opponents, strict=True):
@@ -93,7 +98,11 @@ def remember(state, backend, use_table, compute):
             requests.check()
             result.source += " · из кэша"
             return result
-    except (OSError, sqlite3.Error, TypeError, ValueError, KeyError, AttributeError, IndexError, zlib.error):
+    except (TypeError, ValueError, KeyError, AttributeError, IndexError, zlib.error):
+        # Повреждённую запись замещает только новый завершённый расчёт.
+        if 'ident' not in locals():
+            result=compute();requests.check();return result
+    except (OSError,sqlite3.Error):
         result=compute();requests.check();return result
     result = compute()
     requests.check()

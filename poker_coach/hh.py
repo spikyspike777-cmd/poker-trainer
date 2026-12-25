@@ -329,6 +329,8 @@ class PokerStarsAdapter:
         if not mid or not re.search(r"Hold.em No Limit|No Limit Hold.em",first,re.I):raise ValueError("неподдержанный заголовок; нужен PokerStars No Limit Hold’em")
         seated=set(re.findall(r"(?m)^Seat \d+: (.+?) \(",text.split("*** HOLE CARDS")[0]))
         for i,line in enumerate(text.split("*** SUMMARY")[0].splitlines(),1):
+            marker=re.match(r'^\*\*\* (.+?) \*\*\*',line)
+            if line.startswith('***') and (not marker or marker.group(1) not in ('HOLE CARDS','FLOP','TURN','RIVER','SHOW DOWN','SHOWDOWN')):raise ValueError(f'строка {i}: неподдержанная отметка улицы «{line[:80]}»')
             who,sep,message=line.partition(": ")
             if not sep or who not in seated:continue
             if re.fullmatch(r"(?:folds|checks|(?:calls|bets) "+_MONEY+r"|raises "+_MONEY+r" to "+_MONEY+r")(?: and is all-in)?",message):continue

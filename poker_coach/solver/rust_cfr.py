@@ -342,6 +342,7 @@ class RustCFR:
         adaptive = bool(native7 and settings and settings.adaptive and tolerance > 0)
         gpu = bool(control and settings and settings.gpu)
         tree_key = (
+            settings.strategy_memory_mib if settings else 512,
             warm,
             dcfr,
             adaptive,
@@ -429,6 +430,7 @@ class RustCFR:
                 raise ValueError("Для точечного уточнения размеров требуется движок ревизии 9")
             opts["alternatives"]=list(alternatives)
         opts.update(requests.native_args())
+        if getattr(solver_rs,'SOLVER_REVISION',0)>=13:opts['memory_mib']=settings.strategy_memory_mib if settings else 512
         result = solver_rs.solve(
             [(_idx(a), _idx(b)) for a, b in ranges[0]],
             [(_idx(a), _idx(b)) for a, b in ranges[1]],

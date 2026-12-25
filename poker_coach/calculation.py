@@ -42,6 +42,7 @@ class Calculation(BaseModel):
     multiway_cfr: bool = False
     multiway_refine: bool = False
     turn_net: bool = False
+    strategy_memory_mib:int=Field(512,ge=1,le=4096)
     disk_cache: bool = False
     sensitivity: bool = False
     rake_pct: float = Field(0, ge=0, lt=100)

@@ -1,0 +1,423 @@
+{
+  "experiment": "continuation",
+  "train": [
+    "development-4-037",
+    "development-4-047",
+    "development-4-049",
+    "development-4-041",
+    "development-4-021",
+    "development-4-028",
+    "development-4-018",
+    "development-4-009",
+    "development-4-019",
+    "development-4-006",
+    "development-4-013",
+    "development-4-032"
+  ],
+  "test": [
+    "heldout-4-000",
+    "heldout-4-001",
+    "heldout-4-002",
+    "heldout-4-004",
+    "heldout-4-005",
+    "heldout-4-006",
+    "heldout-4-007",
+    "heldout-4-008"
+  ],
+  "scale": 0.6000000000000001,
+  "summary": [
+    {
+      "model": "без сети",
+      "iterations": 16,
+      "n": 8,
+      "median_loss_pct": 1.5805208531270458,
+      "p95_loss_pct": 5.910746119579234,
+      "median_s": 0.011256317499828583,
+      "below_1pct": 3
+    },
+    {
+      "model": "без сети",
+      "iterations": 64,
+      "n": 8,
+      "median_loss_pct": 0.44560616700557715,
+      "p95_loss_pct": 0.5878320437967882,
+      "median_s": 0.03557610200050476,
+      "below_1pct": 8
+    },
+    {
+      "model": "комплектная",
+      "iterations": 16,
+      "n": 8,
+      "median_loss_pct": 1.0584966640242142,
+      "p95_loss_pct": 2.4915489094422334,
+      "median_s": 0.008745140500195703,
+      "below_1pct": 4
+    },
+    {
+      "model": "комплектная",
+      "iterations": 64,
+      "n": 8,
+      "median_loss_pct": 0.44937554447036987,
+      "p95_loss_pct": 0.9186914045814872,
+      "median_s": 0.029620758999953978,
+      "below_1pct": 8
+    },
+    {
+      "model": "кандидат",
+      "iterations": 16,
+      "n": 8,
+      "median_loss_pct": 1.058187898842466,
+      "p95_loss_pct": 2.4379156033693263,
+      "median_s": 0.008646605499961879,
+      "below_1pct": 4
+    },
+    {
+      "model": "кандидат",
+      "iterations": 64,
+      "n": 8,
+      "median_loss_pct": 0.32937763360743666,
+      "p95_loss_pct": 1.0532840608384197,
+      "median_s": 0.029850443999748677,
+      "below_1pct": 7
+    }
+  ],
+  "rows": [
+    {
+      "id": "heldout-4-000",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 2.093388485100945,
+      "seconds": 0.011655668999992486
+    },
+    {
+      "id": "heldout-4-000",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.27420712794980645,
+      "seconds": 0.03022892300032254
+    },
+    {
+      "id": "heldout-4-000",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 2.6330955765026833,
+      "seconds": 0.008374422000088089
+    },
+    {
+      "id": "heldout-4-000",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.5382850725652244,
+      "seconds": 0.02896458299983351
+    },
+    {
+      "id": "heldout-4-000",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 2.460122146467672,
+      "seconds": 0.008043828000154463
+    },
+    {
+      "id": "heldout-4-000",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 0.2746519940413179,
+      "seconds": 0.02971656099998654
+    },
+    {
+      "id": "heldout-4-001",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 0.65421881988956,
+      "seconds": 0.03662225900006888
+    },
+    {
+      "id": "heldout-4-001",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.4457572719151358,
+      "seconds": 0.07515728700036561
+    },
+    {
+      "id": "heldout-4-001",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 0.6257424722723663,
+      "seconds": 0.013402554000094824
+    },
+    {
+      "id": "heldout-4-001",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.2240244032974563,
+      "seconds": 0.04794909700012795
+    },
+    {
+      "id": "heldout-4-001",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 0.6971611124037781,
+      "seconds": 0.014967621999858238
+    },
+    {
+      "id": "heldout-4-001",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 0.2325316681110287,
+      "seconds": 0.04934750600023108
+    },
+    {
+      "id": "heldout-4-002",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 6.024038762872536,
+      "seconds": 0.010527989000365778
+    },
+    {
+      "id": "heldout-4-002",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.4454550620960185,
+      "seconds": 0.03556554600072559
+    },
+    {
+      "id": "heldout-4-002",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 2.058829022012823,
+      "seconds": 0.007669438999982958
+    },
+    {
+      "id": "heldout-4-002",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.9008662113134629,
+      "seconds": 0.023702771999523975
+    },
+    {
+      "id": "heldout-4-002",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 2.396674880472399,
+      "seconds": 0.008542923999812047
+    },
+    {
+      "id": "heldout-4-002",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 1.2470860705550424,
+      "seconds": 0.035994716999994125
+    },
+    {
+      "id": "heldout-4-004",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 5.700345496320245,
+      "seconds": 0.008823723000205064
+    },
+    {
+      "id": "heldout-4-004",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.6064657728312667,
+      "seconds": 0.027863158999934967
+    },
+    {
+      "id": "heldout-4-004",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 2.228676527758542,
+      "seconds": 0.009060326000508212
+    },
+    {
+      "id": "heldout-4-004",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.928289585571962,
+      "seconds": 0.030276935000074445
+    },
+    {
+      "id": "heldout-4-004",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 2.2240354121770984,
+      "seconds": 0.008332950000294659
+    },
+    {
+      "id": "heldout-4-004",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 0.6933660427932644,
+      "seconds": 0.029984326999510813
+    },
+    {
+      "id": "heldout-4-005",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 1.6305707507321705,
+      "seconds": 0.010221450999779336
+    },
+    {
+      "id": "heldout-4-005",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.5437272950766037,
+      "seconds": 0.029465702999914356
+    },
+    {
+      "id": "heldout-4-005",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 0.842396690678422,
+      "seconds": 0.007632182999259385
+    },
+    {
+      "id": "heldout-4-005",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.22998127779687016,
+      "seconds": 0.02621358299984422
+    },
+    {
+      "id": "heldout-4-005",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 0.950923609447187,
+      "seconds": 0.007775656999911007
+    },
+    {
+      "id": "heldout-4-005",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 0.49414709088618947,
+      "seconds": 0.026091370999893115
+    },
+    {
+      "id": "heldout-4-006",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 0.6502940716159404,
+      "seconds": 0.02320691099976102
+    },
+    {
+      "id": "heldout-4-006",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.373814655448685,
+      "seconds": 0.14758960300059698
+    },
+    {
+      "id": "heldout-4-006",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 0.5482422821566597,
+      "seconds": 0.01382445400031429
+    },
+    {
+      "id": "heldout-4-006",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.2928489519487044,
+      "seconds": 0.05108337100045901
+    },
+    {
+      "id": "heldout-4-006",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 0.5459479649690477,
+      "seconds": 0.014061578999644553
+    },
+    {
+      "id": "heldout-4-006",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 0.27027485920636385,
+      "seconds": 0.046351299999514595
+    },
+    {
+      "id": "heldout-4-007",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 1.5304709555219211,
+      "seconds": 0.011231219999899622
+    },
+    {
+      "id": "heldout-4-007",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.5532265470184711,
+      "seconds": 0.03558665800028393
+    },
+    {
+      "id": "heldout-4-007",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 1.2745966373700062,
+      "seconds": 0.008429954999883194
+    },
+    {
+      "id": "heldout-4-007",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.405903951159821,
+      "seconds": 0.02568832199995086
+    },
+    {
+      "id": "heldout-4-007",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 1.165452188237745,
+      "seconds": 0.010063417000310437
+    },
+    {
+      "id": "heldout-4-007",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 0.3273383976556475,
+      "seconds": 0.028085760999601916
+    },
+    {
+      "id": "heldout-4-008",
+      "model": "без сети",
+      "iterations": 16,
+      "loss_pct": 0.5800322278791262,
+      "seconds": 0.011281414999757544
+    },
+    {
+      "id": "heldout-4-008",
+      "model": "без сети",
+      "iterations": 64,
+      "loss_pct": 0.4003657631196532,
+      "seconds": 0.052353578000293055
+    },
+    {
+      "id": "heldout-4-008",
+      "model": "комплектная",
+      "iterations": 16,
+      "loss_pct": 0.4640562732701672,
+      "seconds": 0.013310475999787741
+    },
+    {
+      "id": "heldout-4-008",
+      "model": "комплектная",
+      "iterations": 64,
+      "loss_pct": 0.49284713778091876,
+      "seconds": 0.03967736400045396
+    },
+    {
+      "id": "heldout-4-008",
+      "model": "кандидат",
+      "iterations": 16,
+      "loss_pct": 0.5342779265145277,
+      "seconds": 0.008750287000111712
+    },
+    {
+      "id": "heldout-4-008",
+      "model": "кандидат",
+      "iterations": 64,
+      "loss_pct": 0.33141686955922584,
+      "seconds": 0.028308133999416896
+    }
+  ],
+  "note": "Подбор только по ошибкам development и разным текстурам. Скорость до общей цели: доля позиций с потерей частотной стратегии ≤1% банка при фиксированных бюджетах; эталон — 256 итераций полного дерева на CPU, не доказанное равновесие."
+}

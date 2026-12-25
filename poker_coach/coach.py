@@ -731,7 +731,10 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
     pot0 = s.pot - s.to_call - 2 * s.hero_invested   # банк на начало улицы
     stack0 = s.stack + s.hero_invested               # стек героя на начало улицы
     solver = SOLVER.configured(s.calculation) if hasattr(SOLVER, "configured") else SOLVER
-    solved = ranges.solved_ranges(s, solver) if P["solved_ranges"] and not ranges.fast_mode.get() else None
+    memory_note=''
+    try:solved = ranges.solved_ranges(s, solver) if P["solved_ranges"] and not ranges.fast_mode.get() else None
+    except MemoryError as error:
+        solved=None;memory_note=str(error)+'; для предыдущих улиц взята приближённая модель диапазонов.'
     chained = solved is not None
     if not chained and ranges.missing_history(s):
         solved = prior or ranges.flop_ranges(s)  # без прошлых улиц — взвешенный префлоп-диапазон
@@ -769,10 +772,13 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
         return
     try:
         res = solver.solve(spot)
+    except MemoryError as error:
+        a.reasons.insert(0,str(error)+'; показана резервная эвристика, без измеренного EV.');return
     except ValueError:
         return                                       # сыгранной линии нет в дереве солвера — остаётся эвристика
     a.iterations, a.gap_bb, a.converged = res.iterations, res.gap_bb, res.converged
     a.diagnostics = res.diagnostics(pot0)
+    if memory_note:a.diagnostics+=' · '+memory_note
     a.chance_diagnostics = dict(getattr(res,"chance_diagnostics",{}))
     a.sizing_events=list(getattr(res,"sizing_events",[]))
     if a.chance_diagnostics:

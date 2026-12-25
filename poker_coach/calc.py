@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from itertools import combinations
+from functools import lru_cache
 
 import eval7
 
@@ -64,6 +65,10 @@ def equity_vs_range(hero, rng: list[Combo], board, mc_iters: int = 30000, *, wei
     return score / total
 
 
+@lru_cache(maxsize=256)
+def _public_outs(board):
+    return tuple((c,_rank([*board,c])) for c in eval7.Deck().cards if c not in board)
+
 def outs(hero, board) -> dict[str, list[str]]:
     """Карты, которые усиливают руку героя, по типу усиления. Только флоп и тёрн.
 
@@ -77,11 +82,11 @@ def outs(hero, board) -> dict[str, list[str]]:
     top_board = max(c.rank for c in board)
     board_paired = len({c.rank for c in board}) < len(board)
     res: dict[str, list[str]] = {}
-    for card in eval7.Deck().cards:
-        if card in hero or card in board:
+    for card,board_rank in _public_outs(tuple(board)):
+        if card in hero:
             continue
         new = _rank(hero + board + [card])
-        if new <= cur or new <= _rank(board + [card]):
+        if new <= cur or new <= board_rank:
             continue
         name = HAND_ORDER[new]
         if name in ("Pair", "Two Pair", "Trips") and card.rank not in hero_ranks:

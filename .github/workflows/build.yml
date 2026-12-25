@@ -4,7 +4,7 @@ name: Сборка приложения
 # Сборка из main публикуется в релизе с версией из файла VERSION (метку создаёт сам GitHub).
 on:
   push:
-    branches: [main]
+    branches: [main, work/poker-trainer-quality]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -49,7 +49,7 @@ jobs:
       - name: Солвер на Rust
         shell: bash
         run: |
-          maturin build --release -m solver_rs/Cargo.toml -o wheels -i python
+          maturin build --release --locked -m solver_rs/Cargo.toml -o wheels -i python
           pip install --no-index --find-links wheels solver_rs
 
       - name: Сборка программы

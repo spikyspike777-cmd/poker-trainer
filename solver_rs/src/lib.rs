@@ -13,7 +13,10 @@ mod snapshot;
 mod flop;
 use pyo3::prelude::*;
 use rayon::prelude::*;
-use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+use std::sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}};
+thread_local!{static TIMING:std::cell::Cell<(f64,f64)>=const{std::cell::Cell::new((0.,0.))};}
+#[pyfunction]
+fn last_timing()->(f64,f64){TIMING.with(|t|t.get())}
 #[pyclass]
 struct CancelFlag { stop: Arc<AtomicBool> }
 #[pymethods]
@@ -445,7 +448,7 @@ impl Ctx {
 
     #[allow(clippy::too_many_arguments)]
     fn make_street(&self, board: &[u8], pot: f64, stack: f64, sizes: &[f64], extra: f64, lead: bool, max_raises: u8,
-                   after: Next, deeper: &[StreetCfg], observed: &[f64]) -> Street {
+                   after: Next, deeper: &[StreetCfg], observed: &[f64], budget:&AtomicUsize) -> Result<Street,()> {
         let n = [self.n(0), self.n(1)];
         let root = board.len() == self.root_len;
         // Adapt future sizings only in application profiles. Benchmarks and
@@ -470,6 +473,9 @@ impl Ctx {
             requested: if root { self.requested } else { None },
             focus:self.focus, alternatives:if root { &self.alternatives } else { &[] },
         });
+        // Enforced bound on the tracked strategy arrays. Not a process RSS limit.
+        let bytes=tree.nodes.iter().map(|nd| 128+if nd.kind==Kind::Decision {16*n[nd.player]*nd.acts.len()}else{0}).sum::<usize>();
+        budget.fetch_update(Ordering::Relaxed,Ordering::Relaxed,|left|left.checked_sub(bytes)).map_err(|_|())?;
         let store = Store::new(&tree, n);
         let mut leaf_of = vec![usize::MAX; tree.nodes.len()];
         let mut kids = vec![];
@@ -493,7 +499,7 @@ impl Ctx {
                         kids.push(vec![]); // этот лист оценит сеть; олл-ины считаются точно, перебором карт
                         continue;
                     }
-                    let row: Vec<Street> = self.deals[d]
+                    let row: Result<Vec<Street>,()> = self.deals[d]
                         .next
                         .par_iter()
                         .with_min_len(4)
@@ -503,14 +509,14 @@ impl Ctx {
                             b.push(*card);
                             // после олл-ина торговли нет: дерево из одних чеков, дальше — только выход карт и вскрытие
                             let nx = if by_net { Self::exact(*nx) } else { *nx };
-                            self.make_street(&b, pot + 2.0 * c, rest, &deeper[0].sizes, 0.0, true, deeper[0].max_raises, nx, &deeper[1..], &[])
+                            self.make_street(&b, pot + 2.0 * c, rest, &deeper[0].sizes, 0.0, true, deeper[0].max_raises, nx, &deeper[1..], &[],budget)
                         })
                         .collect();
-                    kids.push(row);
+                    kids.push(row?);
                 }
             }
         }
-        Street { tree, store, after, leaf_of, kids, board: board.to_vec() }
+        Ok(Street { tree, store, after, leaf_of, kids, board: board.to_vec() })
     }
 
     fn exact(nx: Next) -> Next {
@@ -1111,7 +1117,7 @@ type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64,
                     pot, stack, sizes, root_raises, deeper_sizes, deeper_raises, raise_mult, extra_bet, oop_can_lead,
                     iterations, hero_player, hero_index, path, want_reach, want_expl, want_all, alternate, board,
                     want_values, net=None, quadratic=None, response_lock=None, rake=None,
-                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None, alternatives=None, cancel=None))]
+                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None, alternatives=None, cancel=None, memory_mib=512))]
 #[allow(clippy::too_many_arguments)]
 fn solve(
     py: Python<'_>,
@@ -1158,6 +1164,7 @@ fn solve(
     snapshot: Option<PyRefMut<snapshot::Snapshot>>,
     alternatives: Option<Vec<f64>>,
     cancel: Option<PyRef<CancelFlag>>,
+    memory_mib:usize,
 ) -> PyResult<Answer> {
     let stop=cancel.map(|x|x.stop.clone());check_stop(&stop)?;
     let n = [hands0.len(), hands1.len()];
@@ -1235,8 +1242,10 @@ fn solve(
         requested: requested_size.map(|to| (last, to.min(stack))),
     };
     let extra = observed.first().copied().unwrap_or(extra_bet);
+    let build_start=std::time::Instant::now();let budget=AtomicUsize::new(memory_mib.saturating_mul(1024*1024));
     let mut root = py.allow_threads(|| ctx.make_street(&board, pot, stack, &sizes, extra,
-        oop_can_lead, root_raises, to_next(root_next), &deeper, &observed));
+        oop_can_lead, root_raises, to_next(root_next), &deeper, &observed,&budget)).map_err(|_|pyo3::exceptions::PyMemoryError::new_err(format!("Остановлено построение дерева: бюджет стратегии {} МиБ",memory_mib)))?;
+    let tree_seconds=build_start.elapsed().as_secs_f64();
 
     if let Some((oop,ip))=warm {
         // A tiny positive regret vector sets only the opening policy, without
@@ -1258,6 +1267,7 @@ fn solve(
     check_stop(&stop)?;
     let mut expl = -1.0;
     let mut used = iterations;
+    let cfr_start=std::time::Instant::now();
     py.allow_threads(|| {
         let interval = (iterations / 5).max(4);
         let can_extend = adaptive && tolerance > 0. && !uses_net && iterations >= 8;
@@ -1285,6 +1295,7 @@ fn solve(
     });
 
     check_stop(&stop)?;
+    TIMING.with(|t|t.set((tree_seconds,cfr_start.elapsed().as_secs_f64())));
     // ценности всех рук обоих игроков в корне при игре по средней стратегии
     let (mut val0, mut val1) = (vec![], vec![]);
     if want_values {
@@ -1421,7 +1432,7 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 12)?;
+    m.add("SOLVER_REVISION", 13)?;m.add_function(wrap_pyfunction!(last_timing,m)?)?;
     m.add_class::<multiway::PrizeReport>()?;
     m.add_function(wrap_pyfunction!(multiway::audit_terminal, m)?)?;
     m.add_class::<CancelFlag>()?;
