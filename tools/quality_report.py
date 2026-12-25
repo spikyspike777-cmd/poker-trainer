@@ -80,7 +80,9 @@ def run(argv=None):
     if args.case:
         jobs=[j for j in jobs if j["id"]==args.case]
         if not jobs:p.error("unknown --case")
-    elif args.smoke:jobs=[j for j in jobs if int(j["id"].split("-")[-1])<2]
+    elif args.smoke:
+        indices={3:{0,1},4:{0,2},5:{1,3}}
+        jobs=[j for j in jobs if int(j["id"].split("-")[-1]) in indices[len(j["board"])]]
     subprocess_env=dict(os.environ,OPENBLAS_NUM_THREADS="1",RAYON_NUM_THREADS=os.environ.get("RAYON_NUM_THREADS","2"))
     rows=[]
     for j in jobs:
