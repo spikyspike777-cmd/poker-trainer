@@ -666,8 +666,9 @@ class LiveSession(QWidget):
         notes.setMaximumHeight(80)
         l.addWidget(notes)
         tags = combo(["Без метки", "Зелёный", "Оранжевый", "Красный", "Синий"])
-        past = combo([])
+        past = combo([]);sample_by_stat={}
         def legacy():
+            sample_by_stat.clear()
             old=self.store.legacy_profile(nick.text().strip())
             if not old:return self.warn('В старом локальном профиле данных нет.')
             for k,field in fields.items():field.setText(str(old.get(k,'')))
@@ -677,6 +678,7 @@ class LiveSession(QWidget):
         def fill():
             name = nick.text().strip()
             data=self.store.profile(name,player_id=account.text().strip() or None,at_frame=self.fid)
+            sample_by_stat.clear();sample_by_stat.update(data.get('sample_by_stat',{}))
             previous=self.store.previous(name,self.hid,player_id=account.text().strip() or None,at_frame=self.fid)
             _, counts, _ = profile.observations(previous)
             stat.setText(
@@ -684,7 +686,7 @@ class LiveSession(QWidget):
                 + ("   ".join(f"{k} {a / n:.0%} ({n})" for k, (a, n) in counts.items()) or "Нет наблюдений")
             )
             for k, field in fields.items():
-                field.setText(str(data.get(k, "")))
+                field.setText(str(data.get(k, "")));field.setToolTip(('Собственная выборка: '+str(sample_by_stat[k]) if sample_by_stat[k] is not None else 'Собственная выборка неизвестна') if k in sample_by_stat else '')
             notes.setPlainText(data.get("notes", ""))
             tags.setCurrentIndex(data.get("tag", 0))
             past.clear()
@@ -692,6 +694,7 @@ class LiveSession(QWidget):
                 past.addItem(f"Раздача #{h}", h)
 
         fill()
+        for k,w in fields.items():w.textEdited.connect(lambda _text,k=k:sample_by_stat.pop(k,None))
         loaded = [nick.text().strip()]
 
         def fill_changed():
@@ -712,42 +715,16 @@ class LiveSession(QWidget):
             if not values:
                 return self.warn("Нет подписанных значений HUD. Введите их вручную")
             for k, v in values.items():
-                fields[k].setText(f"{v:g}")
+                sample_by_stat.pop(k,None);fields[k].setText(f"{v:g}")
                 fields[k].setStyleSheet("border: 2px solid #d59a32")
 
         def interpret():
-            from urllib.parse import urlsplit
-            from . import vision_remote
-
-            try:
-                host = urlsplit(vision_remote.endpoint()).netloc
-            except ValueError:
-                return self.warn("Задайте POKER_VISION_URL и POKER_VISION_MODEL для разбора заметок")
-            text = notes.toPlainText().strip()
-            if not text:
-                return self.warn("Сначала запишите наблюдения")
-            if (
-                QMessageBox.question(
-                    d,
-                    "Разбор заметок",
-                    f"Отправить текст заметок на {host}? Предложенные оценки можно исправить перед сохранением.",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No,
-                )
-                != QMessageBox.StandardButton.Yes
-            ):
-                return
-            values = image_task(d, "Анализирую заметки…", lambda: vision_remote.inspect_notes(text))
-            if not values:
-                return
-            for k, v in values.items():
-                fields[k].setText(f"{v:g}")
-                fields[k].setStyleSheet("border: 2px solid #d59a32")
-            QMessageBox.information(
-                d,
-                "Оценки модели",
-                "Проверьте выделенные поля. Это предположения по заметкам, они заменят соответствующие проценты HUD при сохранении.",
-            )
+            from .notes_ui import choose as choose_notes
+            selected=choose_notes(d,notes.toPlainText(),nick.text().strip() or 'Соперник')
+            for fact in selected:
+                if fact.stat in fields:
+                    sample_by_stat[fact.stat]=fact.sample;fields[fact.stat].setToolTip(f'Собственная выборка: {fact.sample}' if fact.sample else 'Собственная выборка неизвестна');fields[fact.stat].setText(f"{fact.percent:g}");fields[fact.stat].setStyleSheet("border: 2px solid #d59a32")
+            # Число рук чужой статистики не перезаписывается.
 
         def jump():
             hid = past.currentData()
@@ -786,6 +763,7 @@ class LiveSession(QWidget):
                 return self.warn("Проверьте проценты HUD от 0 до 100")
             if not name and (data or notes.toPlainText() or tags.currentIndex()):
                 return self.warn("Укажите ник для профиля")
+            if sample_by_stat:data['sample_by_stat']={k:n for k,n in sample_by_stat.items() if k in data}
             data.update(notes=notes.toPlainText(), tag=tags.currentIndex())
             for k, val in dict(
                 name=name, stack=stack.value(), bet=bet.value(), active=active.isChecked()

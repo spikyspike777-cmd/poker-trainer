@@ -57,6 +57,7 @@ class Analysis:
     sizing_events: list = field(default_factory=list)
     history_scenarios: dict = field(default_factory=dict)
     preflop_context: dict = field(default_factory=dict)
+    observed_explanation:list[str]=field(default_factory=list)
     opponents: list[tuple[str, ranges.VillainRange]] = field(default_factory=list)
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
@@ -174,7 +175,8 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
 
         base = run(state)
         if (cfg.sensitivity or cfg.range_sensitivity) and base.all_actions:
-            return sensitivity.check(state, base, run)
+            from .decision_facts import explain as observed
+            base=sensitivity.check(state,base,run);base.observed_explanation=observed(state,base);return base
         return base
     if not state.board:
         from . import preflop_formats as pf
@@ -256,7 +258,11 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     return a
 
 
-def _legal_advice(state, a):
+def _legal_advice(state,a):
+    from .decision_facts import explain as observed
+    a=_legal_advice_core(state,a);a.observed_explanation=observed(state,a);return a
+
+def _legal_advice_core(state, a):
     """Do not publish a solver's value for an action removed from its tree."""
     b = betting.from_state(state)
     aggressive = ("bet", "raise", "allin")
@@ -870,5 +876,5 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
 
 
 def explain(a: Analysis) -> str:
-    lines = [f"Совет: {a.headline}", ""] + [f"• {r}" for r in a.reasons] + ["", f"Источник совета: {a.source}."]
+    lines = [f"Совет: {a.headline}", ""] + [f"• {r}" for r in [*a.observed_explanation,*a.reasons]] + ["", f"Источник совета: {a.source}."]
     return "\n".join(lines)

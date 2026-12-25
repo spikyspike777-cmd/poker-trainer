@@ -176,9 +176,8 @@ def adjustment(previous, manual, street, bet, pot, position, neural=False):
     # Otherwise shrink small samples toward the baseline. Do not equate hands
     # to opportunities when recording observed actions.
     hands = manual.get("HANDS")
-    confidence = 1.0 if hands is None else hands / (hands + 40.0)
-
     def estimate(key, base):
+        n=manual.get('sample_by_stat',{}).get(key,hands);confidence=1.0 if n is None else n/(n+40.)
         return base + confidence * (manual[key] / 100 - base)
 
     if "3BET" in manual:

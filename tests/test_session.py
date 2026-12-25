@@ -174,11 +174,11 @@ def test_note_stats_are_validated(monkeypatch):
     from poker_coach import vision_remote
 
     monkeypatch.setenv("POKER_VISION_MODEL", "test")
-    monkeypatch.setattr(vision_remote, "_request", lambda body: '{"FOLD":40,"VPIP":null}')
-    assert vision_remote.inspect_notes("some text") == {"FOLD": 40}
-    monkeypatch.setattr(vision_remote, "_request", lambda body: '{"FOLD":120}')
-    with pytest.raises(ValueError):
-        vision_remote.inspect_notes("notes")
+    monkeypatch.setattr(vision_remote,"_request",lambda body:'{"facts":[{"player":"BB","stat":"FOLD","percent":40,"sample":null,"quote":"FOLD 40%"}]}')
+    assert vision_remote.inspect_notes("FOLD 40%","BB")[0].percent==40
+    with pytest.raises(ValueError):vision_remote.inspect_notes("часто сбрасывает","BB")
+    monkeypatch.setattr(vision_remote,"_request",lambda body:'{"FOLD":120}')
+    with pytest.raises(ValueError):vision_remote.inspect_notes("notes","BB")
 
 
 def test_batch_review(tmp_path, monkeypatch):

@@ -727,7 +727,8 @@ class TrainerTab(QWidget):
         self.worker = None
         self.overlay = None
         self.pending = None
-        self.interpret = None
+        self.interpret = self._interpret_description
+        self._note_choice=None
         root = page(self)
         head, _sub = page_header("Разбор ситуации", "Выберите карты или вставьте снимок · Ctrl+V")
         self.btn_random = QPushButton("Случайная раздача")
@@ -782,7 +783,7 @@ class TrainerTab(QWidget):
         self.blind = NumberField(1, 1e9)
         self.source_units=QComboBox();self.source_units.addItem("Фишки / валюта","chips");self.source_units.addItem("Уже в BB","BB");self.source_units.addItem("Неизвестны, уточните",None)
         self.description = QLineEdit()
-        self.description.setPlaceholderText("Описание оппонента · LLM пока не подключена")
+        self.description.setPlaceholderText("Например: VPIP 36% за 100 рук; FOLD 55% за 40 рук")
         self.actions_edit = QLineEdit()
         self.actions_edit.setPlaceholderText("Можно оставить пустым")
         fields = [("Что было на префлопе", self.line, 0, 0, 2), ("Моя позиция", self.hero_pos, 1, 0, 1),
@@ -1407,6 +1408,13 @@ class TrainerTab(QWidget):
     @property
     def text(self) -> QTextBrowser:
         return self.coach.text
+
+    def _interpret_description(self,text,state):
+        from .notes_ui import choose
+        from .opponent_notes import as_adjust
+        player=state.villain_pos or 'Соперник';key=(text,player)
+        if self._note_choice is None or self._note_choice[0]!=key:self._note_choice=(key,choose(self,text,player))
+        return as_adjust(self._note_choice[1],state)
 
     def run(self, answer: str | None) -> None:
         try:

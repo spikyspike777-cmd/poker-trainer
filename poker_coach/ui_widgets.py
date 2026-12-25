@@ -662,7 +662,7 @@ class TableView(QWidget):
 def advice_html(a, extra: str = "") -> str:
     """Причины совета и источник — для QTextBrowser. Заголовок совета показывается отдельно."""
     pal = current()
-    rows = "".join(f'<p style="margin:0 0 9px 0; line-height:140%;">{escape(r)}</p>' for r in a.reasons)
+    rows = "".join(f'<p style="margin:0 0 9px 0; line-height:140%;">{escape(r)}</p>' for r in [*a.observed_explanation,*a.reasons])
     source = a.source
     progress = ""
     if a.diagnostics:
