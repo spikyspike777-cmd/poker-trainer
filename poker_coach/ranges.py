@@ -348,6 +348,20 @@ def _paths(state):
     """Approximate posterior over preflop paths, integrating unknown earlier bet sizes."""
     from math import exp, log
 
+    # Detailed anchored histories supersede the coarser pressure approximation.
+    from .solver import scenarios
+    if state.flop_start_pot is not None or any(st!=state.street for st,_,_ in state.history):
+        rr=scenarios.reconstruct(state,limit=None)
+        if rr["scenarios"]:
+            result={}
+            for row in rr["scenarios"]:
+                base=row["pot_flop"];sizes=[]
+                for st in STREETS_ORDER[:len(state.board)-3]:
+                    last=max((v for (k,_,kind),v in zip(row["events"],row["amounts"]) if k==st and kind in ("bet","raise")),default=0.)
+                    sizes.append(0. if any(k==st and act in ("bet","raise") for k,_,act in state.history) else last/max(.1,base))
+                    base+=2*last
+                key=(row["preflop"],tuple(sizes));result[key]=result.get(key,0.)+row["weight"]
+            return result
     pot = max(0.1, state.pot - state.to_call - 2 * state.hero_invested)
     depth = state.stack + state.hero_invested + pot / 2
     blind = state.hero_pos in ("BB", "SB") or state.villain_pos in ("BB", "SB")

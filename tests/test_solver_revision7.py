@@ -141,7 +141,9 @@ def test_replay_prices_no_double_conditioning_or_future_information():
         ("flop", "hero", "raise", 0.35),
         ("flop", "villain", "call", 0.35),
     ]
-    assert len(ranges._paths(s)) == 20
+    paths=ranges._paths(s)  # reject impossible turn amounts instead of fixing a path count
+    assert sum(paths.values())==pytest.approx(1) and len(paths)>=8
+    assert all(flop==0 for _,(flop,turn) in paths)
     assert ranges._street_pressure(s)[0] == 0
     a = ranges.replay_fallback(s)
     b = ranges.replay_fallback(

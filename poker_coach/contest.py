@@ -81,13 +81,16 @@ def preflop_defense(pos, opener, band, scale):
     return np.array([key in keys for key in preflop_gto.ALL_KEYS])
 
 
-def public_prior(state):
-    """Approximate the shared pot per pair, retaining all known streets and prices."""
+def public_prior(state, player=None):
+    """Use actual earlier contributions when recorded; otherwise label the per-pair estimate."""
     seats = state.contest.players
     previous = max(0.0, state.pot - sum(p.bet for p in seats))
+    opponent = player or seats[1]
+    recorded=sum(p.prior for p in seats)
+    pair=seats[0].prior+opponent.prior if recorded>0 else previous*2/sum(p.active for p in seats)
     return state.model_copy(
         update=dict(
-            pot=previous * 2 / sum(p.active for p in seats),
+            pot=max(.1,pair),
             hero_invested=0.0,
             to_call=0.0,
             extra_villains=[],
@@ -137,7 +140,7 @@ def player_range(state, player, index):
     seats = state.contest.players
     previous = max(0.0, state.pot - sum(p.bet for p in seats))
     prior = ranges.flop_ranges(
-        public_prior(state).model_copy(update=dict(villain_pos=pos, villain_adj=adj, preflop_line=line))
+        public_prior(state,player).model_copy(update=dict(villain_pos=pos, villain_adj=adj, preflop_line=line))
     )
     if prior:
         hands, mass = prior[2:]

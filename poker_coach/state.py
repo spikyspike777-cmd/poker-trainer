@@ -152,6 +152,10 @@ class GameState(BaseModel):
         default=None, description="Префлоп-действия до героя в нотации PokerBench: 'UTG/2.0bb/BTN/call'")
     contest: Contest | None = None
     calculation: Calculation = Field(default_factory=Calculation)
+    scenario_selected: bool = False
+    initial_hero_stack: float | None = Field(None,gt=0,allow_inf_nan=False)
+    flop_start_pot: float | None = Field(None,gt=0,allow_inf_nan=False)
+    preflop_hero_paid: float | None = Field(None,ge=0,allow_inf_nan=False)
     infer_line: bool = False  # preflop line is a placeholder for screenshot/manual input
     requested_size: float | None = Field(None, gt=0, allow_inf_nan=False)
     response_bias: float = Field(default=0, ge=-1, le=1)

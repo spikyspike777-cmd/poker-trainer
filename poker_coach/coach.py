@@ -53,6 +53,7 @@ class Analysis:
     stop_reason: str = ""
     chance_diagnostics: dict = field(default_factory=dict)
     sizing_events: list = field(default_factory=list)
+    history_scenarios: dict = field(default_factory=dict)
     opponents: list[tuple[str, ranges.VillainRange]] = field(default_factory=list)
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
@@ -175,7 +176,15 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             required=calc.pot_odds(state.pot - fee, call),
             spr=calc.spr(state.stack, state.pot),
         )
-        return _legal_advice(state, estimate(state, result, heuristic))
+        a=_legal_advice(state, estimate(state, result, heuristic))
+        if state.board and len(state.contest.players)>2:
+            seats=state.contest.players
+            actual=sum(p.prior for p in seats)
+            a.history_scenarios=dict(status=("Диапазоны соперников: по отдельным вкладам предыдущих улиц." if actual else
+                                            "Прошлые вклады неизвестны: банк каждой пары оценён пропорционально."),
+                                      shared_pot=state.pot,prior_contributions=[p.prior for p in seats],
+                                      unaccounted=max(0.,state.pot-sum(p.bet+p.prior for p in seats)),scenarios=[])
+        return a
     state = betting.effective_hu(state)
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     prior = ranges.flop_ranges(state) if (state.infer_line and state.preflop_actions is None
@@ -212,7 +221,11 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             a.source += " · " + state.calculation.rake_label
             if not a.all_actions:
                 a.source += " (только шансы банка)"
-    return _legal_advice(state, a)
+    a=_legal_advice(state,a)
+    from .solver import scenarios
+    if scenarios.needed(state):
+        a=scenarios.explain(state,a,not heuristic and not ranges.fast_mode.get(),analyze,_legal_advice)
+    return a
 
 
 def _legal_advice(state, a):
@@ -735,7 +748,10 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
         played=ACTION_RU[kind]+(f" до {total:g} BB" if kind in ("bet","raise","allin") else "")
         a.diagnostics += (f" · по EV ({played}): {info['status']}; "
                           f"{info['ordered_draws']} упорядоченных продолжений по всем повторам")
-    a.hand_ev = {k: (mass, value + s.hero_invested) for k,(mass,value) in res.hand_ev.items()}
+    genuine={frozenset(map(str,hand)) for hand,w in zip(h_range,h_w if h_w is not None else [1.]*len(h_range)) if w>0}
+    # Keep counterfactual EV for diagnostics, never interpret off-range probe mass as probability.
+    a.hand_ev = {k: (mass if frozenset((k[:2],k[2:])) in genuine else 0., value + s.hero_invested)
+                 for k,(mass,value) in res.hand_ev.items()}
     a.hero_key = charts.hand_key(s.hero_cards)
     a.raw_origin = "начало улицы"
     a.raw_actions = [(x.kind, x.amount, x.freq, x.ev) for x in res.actions]

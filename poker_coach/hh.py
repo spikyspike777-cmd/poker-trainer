@@ -57,7 +57,7 @@ def split_hands(text: str) -> list[str]:
 
 
 def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
-               calculation: Calculation = Calculation()) -> HandReview | None:
+               calculation: Calculation = Calculation(), *, state_only: bool = False) -> HandReview | None:
     """profiles — статистика игроков по прошлым раздачам сессии; пополняется этой раздачей."""
     profiles = profiles if profiles is not None else {}
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -112,6 +112,7 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
         stacks[player] -= delta
 
     incomplete = False
+    flop_pot = preflop_hero_paid = None
     for ln in lines:
         if ln.startswith("*** SUMMARY"):
             break
@@ -131,6 +132,7 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
         if key:
             incomplete |= any(stacks[p] > .0001 and inv[p] < max(inv.values()) - .0001 for p in active)
             street = _STREETS[key]
+            if street == "flop":flop_pot,preflop_hero_paid=pot,inv[hero]
             board = re.findall(r"\b([2-9TJQKA][cdhs])\b", ln.split("***")[2])
             inv = {p: 0.0 for p in inv}
             continue
@@ -163,7 +165,7 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
             review.decisions.append(_review(
                 street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, active,
                 pre_raises, pre_callers, list(zip(history, amounts)), review.hero_cards, profiles,
-                "/".join(pre_tokens), calculation, total, tournament, ante))
+                "/".join(pre_tokens), calculation, total, tournament, ante,flop_pot,preflop_hero_paid,state_only))
         else:
             events.append((who, street, {"bets": "bet", "raises": "raise", "calls": "call",
                                          "checks": "check", "folds": "fold"}[verb], max(inv.values()) > inv[who]))
@@ -213,7 +215,7 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
 
 
 def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, active,
-            pre_raises, pre_callers, history, cards, profiles, pre_line, calculation, total, tournament, ante) -> DecisionReview:
+            pre_raises, pre_callers, history, cards, profiles, pre_line, calculation, total, tournament, ante,flop_pot,preflop_hero_paid,state_only=False) -> DecisionReview:
     ru = {"folds": "фолд", "checks": "чек", "calls": f"колл {amount:g} bb",
           "bets": f"бет {amount:g} bb", "raises": f"рейз до {to:g} bb"}[verb]
     d = DecisionReview(street, ru, kind)
@@ -297,12 +299,15 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             to_call=round(min(to_call, stacks[hero]) if multi else to_call, 6),
             stack=round(stacks[hero], 6),
             hero_invested=round(inv[hero], 6),
-            preflop_actions=pre_line if pre else None,
+            initial_hero_stack=round(stacks[hero]+total[hero],6) if stacks[hero]+total[hero]>0 else None,
+            preflop_actions=pre_line or ("" if pre else None),
+            flop_start_pot=flop_pot,preflop_hero_paid=preflop_hero_paid,
             history=[(st, actors[w], k) for (st, w, k), _a in history if w in actors],
             history_amounts=[a for _h, a in history if _h[1] in actors],
             villain_adj=profiles[villain].adjust() if villain in profiles else None,
         )
         d.state = betting.effective_hu(d.state)
+        if state_only:return d
         move = {"kind": "bet" if verb == "bets" else kind, "to": d.played_total}
         d.advice, d.ev_loss, d.loss_reason = session_profile.assess_move(d.state, move, analyze(d.state), analyze)
         d.ev_unit = d.advice.ev_unit

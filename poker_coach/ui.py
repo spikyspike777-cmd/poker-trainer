@@ -783,6 +783,9 @@ class TrainerTab(QWidget):
         self.describe_history()
         bl.addWidget(self.history_label)
         bl.addWidget(self.actions_edit)
+        self.scenario_button=QPushButton("Уточнить пропущенную историю…")
+        self.scenario_button.clicked.connect(self.choose_scenario)
+        bl.addWidget(self.scenario_button)
         bl.addWidget(label("Контекст для будущей модели", "fieldLabel"))
         bl.addWidget(self.description)
         bl.addStretch()
@@ -1055,6 +1058,18 @@ class TrainerTab(QWidget):
             villain_pos=None if line == PreflopLine.UNOPENED else self.vil_pos.currentText(),
             preflop_line=line, pot=self.pot.value()/bb, to_call=self.to_call.value()/bb, stack=self.stack.value()/bb)
         text = self.actions_edit.text().strip()
+        original=getattr(self,"_imported_state",None)
+        if original is not None and original.hero_pos==base["hero_pos"] and original.villain_pos==base["villain_pos"]:
+            base["in_position_override"]=original.in_position_override
+            unchanged=(original.hero_cards==base["hero_cards"] and original.board==base["board"]
+                       and abs(original.pot-base["pot"])<1e-6 and abs(original.stack-base["stack"])<1e-6
+                       and abs(original.to_call-base["to_call"])<1e-6 and original.infer_line==base["infer_line"]
+                       and (original.infer_line or original.preflop_line==base["preflop_line"])
+                       and self._imported_text==text and not self.contest)
+            if unchanged:
+                # The text box cannot encode the first actor of a partial imported street.
+                # Preserve the immutable imported facts while that representation is untouched.
+                return original.model_copy(deep=True,update={"calculation":self.calculation})
         if self.contest:
             if text:
                 raise ValueError("Для разбора нескольких игроков с историей используйте игровую сессию")
@@ -1110,19 +1125,45 @@ class TrainerTab(QWidget):
         return GameState(**base, history=history, history_amounts=[v / bb for v in amounts],
                          hero_invested=hero_inv / bb)
 
+    def choose_scenario(self):
+        from PySide6.QtWidgets import QInputDialog
+        from .solver import scenarios
+        try:s=self.state()
+        except ValueError as exc:
+            self._error(str(exc));return
+        if not scenarios.needed(s):
+            self._error("Нет пропущенных улиц для восстановления.");return
+        info=scenarios.reconstruct(s)
+        rows=[r for r in info["scenarios"] if not r["approximate_range"]]
+        if not rows:
+            self._error("Нет совместимых сценариев с отдельным диапазоном для подтверждения. Проверьте банк и вложения.");return
+        choices=[f"{i+1}. {r['label']} ({r['weight']:.0%})" for i,r in enumerate(rows)]
+        label,ok=QInputDialog.getItem(self,"Уточнить историю","Выберите только известную вам линию:",choices,0,False)
+        if ok:self.set_state(scenarios.apply(s,rows[choices.index(label)]))
+
     def set_state(self, s: GameState) -> None:
         self.set_contest(s.contest)
         self.blind.setValue(1)
         self.sections.buttons[0].click()
         self.picker.set_cards(s.hero_cards, s.board)
-        self.line.setCurrentIndex(self.line.findData(s.preflop_line))
+        self.line.setCurrentIndex(0 if s.infer_line else self.line.findData(s.preflop_line))
         self.hero_pos.setCurrentText(s.hero_pos)
         if s.villain_pos:
             self.vil_pos.setCurrentText(s.villain_pos)
         self.pot.setValue(s.pot)
         self.to_call.setValue(s.to_call)
         self.stack.setValue(s.stack)
-        self.actions_edit.setText(s.preflop_actions or "" if not s.board else "")
+        text=s.preflop_actions or "" if not s.board else ""
+        if s.board and s.history:
+            lookup={"check":"x","call":"c","bet":"b","raise":"r"}
+            parts=[]
+            for street in ("flop","turn","river")[:len(s.board)-2]:
+                parts.append(" ".join(lookup[k]+(f"{s.history_amounts[i]:g}" if k in ("bet","raise") and i<len(s.history_amounts) else "")
+                                      for i,(st,_,k) in enumerate(s.history) if st==street and k in lookup))
+            text=" | ".join(parts)
+        self.actions_edit.setText(text)
+        self._imported_text=text.strip()
+        self._imported_state=s.model_copy(deep=True)
         self.reset_result()
 
     # ---------- скриншот ----------
@@ -1321,6 +1362,11 @@ class TrainerTab(QWidget):
             note = f"<p>Позиции · {st.hero_pos} / {st.villain_pos} · префлоп оценён по банку</p>"
         elif self.line.currentIndex() == 0:
             note = f"<p>Допущение · {LINE_LABELS[st.preflop_line]} ({st.hero_pos} / {st.villain_pos or '—'})</p>"
+        if a.history_scenarios:
+            ss=a.history_scenarios
+            note+="<p>"+escape(ss["status"])+"</p>"
+            if ss["scenarios"]:
+                note+="<p>"+"<br>".join(f"{r['weight']:.0%} · {escape(r['label'])}" for r in ss["scenarios"])+f"<br>Остальные: {ss['other']:.0%}</p>"
         headline = a.headline
         if self.blind.value() != 1 and a.action in ("bet", "raise", "call", "allin"):
             amount = st.stack + st.hero_invested if a.action == "allin" else a.amount

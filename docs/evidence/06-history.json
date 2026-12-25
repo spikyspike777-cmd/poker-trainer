@@ -1,0 +1,183 @@
+{
+  "decisions": 4,
+  "mode": "fast",
+  "rows": [
+    {
+      "hand": "250000000001",
+      "street": "turn",
+      "mask": "префлоп",
+      "range_tv": 0.08709571272554102,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "250000000001",
+      "street": "turn",
+      "mask": "одна ставка",
+      "range_tv": 0.5156610107527204,
+      "advice_regret_bb": 0.007072,
+      "skip": "",
+      "scenarios": 1
+    },
+    {
+      "hand": "250000000001",
+      "street": "turn",
+      "mask": "улица",
+      "range_tv": 0.4509847713935499,
+      "advice_regret_bb": 0.007072,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "250000000001",
+      "street": "turn",
+      "mask": "всё до решения",
+      "range_tv": 0.5141847417132548,
+      "advice_regret_bb": 0.007072,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "250000000001",
+      "street": "river",
+      "mask": "префлоп",
+      "range_tv": 0.12812184870784882,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "250000000001",
+      "street": "river",
+      "mask": "одна ставка",
+      "range_tv": 0.6099461586771957,
+      "advice_regret_bb": 3.090677,
+      "skip": "",
+      "scenarios": 1
+    },
+    {
+      "hand": "250000000001",
+      "street": "river",
+      "mask": "улица",
+      "range_tv": 0.5960540861966372,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 1
+    },
+    {
+      "hand": "250000000001",
+      "street": "river",
+      "mask": "всё до решения",
+      "range_tv": 0.5471759665780841,
+      "advice_regret_bb": 3.090677,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "90000000001",
+      "street": "turn",
+      "mask": "префлоп",
+      "range_tv": 0.0469666906029413,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "90000000001",
+      "street": "turn",
+      "mask": "улица",
+      "range_tv": 0.16950090633674172,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 1
+    },
+    {
+      "hand": "90000000001",
+      "street": "turn",
+      "mask": "всё до решения",
+      "range_tv": 0.17637236679998008,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "90000000001",
+      "street": "river",
+      "mask": "префлоп",
+      "range_tv": 0.09704384542435877,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 3
+    },
+    {
+      "hand": "90000000001",
+      "street": "river",
+      "mask": "улица",
+      "range_tv": 0.25727347160860653,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 1
+    },
+    {
+      "hand": "90000000001",
+      "street": "river",
+      "mask": "всё до решения",
+      "range_tv": 0.267786449264493,
+      "advice_regret_bb": 0.0,
+      "skip": "",
+      "scenarios": 3
+    }
+  ],
+  "groups": {
+    "всё до решения": {
+      "range_tv": {
+        "n": 4,
+        "denominator": 4,
+        "median": 0.3909855954888739
+      },
+      "advice_regret_bb": {
+        "n": 4,
+        "denominator": 4,
+        "median": 0.003536
+      }
+    },
+    "одна ставка": {
+      "range_tv": {
+        "n": 2,
+        "denominator": 2,
+        "median": 0.5628035847149581
+      },
+      "advice_regret_bb": {
+        "n": 2,
+        "denominator": 2,
+        "median": 1.5488745
+      }
+    },
+    "префлоп": {
+      "range_tv": {
+        "n": 4,
+        "denominator": 4,
+        "median": 0.0920697790749499
+      },
+      "advice_regret_bb": {
+        "n": 4,
+        "denominator": 4,
+        "median": 0.0
+      }
+    },
+    "улица": {
+      "range_tv": {
+        "n": 4,
+        "denominator": 4,
+        "median": 0.3541291215010782
+      },
+      "advice_regret_bb": {
+        "n": 4,
+        "denominator": 4,
+        "median": 0.0
+      }
+    }
+  },
+  "warning": "Сравнение с полным разбором того же решения, а не с оптимальной игрой. Вскрытия в расчёт не передаются. Чужие активные столы не читаются."
+}

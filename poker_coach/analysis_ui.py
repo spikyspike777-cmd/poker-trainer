@@ -58,6 +58,7 @@ def inspect(parent, a, initial_key=None):
             if index == len(data):
                 groups = defaultdict(list)
                 for hand, (mass, ev) in a.hand_ev.items():
+                    if mass<=0:continue  # техническая проверочная рука не входит в диапазон
                     key = charts.hand_key([hand[:2], hand[2:]])
                     groups[key].append((hand, mass, ev))
                 values = {
@@ -142,6 +143,13 @@ def inspect(parent, a, initial_key=None):
         grid.addWidget(bar, 2 * i + 2, 0, 1, 4)
     if not rows:
         col.addWidget(label("Для этого решения нет оценок EV.", "caption"))
+    if a.history_scenarios:
+        h=a.history_scenarios
+        col.addWidget(label(h["status"],"caption",wrap=True))
+        for scenario in h["scenarios"]:
+            col.addWidget(label(f"{scenario['weight']:.0%} · {scenario['label']}","caption",wrap=True))
+        if h["scenarios"]:
+            col.addWidget(label(f"Остальные: {h['other']:.0%}; отброшено априорной массы: {h['discarded']:.0%}. "+h["question"],"caption",wrap=True))
     if a.sizing_events:
         col.addWidget(label("Проверка размеров · итоговый вклад за улицу","caption"))
         for event in a.sizing_events:
@@ -168,7 +176,7 @@ def inspect(parent, a, initial_key=None):
                 if a.has_frequencies and "MCCFR+" in a.source
                 else ""
             )
-            + (" Модель фолда и колла без дальнейших ставок." if a.modeled else ""),
+            + (" Модель фолда и колла без дальнейших ставок." if a.modeled and not a.history_scenarios else ""),
             "caption",
             wrap=True,
         )
