@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QProgressBar,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -100,7 +101,8 @@ def inspect(parent, a, initial_key=None):
             matrix.selected.emit(initial_key)
     right, col = panel("Ожидание действий")
     right.setMinimumWidth(390)
-    row.addWidget(right)
+    scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumWidth(420)
+    scroll.setWidget(right);row.addWidget(scroll)
     rows = sorted(a.all_actions, key=lambda x: -x[3])
     if rows:
         def label_for(x):
@@ -115,9 +117,10 @@ def inspect(parent, a, initial_key=None):
     grid.setHorizontalSpacing(12)
     col.addLayout(grid)
     for j, name in enumerate(("Ход", "Частота" if a.has_frequencies else "", "EV", "От лучшего")):
-        grid.addWidget(label(name, "caption"), 0, j)
+        grid.setRowMinimumHeight(0,22);grid.addWidget(label(name, "caption"), 0, j)
     pal = current()
     for i, (kind, amount, freq, ev) in enumerate(rows):
+        grid.setRowMinimumHeight(2*i+1,26)
         name = ACTION_RU[kind]
         if kind in ("bet", "raise", "allin"):
             name += f" {amount:g}"
