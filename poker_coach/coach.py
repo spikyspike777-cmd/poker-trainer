@@ -188,7 +188,7 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     state = betting.effective_hu(state)
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     missing_pre=bool(state.board and state.infer_line and state.preflop_actions is None and not state.extra_villains)
-    prior=(ranges.flop_ranges(state) if ranges.missing_history(state) else ranges.replay_fallback(state)) if missing_pre else None
+    prior=ranges.flop_ranges(state) if missing_pre else None  # villain_range applies the full observed history once
     vr = ranges.villain_range(state, prior)
     fee = state.calculation.fee(state.pot + state.to_call) if board else 0
     a = Analysis(action="fold", villain=vr, spr=calc.spr(state.stack, state.pot),
