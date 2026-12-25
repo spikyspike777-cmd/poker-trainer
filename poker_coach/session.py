@@ -575,6 +575,7 @@ def state(t, history=True):
         contest=contest(t, [h, v, *extra, *(j for j, s in enumerate(t["seats"]) if not s["active"])])
         if detailed
         else None,
+        preflop_table=contest(t,[h,v,*extra,*(j for j,s in enumerate(t['seats']) if not s['active'])]) if not t['board'] else None,
         hero_cards=t["cards"],
         infer_line=bool(t["board"] and not t["line"] and not pre),
         board=t["board"],

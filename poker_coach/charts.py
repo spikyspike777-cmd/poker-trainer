@@ -18,6 +18,14 @@ RFI = {
 }
 OPEN_SIZE = {"UTG": 2.5, "HJ": 2.5, "CO": 2.5, "BTN": 2.5, "SB": 3.0}
 
+def shove_policy(depth, facing):
+    """Собственная фиксированная политика для закрытой учебной игры, не таблица Нэша."""
+    if facing:
+        return ("22+, A2s+, K5s+, Q8s+, J9s+, T9s, A2o+, K9o+, QTo+" if depth<=12
+                else "44+, A5s+, KTs+, QJs, A8o+, KQo")
+    return ("33+, A7s+, KTs+, QJs, A9o+, KQo" if depth<=12 else "66+, ATs+, KQs, AJo+")
+
+
 # Против опена: (3-бет, колл). Ключ — (герой на BB?, группа позиции открывшегося).
 _VS_OPEN = {
     (False, "early"): ("QQ+, AKs, AKo, A5s-A4s",

@@ -1,0 +1,1638 @@
+{
+  "cases": [
+    {
+      "seats": 2,
+      "depth": 10,
+      "line": "первое слово",
+      "pos": "BTN",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 2,
+      "depth": 10,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 2,
+      "depth": 10,
+      "line": "3-бет",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 3
+    },
+    {
+      "seats": 2,
+      "depth": 12,
+      "line": "первое слово",
+      "pos": "BTN",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 2,
+      "depth": 12,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 2,
+      "depth": 12,
+      "line": "3-бет",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 10.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 12,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 3
+    },
+    {
+      "seats": 2,
+      "depth": 20,
+      "line": "первое слово",
+      "pos": "BTN",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 2,
+      "depth": 20,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 20,
+      "line": "3-бет",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 20,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 40,
+      "line": "первое слово",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 2,
+      "depth": 40,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 40,
+      "line": "3-бет",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 40,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 65,
+      "line": "первое слово",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 2,
+      "depth": 65,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 65,
+      "line": "3-бет",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 65,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 100,
+      "line": "первое слово",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 2,
+      "depth": 100,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 100,
+      "line": "3-бет",
+      "pos": "BTN",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 2,
+      "depth": 100,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 10,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 6,
+      "depth": 10,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 6,
+      "depth": 10,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 3
+    },
+    {
+      "seats": 6,
+      "depth": 10,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 6,
+      "depth": 12,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 6,
+      "depth": 12,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 6,
+      "depth": 12,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 10.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 12,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 3
+    },
+    {
+      "seats": 6,
+      "depth": 12,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 6,
+      "depth": 20,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 6,
+      "depth": 20,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 20,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 20,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 20,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 40,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 6,
+      "depth": 40,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 40,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 40,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 40,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 65,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 6,
+      "depth": 65,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 65,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 65,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 65,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 6,
+      "depth": 100,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "префлоп-таблица из решений солвера (PokerBench, 6-max, 100bb) · параметры модели совпадают",
+      "engine": "PokerBench",
+      "match": true,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 0
+    },
+    {
+      "seats": 6,
+      "depth": 100,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "префлоп-таблица из решений солвера (PokerBench, 6-max, 100bb) · параметры модели совпадают",
+      "engine": "PokerBench",
+      "match": true,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 0
+    },
+    {
+      "seats": 6,
+      "depth": 100,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "префлоп-таблица из решений солвера (PokerBench, 6-max, 100bb); другая линия размеров, оценка · перенос ближайшего сценария",
+      "engine": "PokerBench",
+      "match": false,
+      "action": "raise",
+      "amount": 21.0,
+      "unit": "BB",
+      "measured_actions": 0
+    },
+    {
+      "seats": 6,
+      "depth": 100,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "префлоп-таблица из решений солвера (PokerBench, 6-max, 100bb); другая линия размеров, оценка · перенос ближайшего сценария",
+      "engine": "PokerBench",
+      "match": false,
+      "action": "call",
+      "amount": 5.0,
+      "unit": "BB",
+      "measured_actions": 0
+    },
+    {
+      "seats": 6,
+      "depth": 100,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "префлоп-таблица из решений солвера (PokerBench, 6-max, 100bb); другая линия размеров, оценка · перенос ближайшего сценария",
+      "engine": "PokerBench",
+      "match": false,
+      "action": "raise",
+      "amount": 14.0,
+      "unit": "BB",
+      "measured_actions": 0
+    },
+    {
+      "seats": 9,
+      "depth": 10,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 9,
+      "depth": 10,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 9,
+      "depth": 10,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 3
+    },
+    {
+      "seats": 9,
+      "depth": 10,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 9,
+      "depth": 12,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 9,
+      "depth": 12,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 9,
+      "depth": 12,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 10.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 12,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 3
+    },
+    {
+      "seats": 9,
+      "depth": 12,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 9,
+      "depth": 20,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Условная модель пуш/фолд · перебор закрытых рук, выборка бордов",
+      "engine": "пуш/фолд",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 2
+    },
+    {
+      "seats": 9,
+      "depth": 20,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 20,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 20,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "allin",
+      "amount": null,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 20,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 40,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 9,
+      "depth": 40,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 40,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 40,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 40,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 65,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 9,
+      "depth": 65,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 65,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 65,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 65,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 100,
+      "line": "первое слово",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 5
+    },
+    {
+      "seats": 9,
+      "depth": 100,
+      "line": "лимп",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 3.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 100,
+      "line": "3-бет",
+      "pos": "SB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 18.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 100,
+      "line": "4-бет",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 30.0,
+      "unit": "BB",
+      "measured_actions": 4
+    },
+    {
+      "seats": 9,
+      "depth": 100,
+      "line": "сквиз",
+      "pos": "BB",
+      "source": "Мультивей · chip EV · 800 симуляций · Быстрый",
+      "engine": "модель стола",
+      "match": null,
+      "action": "raise",
+      "amount": 7.5,
+      "unit": "BB",
+      "measured_actions": 4
+    }
+  ],
+  "deep_reference_rows_by_position": {
+    "BTN": 5364,
+    "SB": 6505,
+    "BB": 9435,
+    "UTG": 2431,
+    "HJ": 2972,
+    "CO": 3905
+  },
+  "examples": [
+    {
+      "format": "кэш",
+      "ante": 0.0,
+      "actions": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "allin",
+          12.0,
+          0.0,
+          1.620816326530612
+        ]
+      ],
+      "raw": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "allin",
+          12.0,
+          0.0,
+          1.620816326530612
+        ]
+      ],
+      "context": {
+        "revision": 1,
+        "seats": 6,
+        "positions": [
+          "SB",
+          "BB",
+          "BTN",
+          "UTG",
+          "HJ",
+          "CO"
+        ],
+        "active": [
+          "SB",
+          "BB"
+        ],
+        "effective": 12.0,
+        "stacks": [
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "ante": 0.0,
+        "format": "кэш",
+        "payouts": [],
+        "rake": [
+          0,
+          null
+        ],
+        "bets": [
+          0.5,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "line": "",
+        "balance_known": true,
+        "line_type": "неоткрытый",
+        "engine": "пуш/фолд",
+        "grid_nearest": 10,
+        "nearest": null,
+        "matched": null,
+        "mismatches": [],
+        "frequency_source": null,
+        "enumeration": {
+          "compatible": 1225,
+          "calling": 151,
+          "wins": 3940,
+          "ties": 564,
+          "losses": 2744,
+          "boards_per_pair": 48
+        },
+        "assumed_range": "33+, A7s+, KTs+, QJs, A9o+, KQo",
+        "probability_call": 0.12326530612244897,
+        "fold_baseline_raw": 11.5,
+        "declared_total": 12.0,
+        "matched_total": 12.0
+      }
+    },
+    {
+      "format": "кэш",
+      "ante": 1.0,
+      "actions": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "raise",
+          11.0,
+          0.0,
+          2.549013605442177
+        ]
+      ],
+      "raw": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "raise",
+          11.0,
+          0.0,
+          2.549013605442177
+        ]
+      ],
+      "context": {
+        "revision": 1,
+        "seats": 6,
+        "positions": [
+          "SB",
+          "BB",
+          "BTN",
+          "UTG",
+          "HJ",
+          "CO"
+        ],
+        "active": [
+          "SB",
+          "BB"
+        ],
+        "effective": 11.0,
+        "stacks": [
+          12.0,
+          11.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "ante": 1.0,
+        "format": "кэш",
+        "payouts": [],
+        "rake": [
+          0,
+          null
+        ],
+        "bets": [
+          0.5,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "line": "",
+        "balance_known": true,
+        "line_type": "неоткрытый",
+        "engine": "пуш/фолд",
+        "grid_nearest": 10,
+        "nearest": null,
+        "matched": null,
+        "mismatches": [],
+        "frequency_source": null,
+        "enumeration": {
+          "compatible": 1225,
+          "calling": 151,
+          "wins": 3940,
+          "ties": 564,
+          "losses": 2744,
+          "boards_per_pair": 48
+        },
+        "assumed_range": "33+, A7s+, KTs+, QJs, A9o+, KQo",
+        "probability_call": 0.12326530612244897,
+        "fold_baseline_raw": 11.5,
+        "declared_total": 11.0,
+        "matched_total": 11.0
+      }
+    },
+    {
+      "format": "турнир по фишкам",
+      "ante": 0.0,
+      "actions": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "allin",
+          12.0,
+          0.0,
+          1.620816326530612
+        ]
+      ],
+      "raw": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "allin",
+          12.0,
+          0.0,
+          1.620816326530612
+        ]
+      ],
+      "context": {
+        "revision": 1,
+        "seats": 6,
+        "positions": [
+          "SB",
+          "BB",
+          "BTN",
+          "UTG",
+          "HJ",
+          "CO"
+        ],
+        "active": [
+          "SB",
+          "BB"
+        ],
+        "effective": 12.0,
+        "stacks": [
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "ante": 0.0,
+        "format": "турнир по фишкам",
+        "payouts": [],
+        "rake": [
+          0,
+          null
+        ],
+        "bets": [
+          0.5,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "line": "",
+        "balance_known": true,
+        "line_type": "неоткрытый",
+        "engine": "пуш/фолд",
+        "grid_nearest": 10,
+        "nearest": null,
+        "matched": null,
+        "mismatches": [],
+        "frequency_source": null,
+        "enumeration": {
+          "compatible": 1225,
+          "calling": 151,
+          "wins": 3940,
+          "ties": 564,
+          "losses": 2744,
+          "boards_per_pair": 48
+        },
+        "assumed_range": "33+, A7s+, KTs+, QJs, A9o+, KQo",
+        "probability_call": 0.12326530612244897,
+        "fold_baseline_raw": 11.5,
+        "declared_total": 12.0,
+        "matched_total": 12.0
+      }
+    },
+    {
+      "format": "турнир по фишкам",
+      "ante": 1.0,
+      "actions": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "raise",
+          11.0,
+          0.0,
+          2.549013605442177
+        ]
+      ],
+      "raw": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "raise",
+          11.0,
+          0.0,
+          2.549013605442177
+        ]
+      ],
+      "context": {
+        "revision": 1,
+        "seats": 6,
+        "positions": [
+          "SB",
+          "BB",
+          "BTN",
+          "UTG",
+          "HJ",
+          "CO"
+        ],
+        "active": [
+          "SB",
+          "BB"
+        ],
+        "effective": 11.0,
+        "stacks": [
+          12.0,
+          11.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "ante": 1.0,
+        "format": "турнир по фишкам",
+        "payouts": [],
+        "rake": [
+          0,
+          null
+        ],
+        "bets": [
+          0.5,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "line": "",
+        "balance_known": true,
+        "line_type": "неоткрытый",
+        "engine": "пуш/фолд",
+        "grid_nearest": 10,
+        "nearest": null,
+        "matched": null,
+        "mismatches": [],
+        "frequency_source": null,
+        "enumeration": {
+          "compatible": 1225,
+          "calling": 151,
+          "wins": 3940,
+          "ties": 564,
+          "losses": 2744,
+          "boards_per_pair": 48
+        },
+        "assumed_range": "33+, A7s+, KTs+, QJs, A9o+, KQo",
+        "probability_call": 0.12326530612244897,
+        "fold_baseline_raw": 11.5,
+        "declared_total": 11.0,
+        "matched_total": 11.0
+      }
+    },
+    {
+      "format": "ICM",
+      "ante": 0.0,
+      "actions": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "allin",
+          12.0,
+          0.0,
+          1.9753783043271937
+        ]
+      ],
+      "raw": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          16.020541549953315
+        ],
+        [
+          "allin",
+          12.0,
+          0.0,
+          17.99591985428051
+        ]
+      ],
+      "context": {
+        "revision": 1,
+        "seats": 6,
+        "positions": [
+          "SB",
+          "BB",
+          "BTN",
+          "UTG",
+          "HJ",
+          "CO"
+        ],
+        "active": [
+          "SB",
+          "BB"
+        ],
+        "effective": 12.0,
+        "stacks": [
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "ante": 0.0,
+        "format": "ICM",
+        "payouts": [
+          70.0,
+          30.0
+        ],
+        "rake": [
+          0,
+          null
+        ],
+        "bets": [
+          0.5,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "line": "",
+        "balance_known": true,
+        "line_type": "неоткрытый",
+        "engine": "пуш/фолд",
+        "grid_nearest": 10,
+        "nearest": null,
+        "matched": null,
+        "mismatches": [],
+        "frequency_source": null,
+        "enumeration": {
+          "compatible": 1225,
+          "calling": 151,
+          "wins": 3940,
+          "ties": 564,
+          "losses": 2744,
+          "boards_per_pair": 48
+        },
+        "assumed_range": "33+, A7s+, KTs+, QJs, A9o+, KQo",
+        "probability_call": 0.12326530612244897,
+        "fold_baseline_raw": 16.020541549953315,
+        "declared_total": 12.0,
+        "matched_total": 12.0
+      }
+    },
+    {
+      "format": "ICM",
+      "ante": 1.0,
+      "actions": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          0.0
+        ],
+        [
+          "raise",
+          11.0,
+          0.0,
+          3.1647340399473265
+        ]
+      ],
+      "raw": [
+        [
+          "fold",
+          0.5,
+          0.0,
+          16.020541549953315
+        ],
+        [
+          "raise",
+          11.0,
+          0.0,
+          19.18527558990064
+        ]
+      ],
+      "context": {
+        "revision": 1,
+        "seats": 6,
+        "positions": [
+          "SB",
+          "BB",
+          "BTN",
+          "UTG",
+          "HJ",
+          "CO"
+        ],
+        "active": [
+          "SB",
+          "BB"
+        ],
+        "effective": 11.0,
+        "stacks": [
+          12.0,
+          11.0,
+          12.0,
+          12.0,
+          12.0,
+          12.0
+        ],
+        "ante": 1.0,
+        "format": "ICM",
+        "payouts": [
+          70.0,
+          30.0
+        ],
+        "rake": [
+          0,
+          null
+        ],
+        "bets": [
+          0.5,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "line": "",
+        "balance_known": true,
+        "line_type": "неоткрытый",
+        "engine": "пуш/фолд",
+        "grid_nearest": 10,
+        "nearest": null,
+        "matched": null,
+        "mismatches": [],
+        "frequency_source": null,
+        "enumeration": {
+          "compatible": 1225,
+          "calling": 151,
+          "wins": 3940,
+          "ties": 564,
+          "losses": 2744,
+          "boards_per_pair": 48
+        },
+        "assumed_range": "33+, A7s+, KTs+, QJs, A9o+, KQo",
+        "probability_call": 0.12326530612244897,
+        "fold_baseline_raw": 16.020541549953315,
+        "declared_total": 11.0,
+        "matched_total": 11.0
+      }
+    }
+  ],
+  "warning": "Покрытие маршрутов приложения и числа табличных меток, не доказательство выигрыша. В строках модели предполагаются фиксированные ответы соперника. Обозначение matched относится только к сопоставлению источника."
+}

@@ -126,6 +126,12 @@ def effective_hu(s):
                                 "history_amounts": amounts, "betting_context": context})
 
 
+def ledger_high(seats,pre):
+    """Цена номинального BB сохраняется, пока другой игрок может ответить."""
+    actual=max(p.bet for p in seats if p.active)
+    short_bb=any(p.active and p.pos=="BB" and p.bet<1-EPS and p.stack<=EPS for p in seats)
+    return max(1.,actual) if pre and short_bb and any(p.active and p.stack>EPS for p in seats[1:]) else actual
+
 def from_state(s):
     pre = not s.board
     r = Round(1. if pre else 0.)
@@ -164,7 +170,7 @@ def from_state(s):
     if s.contest:
         seats = s.contest.players
         paid, stack = seats[0].bet, seats[0].stack
-        high = max(high, *(q.bet for q in seats))
+        high = max(ledger_high(seats,pre),paid)
         opponent = any(q.active and q.stack > EPS and q.bet + q.stack > high + EPS for q in seats[1:])
     if s.betting_context is not None:
         c = s.betting_context

@@ -176,6 +176,8 @@ def player_range(state, player, index):
 
 
 def candidates(state, players, high):
+    from .betting import ledger_high
+    high=ledger_high(players,not state.board)
     hero = players[0]
     due = min(hero.stack, high - hero.bet)
     if due > 0:
@@ -249,7 +251,8 @@ def estimate(state, a, preview=False):
     players = [p for p in table.players if p.active]
     inactive = [p for p in table.players if not p.active]
     hero = players[0]
-    high = max(p.bet for p in players)
+    from .betting import ledger_high
+    high = ledger_high(players,not state.board)
     if abs(min(hero.stack, high - hero.bet) - min(hero.stack, state.to_call)) > 0.0001:
         raise ValueError("Колл расходится со ставками. Проверьте вклады игроков на улице")
     dead = state.pot - sum(p.bet + p.prior for p in table.players)

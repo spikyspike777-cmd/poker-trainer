@@ -279,7 +279,7 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
                     for p in seats
                 ],
             )
-            if multi
+            if multi or (pre and others)
             else None
         )
         actors = {hero: "hero", villain: "villain", **{p: f"v{i}" for i, p in enumerate(others[1:], 2)}}
@@ -287,7 +287,8 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             in_position_override=(pos[hero] == "SB" if not pre and len(pos) == 2 else
                                   False if villain and pos[villain] == pos[hero] else None),
             infer_line=not pre and not n,
-            contest=table,
+            contest=table if multi else None,
+            preflop_table=table if pre else None,
             extra_villains=[(pos[p], L.VILLAIN_OPEN_HERO_CALL) for p in others[1:]] if multi else [],
             calculation=calculation,
             hero_cards=cards,

@@ -54,6 +54,7 @@ class Analysis:
     chance_diagnostics: dict = field(default_factory=dict)
     sizing_events: list = field(default_factory=list)
     history_scenarios: dict = field(default_factory=dict)
+    preflop_context: dict = field(default_factory=dict)
     opponents: list[tuple[str, ranges.VillainRange]] = field(default_factory=list)
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
@@ -166,6 +167,23 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
         if (cfg.sensitivity or cfg.range_sensitivity) and base.all_actions:
             return sensitivity.check(state, base, run)
         return base
+    if not state.board:
+        from . import preflop_formats as pf
+        ledger=state.contest or state.preflop_table
+        pf_line=_implied_actions(state) or ""
+        if ledger:
+            ctx=pf.key(state,pf_line)
+            live=[p for p in ledger.players if p.active]
+            aliases=lambda p:p if p in ("SB","BB","BTN","CO","HJ","UTG") else "UTG"
+            temp=state.model_copy(update={"contest":ledger,"hero_invested":live[0].bet,
+                "to_call":min(live[0].stack,betting.ledger_high(live,True)-live[0].bet),
+                "extra_villains":[(aliases(p.pos),L.VILLAIN_OPEN_HERO_CALL) for p in live[2:]]})
+            price=temp.to_call
+            seed=Analysis("fold",required=0. if ledger.payouts else calc.pot_odds(temp.pot-(0. if ledger.tournament else temp.calculation.fee(temp.pot+price)),price),spr=calc.spr(temp.stack,temp.pot))
+            result=pf.short(temp,seed,pf_line) if use_table else None
+            if result is not None:return _legal_advice(temp,result)
+            if (state.contest is None and use_table and (ctx.seats!=6 or abs(ctx.effective-100)>.51 or ctx.ante or any(abs(p.bet+p.stack-100)>.51 for p in live) or ctx.format!="кэш")):
+                state=temp
     if state.contest is not None:
         from .contest import estimate
 
@@ -177,6 +195,7 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             spr=calc.spr(state.stack, state.pot),
         )
         a=_legal_advice(state, estimate(state, result, heuristic))
+        if not state.board:pf.describe(state,a,pf_line,"модель стола")
         if state.board and len(state.contest.players)>2:
             seats=state.contest.players
             actual=sum(p.prior for p in seats)
@@ -345,6 +364,8 @@ def _preflop_table(s: GameState, a: Analysis) -> bool:
     if a.equity is not None:
         a.reasons.append(f"Ваше эквити против его диапазона (верхние {a.villain.percent:.0f}% рук) — {a.equity:.0%}, "
                          f"для колла по шансам банка нужно {a.required:.0%}.")
+    from .preflop_formats import describe
+    describe(s,a,line,"PokerBench",closest=hit.source_line,hit=hit)
     if line == "":
         a.reasons.append(_pos_note(s.hero_pos))
     elif s.villain_pos:
@@ -427,6 +448,9 @@ def _tighten_early(s: GameState, a: Analysis) -> None:
 def _preflop(s: GameState, a: Analysis, use_table: bool = True) -> None:
     _preflop_inner(s, a, use_table)
     _tighten_early(s, a)
+    if not a.preflop_context:
+        from .preflop_formats import describe
+        describe(s,a,_implied_actions(s) or "","учебный чарт",closest="6-max · 100 BB · без анте")
 
 
 def _preflop_inner(s: GameState, a: Analysis, use_table: bool = True) -> None:

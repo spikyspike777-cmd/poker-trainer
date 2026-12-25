@@ -151,6 +151,12 @@ class GameState(BaseModel):
     preflop_actions: str | None = Field(
         default=None, description="Префлоп-действия до героя в нотации PokerBench: 'UTG/2.0bb/BTN/call'")
     contest: Contest | None = None
+    preflop_table: Contest | None = None  # verified ledger even if normal 6-max advice uses its chart
+    preflop_seats: int | None = Field(None,ge=2,le=9)
+    preflop_positions: tuple[str,...] = ()
+    preflop_active: tuple[str,...] = ()
+    preflop_ante: float | None = Field(None,ge=0,allow_inf_nan=False)
+    preflop_opponent_total: float | None = Field(None,ge=0,allow_inf_nan=False)
     calculation: Calculation = Field(default_factory=Calculation)
     scenario_selected: bool = False
     initial_hero_stack: float | None = Field(None,gt=0,allow_inf_nan=False)
@@ -199,7 +205,10 @@ class GameState(BaseModel):
             raise ValueError("Выбрана префлоп-ситуация, но указан борд")
         if not is_pre and not self.board:
             raise ValueError("Выбрана постфлоп-ситуация — укажите борд (минимум 3 карты)")
-        if self.to_call >= self.pot:
+        ledger=self.contest or self.preflop_table
+        short_blind=bool(is_pre and ledger and self.to_call<=1 and any(p.active and p.stack>0 for p in ledger.players[1:])
+                         and any(p.pos=="BB" and p.bet<1 and p.stack==0 for p in ledger.players))
+        if self.to_call >= self.pot and not short_blind:
             raise ValueError("Ставка оппонента уже входит в банк, поэтому колл не может быть больше банка")
         return self
 

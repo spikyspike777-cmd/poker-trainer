@@ -18,6 +18,10 @@ FILE = Path(__file__).resolve().parent / "data" / "ranges_pb.json"
 MIN_ROWS = 150          # меньше наблюдений — диапазону из данных не доверяем
 
 
+# Это эмпирические веса появления стартовых рук, не частоты действий.
+REFERENCE = dict(schema=1,source="PokerBench train",license="Apache-2.0",seats=6,depth_bb=100,
+                 frequencies="масса комбинаций в учебной выборке",action_frequencies=False)
+
 @lru_cache(maxsize=1)
 def _load() -> dict:
     return json.loads(FILE.read_text()) if FILE.exists() else {}

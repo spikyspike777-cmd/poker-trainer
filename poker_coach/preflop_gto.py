@@ -16,6 +16,9 @@ from pathlib import Path
 
 from . import charts
 
+# Карта происхождения: solver labels, а не наблюдённые частоты действий.
+REFERENCE = dict(version=1,source="PokerBench train",license="Apache-2.0",seats=6,depth_bb=100,
+                 ante=0,format="кэш",frequencies=False)
 TABLE = Path(__file__).resolve().parent / "data" / "preflop_gto.json"
 _ORDER = "23456789TJQKA"
 
