@@ -1081,8 +1081,18 @@ class TrainerTab(QWidget):
                 raise ValueError("Проверьте запись префлопа: SB/call/BB/5.0bb")
             line, vpos = classify_preflop(text, base["hero_pos"])
             base.update(preflop_actions=text, preflop_line=line, villain_pos=vpos or self.vil_pos.currentText())
+            if tokens[-2] == base["hero_pos"]:
+                raise ValueError("Последнее действие совершил герой. Укажите ответ соперника")
+            if "allin" in tokens[1::2]:
+                raise ValueError("Для олл-ина укажите итоговый вклад в BB вместо allin")
             st = GameState(**base)
-            return st.model_copy(update={"hero_invested": from_state(st).paid})
+            paid = from_state(st).paid
+            high = max([1., *(float(k[:-2]) for k in tokens[1::2] if k.endswith("bb"))])
+            due = min(st.stack, max(0., high - paid))
+            if st.to_call and abs(st.to_call - due) > 1e-6:
+                raise ValueError(f"По истории нужно доплатить {due:g} BB. Проверьте сумму колла")
+            base.update(hero_invested=paid, to_call=due)
+            return GameState(**base)
         if not text:
             return GameState(**base)
         state = GameState(**base)

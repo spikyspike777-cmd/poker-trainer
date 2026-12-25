@@ -77,7 +77,25 @@ def title(t, i):
 
 def recalc(t):
     hero = t["seats"][t["hero"]]
-    t["call"] = round(min(hero["stack"], max(s["bet"] for s in t["seats"]) - hero["bet"]), 6)
+    high = max(s["bet"] for s in t["seats"])
+    if not t["board"] and t["pot"] and sum(p["active"] and p["stack"] > betting.EPS for p in t["seats"]) >= 2:
+        high = max(high, 1.)
+    t["call"] = round(min(hero["stack"], max(0., high - hero["bet"])), 6)
+
+
+def _return_excess(t):
+    seats = t["seats"]
+    i, extra = betting.refund([p["bet"] for p in seats])
+    if extra <= betting.EPS or not t["events"] or any(
+        j != i and q["active"] and q["stack"] > betting.EPS for j, q in enumerate(seats)
+    ):
+        return
+    p = seats[i]
+    p["bet"] = round(p["bet"] - extra, 6)
+    p["stack"] = round(p["stack"] + extra, 6)
+    t["pot"] = round(t["pot"] - extra, 6)
+    # This is settlement, not another player decision / training example.
+    t["events"][-1]["refund"] = {"i": i, "amount": extra}
 
 
 def change_cards(t, cards, board):
@@ -89,17 +107,8 @@ def change_cards(t, cards, board):
         raise ValueError("Сначала отмените действия более поздней улицы")
     if len(board) != len(t["board"]):
         if len(board) > len(t["board"]):
-            i, extra = betting.refund([p["bet"] for p in t["seats"]])
-            p = t["seats"][i]
-            # Do not silently settle incomplete OCR positions with a pending caller.
-            closed = all(j == i or not q["active"] or q["stack"] <= betting.EPS
-                         for j, q in enumerate(t["seats"]))
-            if extra > betting.EPS and closed and any(e["street"] == STREETS[len(t["board"])] for e in t["events"]):
-                p["bet"] -= extra
-                p["stack"] = round(p["stack"] + extra, 6)
-                t["pot"] = round(t["pot"] - extra, 6)
-                t["events"].append(dict(i=i, street=STREETS[len(t["board"])], kind="refund",
-                                        to=p["bet"], paid=-extra, facing=0., pot=t["pot"], pos=p["pos"]))
+            if any(e["street"] == STREETS[len(t["board"])] for e in t["events"]):
+                _return_excess(t)
         for s in t["seats"]:
             s["bet"] = 0.0
         t["call"] = 0.0
@@ -154,6 +163,8 @@ def action(t, i, kind, amount=0.0):
     )
     s.update(stack=round(s["stack"] - delta, 6), bet=target, active=kind != "fold")
     t["pot"] = round(t["pot"] + delta, 6)
+    if kind in ("fold", "call"):
+        _return_excess(t)
     recalc(t)
     if i != t["hero"] and kind in ("bet", "raise"):
         t["villain"] = i
@@ -488,6 +499,8 @@ def contest(t, order):
     for i in order:
         p = t["seats"][i]
         prior = sum(e["paid"] for e in t["events"] if e["i"] == i and e["street"] != street)
+        prior -= sum(e["refund"]["amount"] for e in t["events"]
+                     if e["street"] != street and e.get("refund", {}).get("i") == i)
         # An ante is common dead money, even when only the BB pays it.
         seats.append(
             TablePlayer(

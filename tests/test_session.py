@@ -80,7 +80,7 @@ def test_persistence(tmp_path):
     db.save(1, t, "actions")
     assert not db.previous("Max", 1)
     new = live.fresh(2, t)
-    assert new["seats"][1]["pos"] == "BTN" and new["seats"][0]["stack"] == 87
+    assert new["seats"][1]["pos"] == "BTN" and new["seats"][0]["stack"] == 90  # uncalled 3 BB returned when the opponent folded
     assert not new["events"] and not new["cards"] and new["seats"][1]["active"]
     db.new_hand(1, new, 5)
     db.set_profile("Max", dict(VPIP=12, notes="test"))

@@ -68,6 +68,7 @@ def test_short_big_blind_keeps_bring_in_when_two_can_bet():
     t["seats"][2]["stack"] = .2
     session.action(t, 1, "blind", .5)
     session.action(t, 2, "blind", .2)
+    assert t["call"] == 1
     session.action(t, 0, "call")
     assert t["seats"][0]["bet"] == 1
 
@@ -81,7 +82,8 @@ def test_refund_is_not_a_decision_or_a_profile_observation(tmp_path):
     session.action(t, 1, "call")
     stats = observations([(1,t,0)])[1]
     session.change_cards(t, t["cards"], t["board"]+["6c"])
-    assert t["events"][-1]["kind"] == "refund"
+    assert t["events"][-1]["kind"] == "call"
+    assert t["events"][-1]["refund"] == {"i": 0, "amount": 6}
     assert (t["pot"],t["seats"][0]["stack"]) == (18, 96)
     db = session.Journal(tmp_path / "old.sqlite")
     frame = db.save(1,t,"turn")
