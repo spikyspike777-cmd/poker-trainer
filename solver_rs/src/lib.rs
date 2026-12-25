@@ -13,6 +13,20 @@ mod snapshot;
 mod flop;
 use pyo3::prelude::*;
 use rayon::prelude::*;
+use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+#[pyclass]
+struct CancelFlag { stop: Arc<AtomicBool> }
+#[pymethods]
+impl CancelFlag {
+    #[new]
+    fn new() -> Self { Self{stop:Arc::new(AtomicBool::new(false))} }
+    fn cancel(&self) { self.stop.store(true,Ordering::Relaxed); }
+    fn cancelled(&self) -> bool { self.stop.load(Ordering::Relaxed) }
+}
+fn stopped(s: &Option<Arc<AtomicBool>>) -> bool {s.as_ref().is_some_and(|s|s.load(Ordering::Relaxed))}
+fn check_stop(s: &Option<Arc<AtomicBool>>) -> PyResult<()> {
+    if stopped(s) {Err(pyo3::exceptions::PyInterruptedError::new_err("Расчёт отменён"))} else {Ok(())}
+}
 
 const FOLD: u8 = 0;
 const CHECK: u8 = 1;
@@ -1097,7 +1111,7 @@ type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64,
                     pot, stack, sizes, root_raises, deeper_sizes, deeper_raises, raise_mult, extra_bet, oop_can_lead,
                     iterations, hero_player, hero_index, path, want_reach, want_expl, want_all, alternate, board,
                     want_values, net=None, quadratic=None, response_lock=None, rake=None,
-                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None, alternatives=None))]
+                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None, alternatives=None, cancel=None))]
 #[allow(clippy::too_many_arguments)]
 fn solve(
     py: Python<'_>,
@@ -1143,7 +1157,9 @@ fn solve(
     warm: Option<(Vec<f64>,Vec<f64>)>,
     snapshot: Option<PyRefMut<snapshot::Snapshot>>,
     alternatives: Option<Vec<f64>>,
+    cancel: Option<PyRef<CancelFlag>>,
 ) -> PyResult<Answer> {
+    let stop=cancel.map(|x|x.stop.clone());check_stop(&stop)?;
     let n = [hands0.len(), hands1.len()];
     let hands = [hands0, hands1];
     let mut same: [Vec<Option<usize>>; 2] = [vec![None; n[0]], vec![None; n[1]]];
@@ -1239,6 +1255,7 @@ fn solve(
             }
         }
     }
+    check_stop(&stop)?;
     let mut expl = -1.0;
     let mut used = iterations;
     py.allow_threads(|| {
@@ -1248,6 +1265,7 @@ fn solve(
         let mut previous = f64::INFINITY;
         let mut stagnant = 0;
         for it in 1..=hard_cap {
+            if stopped(&stop) {break;}
             if alternate {
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 0); // поочерёдные обновления: сначала один игрок,
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 1); // затем другой — уже против его новой стратегии
@@ -1266,6 +1284,7 @@ fn solve(
         }
     });
 
+    check_stop(&stop)?;
     // ценности всех рук обоих игроков в корне при игре по средней стратегии
     let (mut val0, mut val1) = (vec![], vec![]);
     if want_values {
@@ -1402,7 +1421,8 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 9)?;
+    m.add("SOLVER_REVISION", 10)?;
+    m.add_class::<CancelFlag>()?;
     m.add_function(wrap_pyfunction!(flop::flop_edges, m)?)?;
     m.add_function(wrap_pyfunction!(multiway::multiway, m)?)?;
     m.add_function(wrap_pyfunction!(solve, m)?)?;

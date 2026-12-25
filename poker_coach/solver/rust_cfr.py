@@ -400,6 +400,8 @@ class RustCFR:
             reaches = saved.reach(path) if saved else None
             if reaches is not None:
                 return ([], 0.0, [], *reaches, -1.0, [], [], [], [], 0)
+        from .. import requests
+        requests.check()
         result = self._cache.get(key)
         if result is not None:
             return result
@@ -426,6 +428,7 @@ class RustCFR:
             if getattr(solver_rs,"SOLVER_REVISION",0)<9:
                 raise ValueError("Для точечного уточнения размеров требуется движок ревизии 9")
             opts["alternatives"]=list(alternatives)
+        opts.update(requests.native_args())
         result = solver_rs.solve(
             [(_idx(a), _idx(b)) for a, b in ranges[0]],
             [(_idx(a), _idx(b)) for a, b in ranges[1]],
@@ -488,6 +491,7 @@ class RustCFR:
             if len(self._policies) >= 4:
                 self._policies.pop(next(iter(self._policies)), None)
             self._policies[tree_key] = opts["snapshot"]
+        requests.check()
         self._cache[key] = result
         return result
 

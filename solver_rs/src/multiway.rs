@@ -388,7 +388,7 @@ type ResultData = (
     (usize, usize, usize),
 );
 #[pyfunction]
-#[pyo3(signature=(seats,hero,pot,remaining,root,increment,raises,wide,fee,train,test,tournament=None))]
+#[pyo3(signature=(seats,hero,pot,remaining,root,increment,raises,wide,fee,train,test,tournament=None,cancel=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn multiway(
     py: Python<'_>,
@@ -404,7 +404,9 @@ pub fn multiway(
     train: Vec<Deal>,
     test: Vec<Deal>,
     tournament: Option<(Vec<f64>, Vec<f64>, Vec<f64>)>,
+    cancel: Option<PyRef<super::CancelFlag>>,
 ) -> PyResult<ResultData> {
+    let stop=cancel.map(|x|x.stop.clone());super::check_stop(&stop)?;
     let n = seats.len();
     let money = |x: f64| x.is_finite() && x >= 0.;
     if !(2..=N).contains(&n)
@@ -511,7 +513,7 @@ pub fn multiway(
             start.acted |= 1 << i;
         }
     }
-    Ok(py.allow_threads(|| {
+    let result=py.allow_threads(|| {
         let mut store = Store::new();
         let mut pool = Pool::new();
         let mut rng = 0x4221ac391b4u64;
@@ -519,6 +521,7 @@ pub fn multiway(
         let mut visits = 0;
         let bucket = test[0][hero].0[0];
         for (j, d) in train.iter().enumerate() {
+            if super::stopped(&stop) {break;}
             if d[hero].0[0] == bucket {
                 visits += 1;
             }
@@ -547,6 +550,7 @@ pub fn multiway(
             .enumerate()
             .map(|(j, d)| {
                 let mut counts = [0usize; 3];
+                if super::stopped(&stop) {return (Vec::new(),counts);}
                 let values: Vec<_> = g
                     .root
                     .iter()
@@ -603,5 +607,6 @@ pub fn multiway(
             visits,
             (totals[0], totals[1], totals[2]),
         )
-    }))
+    });
+    super::check_stop(&stop)?; Ok(result)
 }

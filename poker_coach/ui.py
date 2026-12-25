@@ -120,10 +120,14 @@ class _Job(QThread):
 
     def __init__(self, fn, parent=None):
         super().__init__(parent)
+        from .requests import Request
         self.fn, self.result = fn, None
-
+        self.request=Request()
+    def cancel(self):self.request.cancel()
     def run(self) -> None:
-        self.result = self.fn()
+        try:
+            with self.request.bind():self.result=self.fn();self.request.check()
+        except Exception as error:self.result=str(error)
 
 
 class NumberField(QLineEdit):
@@ -688,21 +692,30 @@ class AnalysisJob(QThread):
 
     def __init__(self, revision, state, answer, quick, parent):
         super().__init__(parent)
+        from .requests import Request
+        self.request=Request(state)
         self.args = revision, state, answer
         self.quick = quick
 
+    def cancel(self):self.request.cancel()
     def run(self):
+        try:
+            with self.request.bind():self._evaluate()
+        except Exception as exc:
+            if not self.request.stopped:self.ready.emit(*self.args,exc,False)
+    def _evaluate(self):
         _, state, _ = self.args
         try:
             if self.quick and state.board:
                 self.ready.emit(*self.args, analyze(state, heuristic=True), True)
+            self.request.check()
             early = intermediate(state)
             if early:
                 self.ready.emit(*self.args, early, True)
             result = analyze(state)
         except Exception as error:
             result = error
-        self.ready.emit(*self.args, result, False)
+        if not self.request.stopped:self.ready.emit(*self.args, result, False)
 
 
 class TrainerTab(QWidget):
@@ -1376,6 +1389,7 @@ class TrainerTab(QWidget):
     def reset_result(self) -> None:
         self.update_summary()
         self.revision += 1
+        if self.worker:self.worker.cancel()
         self.pending = None
         if self.overlay and self.overlay.review:
             self.overlay.show_text("Данные изменились · нужен разбор")
@@ -1416,7 +1430,7 @@ class TrainerTab(QWidget):
         self._start_next()
 
     def _start_next(self):
-        if self.worker or not self.pending:
+        if (self.worker and not self.worker.request.stopped) or not self.pending:
             return
         rev, st, answer, quick = self.pending
         self.pending = None
@@ -1424,11 +1438,13 @@ class TrainerTab(QWidget):
             return
         self.worker = AnalysisJob(rev, st, answer, quick, self)
         self.worker.ready.connect(self._receive)
-        self.worker.finished.connect(self._finished)
+        job=self.worker
+        self.worker.finished.connect(lambda:self._finished(job))
         self.worker.start()
 
-    def _finished(self):
-        self.worker.deleteLater()
+    def _finished(self,job):
+        job.deleteLater()
+        if self.worker is not job:return
         self.worker = None
         self._start_next()
 
@@ -1797,13 +1813,15 @@ class Overlay(QWidget):
     """Компактное окно тренера поверх остальных окон. Разбор своего стола или сохранённого снимка."""
 
     dropped = Signal(QImage)
+    editRequested=Signal()
     sources = ("session", "trainer", "game")
 
     def __init__(self):
         super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAcceptDrops(True)
-        self.setFixedWidth(390)
+        self.setMinimumWidth(295);self.setMaximumWidth(590);self.resize(390,260)
+        self.geometry_store=QSettings('PokerTrainer','Overlay');self.first_show=True
         lay = QVBoxLayout(self)
         lay.setContentsMargins(18, 14, 18, 16)
         lay.setSpacing(8)
@@ -1840,6 +1858,12 @@ class Overlay(QWidget):
         for button in (self.shot, self.paste, self.calculate):
             row.addWidget(button)
         lay.addLayout(row)
+        self.context_line=label("","caption",wrap=True);lay.addWidget(self.context_line)
+        self.alternatives=label("","caption",wrap=True);self.alternatives.hide()
+        self.toggle_ev=QPushButton("Альтернативы и EV");self.toggle_ev.setCheckable(True)
+        self.toggle_ev.toggled.connect(lambda on:(self.alternatives.setVisible(on),self._fit()))
+        self.edit_source=QPushButton("Исправить ввод");self.edit_source.clicked.connect(self.editRequested)
+        sub=QHBoxLayout();sub.addWidget(self.edit_source);sub.addWidget(self.toggle_ev);lay.addLayout(sub);lay.addWidget(self.alternatives)
         self._drag = None
         self.mode = "game"
         theme.changed.connect(self.update)
@@ -1852,7 +1876,7 @@ class Overlay(QWidget):
     def mode(self, name):
         self._mode = name
         self.source.set_index(self.sources.index(name))
-        self.live.setVisible(name == "game")
+        self.live.setVisible(name == 'game');self.edit_source.setVisible(name!='game')
         self.calculate.setVisible(name != "game")
         self.calculate.setEnabled(True)
         self.shot.setEnabled(True)
@@ -1898,6 +1922,7 @@ class Overlay(QWidget):
         self.headline.setText(title)
         self.pill.show_status(status, kind)
         self.bar.set_values(a.equity, a.required)
+        self.alternatives.setText('\n'.join(f'{k} {amount:g}: {ev:+.3f} {a.unit}' for k,amount,_,ev in a.all_actions) or 'Нет сопоставимых EV в одном дереве.')
         details = [a.diagnostics] if a.diagnostics else []
         self.body.setText("\n\n".join(details + a.reasons[:2]))
         self._fit()
@@ -1906,9 +1931,27 @@ class Overlay(QWidget):
         self.headline.setText(title)
         self.pill.show_status("")
         self.bar.set_values(None, 0)
-        self.body.setText("")
+        self.body.setText('');self.alternatives.setText('Итогового расчёта для этих данных нет.')
         self._fit()
 
+    def _keep_visible(self):
+        screens=QApplication.screens()
+        if not screens:return
+        target=next((s for s in screens if s.availableGeometry().intersects(self.frameGeometry())),None) or QApplication.primaryScreen()
+        a=target.availableGeometry()
+        self.move(max(a.left(),min(self.x(),a.right()+1-self.width())),max(a.top(),min(self.y(),a.bottom()+1-self.height())))
+    def showEvent(self,event):
+        super().showEvent(event)
+        if self.first_show:
+            self.first_show=False
+            geo=self.geometry_store.value("geometry")
+            if geo:self.restoreGeometry(geo)
+            QApplication.instance().screenRemoved.connect(lambda *_:self._keep_visible())
+        self._keep_visible()
+    def hideEvent(self,event):
+        self.geometry_store.setValue("geometry",self.saveGeometry())
+        if self.screen():self.geometry_store.setValue("screen",self.screen().name())
+        super().hideEvent(event)
     def _fit(self) -> None:
         """Высота окна под текст: перенос строк зависит от ширины, поэтому считаем по ней."""
         lay = self.layout()
@@ -2129,7 +2172,7 @@ class MainWindow(QMainWindow):
         lay = QHBoxLayout(central)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        side = QWidget()
+        side = self.sidebar=QWidget()
         side.setObjectName("sidebar")
         side.setFixedWidth(216)
         sl = QVBoxLayout(side)
@@ -2174,6 +2217,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(side)
 
         self.tabs = Nav(self.nav)
+        self.tabs.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Ignored)
         self.game_tab = GameTab()
         self.trainer = TrainerTab()
         self.session = SessionTab()
@@ -2194,14 +2238,30 @@ class MainWindow(QMainWindow):
         self.overlay.dropped.connect(lambda image: self.review_shot(False, image))
         self.overlay.source.changed.connect(lambda i: self.select_source(self.overlay.sources[i]))
         self.overlay.calculate.clicked.connect(self.calculate)
-        lay.addWidget(self.tabs, 1)
+        self.overlay.editRequested.connect(self.fix_overlay)
+        page_col=QVBoxLayout();page_col.setContentsMargins(0,0,0,0);page_col.setSpacing(0)
+        self.mini_nav=QComboBox()
+        self.mini_nav.addItems([self.nav.item(i).text() for i in range(self.nav.count())])
+        self.mini_nav.currentIndexChanged.connect(self.nav.setCurrentRow)
+        self.nav.currentRowChanged.connect(self.mini_nav.setCurrentIndex)
+        page_col.addWidget(self.mini_nav);page_col.addWidget(self.tabs,1)
+        lay.addLayout(page_col,1)
         self.setCentralWidget(central)
         self.apply_calculation(self.calculation, initial=True)
         self.solve_mode.currentIndexChanged.connect(self.change_mode)
         self.extended.toggled.connect(self.change_mode)
         self.nav.setCurrentRow(0)
         self.resize(1360, 860)
-        self.setMinimumSize(1180, 760)
+        self.setMinimumSize(620,380)
+        self._adapt()
+
+    def _adapt(self):
+        narrow=self.width()<1120 or self.height()<650
+        self.sidebar.setVisible(not narrow);self.mini_nav.setVisible(narrow)
+        self.live_session.compact(narrow)
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self,'mini_nav'):self._adapt()
 
     def change_mode(self):
         self.apply_calculation(self.calculation.model_copy(update={"mode": self.solve_mode.currentData(), "extended": self.extended.isChecked()}))
@@ -2398,9 +2458,14 @@ class MainWindow(QMainWindow):
 
     def select_source(self, source):
         overlay = self.overlay
+        if overlay.mode!=source:
+            if overlay.mode=='session':self.live_session.cancel_request()
+            if overlay.mode=='trainer' and self.trainer.worker:self.trainer.reset_result()
         page = self.sources[source]
         self.tabs.setCurrentIndex(self.tabs.indexOf(page))
         overlay.mode = source
+        if source=='trainer':overlay.context_line.setText('Ручной разбор · позиция '+self.trainer.hero_pos.currentText())
+        elif source=='game':overlay.context_line.setText('Тренировочная игра · позиции игрового стола')
         overlay.show()
         overlay.raise_()
         if source == "game":
@@ -2412,6 +2477,18 @@ class MainWindow(QMainWindow):
         else:
             overlay.show_text(page.headline.text() or "Откройте снимок или вставьте его из буфера")
 
+    def fix_overlay(self):
+        if self.overlay.mode=='session':return self.live_session.amounts()
+        from .session_ui import dialog,number,accept
+        d,l=dialog(self.overlay,"Быстрая правка")
+        widgets=[]
+        for name,src in (("Банк",self.trainer.pot),("Доплатить",self.trainer.to_call),("Остаток",self.trainer.stack)):
+            l.addWidget(QLabel(name+" · в выбранных единицах"));v=number(src.value() if src.text().strip() else -1,-1);v.setSpecialValueText('Неизвестно · уточнить');l.addWidget(v);widgets.append((src,v))
+        if accept(d,l):
+            for src,v in widgets:
+                if v.value()<0:src.clear()
+                else:src.setValue(v.value())
+            self.trainer.reset_result()
     def calculate(self):
         if self.overlay.review:
             self.trainer.run(None)
@@ -2439,8 +2516,11 @@ class MainWindow(QMainWindow):
         self.select_source("game")
 
     def closeEvent(self, event):
-        for job in self.findChildren(QThread):
-            job.wait()
+        active=[j for j in self.findChildren(QThread) if j.isRunning()]
+        if active:
+            for j in active:
+                if hasattr(j,'cancel'):j.cancel()
+            event.ignore();QTimer.singleShot(60,self.close);return
         self.game_tab.overlay.close()
         super().closeEvent(event)
 

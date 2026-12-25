@@ -123,6 +123,8 @@ def solve(state, a, players, actions, n):
         initial = [p.stack + p.prior + p.bet + p.ante_paid for p in ordered]
         bounties = [p.bounty for p in ordered]
         opts["tournament"] = (prizes, initial, bounties if any(bounties) else [])
+    from .. import requests
+    opts.update(requests.native_args())
     freq, values, infos, truncated, visits, coverage = solver_rs.multiway(
         seats,
         order.index(0),

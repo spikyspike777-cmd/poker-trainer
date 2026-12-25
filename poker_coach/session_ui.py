@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QMessageBox,
     QPlainTextEdit,
-    QProgressDialog,
+    QProgressDialog,QSlider,
     QPushButton,
     QTextBrowser,
     QVBoxLayout,
@@ -219,10 +219,10 @@ class LiveSession(QWidget):
         ):
             head.addWidget(w, 0, Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(head)
-        body = QHBoxLayout()
+        body = self.body_layout = QHBoxLayout()
         body.setSpacing(16)
         layout.addLayout(body, 1)
-        mid = QVBoxLayout()
+        mid = self.table_layout = QVBoxLayout()
         mid.setSpacing(13)
         body.addLayout(mid, 1)
         self.edit = []
@@ -242,7 +242,7 @@ class LiveSession(QWidget):
         row.addWidget(self.btn_overlay)
         mid.addStretch(1)
         self.felt = Felt(self)
-        mid.addWidget(self.felt)
+        mid.addWidget(self.felt,3)
         mid.addStretch(1)
         row = QHBoxLayout()
         row.addStretch()
@@ -256,6 +256,8 @@ class LiveSession(QWidget):
         mid.addWidget(self.tip)
         mid.addStretch(1)
         bottom = QHBoxLayout()
+        self.panel_button=button('Совет и история',self.open_side,'tinted')
+        bottom.addWidget(self.panel_button);self.panel_button.hide()
         self.undo = button("Отменить ход", self.undo_step)
         bottom.addWidget(self.undo)
         bottom.addStretch()
@@ -263,7 +265,7 @@ class LiveSession(QWidget):
         self.run = button("Рассчитать ход", self.solve, "primary")
         bottom.addWidget(self.run)
         mid.addLayout(bottom)
-        right = QWidget()
+        right = self.detail_panel=QWidget()
         right.setFixedWidth(348)
         body.addWidget(right)
         side = QVBoxLayout(right)
@@ -318,6 +320,20 @@ class LiveSession(QWidget):
         self.shortcut.activated.connect(lambda: self.load(True))
         self.refresh()
 
+    def compact(self,narrow):
+        self.detail_panel.setVisible(not narrow);self.panel_button.setVisible(narrow)
+        self.tip.setVisible(not narrow)
+        self.layout().setContentsMargins(*( (8,4,8,4) if narrow else (20,12,20,12) ))
+        self.layout().setSpacing(3 if narrow else 8)
+        self.table_layout.setSpacing(2 if narrow else 8)
+        self.felt.setMinimumSize(360 if narrow else 470,190 if narrow else 265)
+        for w in (self.games,self.hands):w.setFixedWidth(95 if narrow else 144)
+    def open_side(self):
+        d,l=dialog(self,'Совет и история')
+        self.body_layout.removeWidget(self.detail_panel);l.addWidget(self.detail_panel);self.detail_panel.show()
+        d.resize(405,min(600,self.window().height()));d.exec()
+        l.removeWidget(self.detail_panel);self.detail_panel.setParent(self);self.body_layout.addWidget(self.detail_panel)
+        self.detail_panel.setVisible(not self.panel_button.isVisible())
     def settings(self):
         for j, w in enumerate(self.options):
             w.setVisible(j == 0 or self.mode.currentIndex() > 0 and (j != 3 or self.mode.currentIndex() == 2))
@@ -358,6 +374,7 @@ class LiveSession(QWidget):
         o = self.overlay
         if not o or o.mode != "session":
             return
+        o.context_line.setText(f"Раздача №{self.hid} · {self.t['seats'][self.t['hero']]['pos']} · "+('снимок / ручные правки' if self.t.get('seen') else 'ручная рассадка'))
         o.calculate.setEnabled(self.can_solve())
         o.shot.setEnabled(self.live and self.run.isEnabled())
         o.paste.setEnabled(o.shot.isEnabled())
@@ -369,6 +386,10 @@ class LiveSession(QWidget):
         else:
             o.show_text(title)
 
+    def cancel_request(self):
+        if self.job:
+            self.job.cancel();self.job=None
+            self.run.setEnabled(True)
     def clear(self):
         self.coach.show_analysis(
             None, "Выберите карты или вставьте снимок" if not self.t["cards"] else "Как сыграть эту руку?"
@@ -379,6 +400,7 @@ class LiveSession(QWidget):
     def show_frame(self, j):
         if j < 0:
             return
+        if getattr(self,'fid',None)!=self.rows[j]['id'] or (self.job and self.store.get(self.rows[j]['id'])!=self.t):self.cancel_request()
         self.fid = self.rows[j]["id"]
         self.t = self.store.get(self.fid)
         self.live = j == len(self.rows) - 1 and self.hands.currentIndex() == self.hands.count() - 1
@@ -795,6 +817,23 @@ class LiveSession(QWidget):
         value = number(max(s["bet"] for s in t["seats"]) * 3 or round(0.5 * t["pot"], 2))
         l.addWidget(QLabel("Блайнд, ставка или рейз до суммы в BB"))
         l.addWidget(value)
+        sizing_label=QLabel();l.addWidget(sizing_label)
+        slider=QSlider(Qt.Orientation.Horizontal);slider.setRange(0,1000);l.addWidget(slider)
+        presets=QHBoxLayout();l.addLayout(presets)
+        def limits():return model.betting.from_session(t,who.currentIndex())
+        def refresh_size():
+            b=limits();allowed=b.can_raise and not missed.isChecked()
+            slider.setEnabled(allowed)
+            sizing_label.setText(f"Доплатить: {b.due:g} BB · Рейз до: {b.minimum:g}–{b.maximum:g} BB" if allowed else f"Доплатить: {b.due:g} BB · Повышение недоступно (нет ответа, права рейза или введена прошлая улица)")
+            for j in range(presets.count()):presets.itemAt(j).widget().setEnabled(allowed)
+            if allowed and b.maximum>b.minimum:
+                slider.blockSignals(True);slider.setValue(round(1000*(value.value()-b.minimum)/(b.maximum-b.minimum)));slider.blockSignals(False)
+        def choose(f):
+            b=limits();value.setValue(b.maximum if f is None else min(b.maximum,max(b.minimum,b.high+f*(t['pot']+b.due))))
+        for cap,f in [('⅓',1/3),('½',.5),('¾',.75),('Банк',1),('Олл-ин',None)]:
+            presets.addWidget(button(cap,lambda f=f:choose(f)))
+        slider.valueChanged.connect(lambda pos:value.setValue(round(limits().minimum+(limits().maximum-limits().minimum)*pos/1000,3)))
+        value.valueChanged.connect(refresh_size);who.currentIndexChanged.connect(refresh_size);missed.toggled.connect(refresh_size);refresh_size()
         grid = QGridLayout()
         l.addLayout(grid)
 
@@ -1097,7 +1136,9 @@ class LiveSession(QWidget):
                 return str(exc)
 
         self.range_btn.setEnabled(False)
+        from .requests import Request
         job = self.job = _Job(work, self)
+        job.request=Request(base)
 
         def preview_result(report):
             if (
@@ -1122,6 +1163,7 @@ class LiveSession(QWidget):
         self.sync_overlay()
 
         def done():
+            if self.job is not job:return
             self.run.setEnabled(True)
             result = job.result
             if self.job is not job or fid != self.fid or json.dumps(self.store.get(fid),sort_keys=True,ensure_ascii=False)!=revision_input or opts != [

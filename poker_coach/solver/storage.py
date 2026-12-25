@@ -72,8 +72,10 @@ def connect():
 
 
 def remember(state, backend, use_table, compute):
-    if getattr(backend, "value_net", None) is not None:
-        return compute()
+    from .. import requests
+    requests.check()
+    if getattr(backend,'value_net',None) is not None:
+        result=compute();requests.check();return result
     try:
         ident = key(state, backend, use_table)
         with closing(connect()) as db:
@@ -88,11 +90,13 @@ def remember(state, backend, use_table, compute):
             result.all_actions = list(map(tuple, result.all_actions))
             result.mix = list(map(tuple, result.mix))
             result.hand_ev = {h: tuple(v) for h, v in result.hand_ev.items()}
+            requests.check()
             result.source += " · из кэша"
             return result
     except (OSError, sqlite3.Error, TypeError, ValueError, KeyError, AttributeError, IndexError, zlib.error):
-        return compute()
+        result=compute();requests.check();return result
     result = compute()
+    requests.check()
     if not result.all_actions:
         return result
     try:
@@ -103,7 +107,7 @@ def remember(state, backend, use_table, compute):
         data = zlib.compress(
             json.dumps(dict(analysis=saved, actions=result.all_actions), allow_nan=False).encode()
         )
-        with closing(connect()) as db, db:
+        with requests.publish(),closing(connect()) as db, db:
             db.execute("INSERT OR REPLACE INTO cache VALUES(?,?,?)", (ident, time.time_ns(), data))
             db.execute(
                 """DELETE FROM cache WHERE key IN
