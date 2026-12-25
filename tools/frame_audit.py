@@ -67,6 +67,18 @@ def metrics(rows):
                 if p["confidence"]>=.8:high+=1;confwrong+=not match
         results[f]=dict(correct=n_ok,labelled=labeled,all_frames=all_den,visible_correct=ok_visible,visible=nonempty,misses=miss,
                         wrong_high_score=confwrong,confidence_available=scored,above_threshold=high,score_threshold=.8)
+    numeric_seats={}
+    for f in ("stacks","bets"):
+        correct=den=missing=unknown=unknown_as_zero=0
+        for r in rows:
+            expected=complete(r["truth"])[f]
+            if expected["status"]!="value" or not isinstance(expected["value"],list):continue
+            got=r["pred"].get(f,obs()).get("value") or []
+            for i,val in enumerate(expected["value"]):
+                read=got[i] if i<len(got) else None
+                if val is None:unknown+=1;unknown_as_zero+=read==0;continue
+                den+=1;missing+=read is None;correct+=read==val
+        numeric_seats[f]=dict(correct=correct,visible=den,misses=missing,unknown=unknown,unknown_misread_as_zero=unknown_as_zero)
     full=[];edits=[];loss=[];partial=[];eligible=0
     for r in rows:
         t=complete(r["truth"]);known=[f for f in FIELDS if t[f]["status"]!="unlabelled"]
@@ -79,7 +91,7 @@ def metrics(rows):
             ev=v.get("confirmed_tree_action_ev",{})
             if v.get("ocr_action") in ev and v.get("confirmed_action") in ev:
                 loss.append(ev[v["confirmed_action"]]-ev[v["ocr_action"]])
-    return dict(n=len(rows),fields=results,all_fields_annotated=sum(all(v['status']!='unlabelled' for v in complete(r['truth']).values()) for r in rows),real_frames=sum(r["origin"]=="real" for r in rows),
+    return dict(n=len(rows),fields=results,seat_numbers=numeric_seats,all_fields_annotated=sum(all(v['status']!='unlabelled' for v in complete(r['truth']).values()) for r in rows),real_frames=sum(r["origin"]=="real" for r in rows),
                 rechecked_frames=sum(r.get("verified",False) for r in rows),fully_labelled=len(full),full_state_correct=sum(full),manual_field_corrections_median=statistics.median(edits) if edits else None,
                 known_fields_corrections_median=statistics.median(partial) if partial else None,corrections_unit="группы полей; список стеков считается одним полем",
                 ev_loss_bb=dict(n=len(loss),denominator=len(rows),median=statistics.median(loss) if loss else None))

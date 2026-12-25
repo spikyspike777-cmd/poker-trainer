@@ -79,8 +79,18 @@
           "confidence": null
         },
         "stacks": {
-          "status": "unlabelled",
-          "value": null,
+          "value": [
+            0.98,
+            2.97,
+            3.49,
+            2.07,
+            1.21,
+            2.51,
+            2.17,
+            1.72,
+            1.85
+          ],
+          "status": "value",
           "confidence": null
         },
         "bets": {
@@ -215,8 +225,18 @@
           "confidence": null
         },
         "stacks": {
-          "status": "unlabelled",
-          "value": null,
+          "value": [
+            9900,
+            10181,
+            null,
+            8653,
+            null,
+            6845,
+            9165,
+            9812,
+            16056
+          ],
+          "status": "value",
           "confidence": null
         },
         "bets": {
@@ -343,8 +363,18 @@
           "confidence": null
         },
         "stacks": {
-          "status": "unlabelled",
-          "value": null,
+          "value": [
+            12102,
+            7331,
+            null,
+            null,
+            9700,
+            10000,
+            9900,
+            10000,
+            40971
+          ],
+          "status": "value",
           "confidence": null
         },
         "bets": {
@@ -474,8 +504,18 @@
           "confidence": null
         },
         "stacks": {
-          "status": "unlabelled",
-          "value": null,
+          "value": [
+            9350,
+            5928,
+            null,
+            14458,
+            13057,
+            9900,
+            19361,
+            8421,
+            69626
+          ],
+          "status": "value",
           "confidence": null
         },
         "bets": {
@@ -607,8 +647,18 @@
           "confidence": null
         },
         "stacks": {
-          "status": "unlabelled",
-          "value": null,
+          "value": [
+            9600,
+            null,
+            8208,
+            null,
+            17429,
+            2583,
+            10000,
+            null,
+            7773
+          ],
+          "status": "value",
           "confidence": null
         },
         "bets": {
@@ -734,8 +784,18 @@
           "confidence": null
         },
         "stacks": {
-          "status": "unlabelled",
-          "value": null,
+          "value": [
+            8700,
+            null,
+            15974,
+            null,
+            21087,
+            9900,
+            9850,
+            null,
+            10000
+          ],
+          "status": "value",
           "confidence": null
         },
         "bets": {
@@ -863,8 +923,18 @@
           "confidence": null
         },
         "stacks": {
-          "status": "unlabelled",
-          "value": null,
+          "value": [
+            0.98,
+            2,
+            0.8,
+            2,
+            2,
+            2.97,
+            0.68,
+            1.58,
+            1.09
+          ],
+          "status": "value",
           "confidence": null
         },
         "bets": {
