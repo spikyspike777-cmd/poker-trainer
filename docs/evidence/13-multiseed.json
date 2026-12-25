@@ -1,0 +1,462 @@
+[
+  {
+    "seats": 3,
+    "experimental": false,
+    "time": 0.6299076530003731,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.6362720250478938,
+        0.759375
+      ],
+      [
+        "bet",
+        1.0,
+        0.12408316205187127,
+        -0.424375
+      ],
+      [
+        "bet",
+        3.0,
+        0.11175341706856963,
+        -0.6675
+      ],
+      [
+        "bet",
+        4.5,
+        0.06670987030262039,
+        -0.688125
+      ],
+      [
+        "allin",
+        8.0,
+        0.06118152552904489,
+        -1.97875
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 298,
+      "visits": 150,
+      "truncated": false,
+      "direct": 7909,
+      "pooled": 84,
+      "passive": 43,
+      "refined_groups": 0,
+      "weighted": false
+    },
+    "note": ""
+  },
+  {
+    "seats": 3,
+    "experimental": true,
+    "time": 1.0069614020003428,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.7342526653428789,
+        0.759375
+      ],
+      [
+        "bet",
+        1.0,
+        0.05178563068180499,
+        -0.531875
+      ],
+      [
+        "bet",
+        3.0,
+        0.12439375316878547,
+        -0.93875
+      ],
+      [
+        "bet",
+        4.5,
+        0.04796716016858412,
+        -1.451875
+      ],
+      [
+        "allin",
+        8.0,
+        0.04160079063794633,
+        -2.25
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 299,
+      "visits": 150,
+      "truncated": false,
+      "direct": 7967,
+      "pooled": 81,
+      "passive": 0,
+      "refined_groups": 8,
+      "weighted": true,
+      "second_train_seed": 2204,
+      "leader_repeated": true,
+      "second_action": "check",
+      "second_amount": 0.0,
+      "second_ev": 0.759375
+    },
+    "note": ""
+  },
+  {
+    "seats": 4,
+    "experimental": false,
+    "time": 0.7295128569994631,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.8209186251445552,
+        0.185625
+      ],
+      [
+        "bet",
+        1.0,
+        0.01995220299063837,
+        -1.195
+      ],
+      [
+        "bet",
+        3.0,
+        0.030488230578041505,
+        -2.586875
+      ],
+      [
+        "bet",
+        4.5,
+        0.07630394185335657,
+        -3.748125
+      ],
+      [
+        "allin",
+        8.0,
+        0.05233699943340831,
+        -3.45625
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 769,
+      "visits": 163,
+      "truncated": false,
+      "direct": 10822,
+      "pooled": 893,
+      "passive": 20,
+      "refined_groups": 0,
+      "weighted": false
+    },
+    "note": ""
+  },
+  {
+    "seats": 4,
+    "experimental": true,
+    "time": 1.462917605000257,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.8329805164593964,
+        0.185625
+      ],
+      [
+        "bet",
+        1.0,
+        0.035183455865231784,
+        -1.5395833333333335
+      ],
+      [
+        "bet",
+        3.0,
+        0.04811831139140201,
+        -2.933125
+      ],
+      [
+        "bet",
+        4.5,
+        0.04436318174803709,
+        -3.258125
+      ],
+      [
+        "allin",
+        8.0,
+        0.03935453453593265,
+        -3.4975
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 799,
+      "visits": 163,
+      "truncated": false,
+      "direct": 10958,
+      "pooled": 770,
+      "passive": 37,
+      "refined_groups": 10,
+      "weighted": true,
+      "second_train_seed": 2204,
+      "leader_repeated": true,
+      "second_action": "check",
+      "second_amount": 0.0,
+      "second_ev": 0.185625
+    },
+    "note": ""
+  },
+  {
+    "seats": 6,
+    "experimental": false,
+    "time": 0.8376390419998643,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.9104632616566083,
+        0.0
+      ],
+      [
+        "bet",
+        1.0,
+        0.046449812618090794,
+        -2.0325
+      ],
+      [
+        "bet",
+        3.0,
+        0.0013494360365215242,
+        -4.04375
+      ],
+      [
+        "bet",
+        4.5,
+        0.018606283268620065,
+        -4.0640625
+      ],
+      [
+        "allin",
+        8.0,
+        0.02313120642015921,
+        -4.9825
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 2108,
+      "visits": 154,
+      "truncated": false,
+      "direct": 11770,
+      "pooled": 6600,
+      "passive": 102,
+      "refined_groups": 0,
+      "weighted": false
+    },
+    "note": ""
+  },
+  {
+    "seats": 6,
+    "experimental": true,
+    "time": 1.967359958999623,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.8878221404332836,
+        0.0
+      ],
+      [
+        "bet",
+        1.0,
+        0.032445777366759215,
+        -2.25625
+      ],
+      [
+        "bet",
+        3.0,
+        0.0151873616544285,
+        -4.025
+      ],
+      [
+        "bet",
+        4.5,
+        0.015497584456998897,
+        -5.1478125
+      ],
+      [
+        "allin",
+        8.0,
+        0.04904713608852989,
+        -4.644375
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 2280,
+      "visits": 154,
+      "truncated": false,
+      "direct": 12465,
+      "pooled": 5935,
+      "passive": 136,
+      "refined_groups": 16,
+      "weighted": true,
+      "second_train_seed": 2204,
+      "leader_repeated": true,
+      "second_action": "check",
+      "second_amount": 0.0,
+      "second_ev": 0.0
+    },
+    "note": ""
+  },
+  {
+    "seats": 9,
+    "experimental": false,
+    "time": 1.2930377829998179,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.9718049706904013,
+        0.0
+      ],
+      [
+        "bet",
+        1.0,
+        0.011143424427057487,
+        -3.77125
+      ],
+      [
+        "bet",
+        3.0,
+        0.0023831396810783407,
+        -4.91
+      ],
+      [
+        "bet",
+        4.5,
+        0.007077692862199597,
+        -5.639375
+      ],
+      [
+        "allin",
+        8.0,
+        0.0075907723392631965,
+        -6.56625
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 4221,
+      "visits": 157,
+      "truncated": false,
+      "direct": 12758,
+      "pooled": 15798,
+      "passive": 57,
+      "refined_groups": 0,
+      "weighted": false
+    },
+    "note": "Мало изученных продолжений. Оценка EV приближённая."
+  },
+  {
+    "seats": 9,
+    "experimental": true,
+    "time": 3.0974465360004615,
+    "source": "Мультивей · MCCFR+ · Быстрый · 800 раздач обучения · 800 проверочных",
+    "action": "check",
+    "amount": null,
+    "actions": [
+      [
+        "check",
+        0.0,
+        0.9028943008609657,
+        0.0
+      ],
+      [
+        "bet",
+        1.0,
+        0.025814282822840887,
+        -4.09875
+      ],
+      [
+        "bet",
+        3.0,
+        0.014670770017984381,
+        -5.07625
+      ],
+      [
+        "bet",
+        4.5,
+        0.014191551479603005,
+        -5.8075
+      ],
+      [
+        "allin",
+        8.0,
+        0.042429094818606086,
+        -7.1825
+      ]
+    ],
+    "diagnostics": {
+      "train_seed": 217,
+      "test_seed": 571,
+      "n_train": 800,
+      "n_test": 800,
+      "infos": 4583,
+      "visits": 157,
+      "truncated": false,
+      "direct": 13238,
+      "pooled": 15361,
+      "passive": 147,
+      "refined_groups": 24,
+      "weighted": true,
+      "second_train_seed": 2204,
+      "leader_repeated": true,
+      "second_action": "check",
+      "second_amount": 0.0,
+      "second_ev": 0.0
+    },
+    "note": "Мало изученных продолжений. Оценка EV приближённая."
+  }
+]

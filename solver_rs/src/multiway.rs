@@ -338,9 +338,10 @@ struct Pass<'a> {
     rng: &'a mut u64,
     weight: f64,
     truncated: bool,
+    weighted: bool,
 }
 impl Pass<'_> {
-    fn walk(&mut self, s: State, reach: f64) -> f64 {
+    fn walk(&mut self, s: State, reach: f64, opp_ratio:f64, sample_reach:f64) -> f64 {
         if s.pending == 0 || (self.g.prizes.is_none() && s.live & (1 << self.me) == 0) {
             return self.g.payoff(&s, self.deal, self.me);
         }
@@ -348,13 +349,18 @@ impl Pass<'_> {
         let acts = self.g.actions(&s);
         let p = policy(self.store, key, acts.len(), false);
         if s.actor != self.me {
-            let j = draw(&p, acts.len(), self.rng);
-            return self.walk(self.g.apply(s, acts[j], j), reach);
+            // Fixed exploration gives positive inclusion even when current strategy is pure.
+            let mut q=p;
+            if self.weighted {for j in 0..acts.len(){q[j]=0.92*p[j]+0.08/(acts.len() as f64);}}
+            let j=draw(&q,acts.len(),self.rng);
+            let importance=if self.weighted {p[j]/q[j]} else {1.};
+            return importance*self.walk(self.g.apply(s,acts[j],j),reach,opp_ratio*importance,
+                if self.weighted {sample_reach*q[j]} else {1.});
         }
         let mut v = [0.; A];
         let mut mean = 0.;
         for (j, act) in acts.iter().enumerate() {
-            v[j] = self.walk(self.g.apply(s, *act, j), reach * p[j]);
+            v[j] = self.walk(self.g.apply(s, *act, j), reach*p[j],opp_ratio,sample_reach);
             mean += p[j] * v[j];
         }
         if s.path != 1 && reach > 0. {
@@ -363,7 +369,7 @@ impl Pass<'_> {
                 .entry(self.g.group(&s, key.1, &acts))
                 .or_insert([0.; A]);
             for j in 0..acts.len() {
-                pooled[j] += self.weight * reach * p[j];
+                pooled[j] += self.weight * reach * p[j] / sample_reach;
             }
         }
         if self.store.len() >= 750_000 && !self.store.contains_key(&key) && s.path != 1 {
@@ -372,8 +378,8 @@ impl Pass<'_> {
         }
         let info = self.store.entry(key).or_default();
         for j in 0..acts.len() {
-            info.regret[j] = (info.regret[j] + v[j] - mean).max(0.);
-            info.avg[j] += self.weight * reach * p[j];
+            info.regret[j] = (info.regret[j] + opp_ratio*(v[j] - mean)).max(0.);
+            info.avg[j] += self.weight * reach * p[j] / sample_reach;
         }
         mean
     }
@@ -388,7 +394,7 @@ type ResultData = (
     (usize, usize, usize),
 );
 #[pyfunction]
-#[pyo3(signature=(seats,hero,pot,remaining,root,increment,raises,wide,fee,train,test,tournament=None,cancel=None))]
+#[pyo3(signature=(seats,hero,pot,remaining,root,increment,raises,wide,fee,train,test,tournament=None,cancel=None,weighted=false))]
 #[allow(clippy::too_many_arguments)]
 pub fn multiway(
     py: Python<'_>,
@@ -405,6 +411,7 @@ pub fn multiway(
     test: Vec<Deal>,
     tournament: Option<(Vec<f64>, Vec<f64>, Vec<f64>)>,
     cancel: Option<PyRef<super::CancelFlag>>,
+    weighted:bool,
 ) -> PyResult<ResultData> {
     let stop=cancel.map(|x|x.stop.clone());super::check_stop(&stop)?;
     let n = seats.len();
@@ -537,9 +544,9 @@ pub fn multiway(
                     pool: &mut pool,
                     rng: &mut rng,
                     weight: (j + 1) as f64,
-                    truncated: false,
+                    truncated: false,weighted,
                 };
-                pass.walk(start, 1.);
+                pass.walk(start,1.,1.,1.);
                 truncated |= pass.truncated;
             }
         }
@@ -609,4 +616,19 @@ pub fn multiway(
         )
     });
     super::check_stop(&stop)?; Ok(result)
+}
+
+/// Auditable terminal payoffs using the very same function as every MCCFR rollout.
+#[pyfunction]
+pub fn audit_terminal(initial: Vec<f64>, paid: Vec<f64>, active: Vec<bool>, ranks: Vec<u32>, dead:f64,fee:(f64,f64))->PyResult<Vec<f64>> {
+    let n=initial.len();
+    if !(2..=N).contains(&n)||paid.len()!=n||active.len()!=n||ranks.len()!=n||!active.iter().any(|b|*b)
+      ||initial.iter().chain(&paid).chain([&dead,&fee.0,&fee.1]).any(|x|!x.is_finite()||*x<0.)||fee.0>1. {
+        return Err(PyValueError::new_err("Неверные финальные вклады"));
+    }
+    let mut g=Game{prizes:None,n,hero:0,last:0,initial:[0.;N],behind:[0.;N],pot:dead+initial.iter().sum::<f64>(),dead,fee,root:vec![],raises:0,wide:false};
+    let mut s=State{live:0,pending:0,acted:0,actor:0,street:0,raises:0,high:0.,increment:1.,bet:[0.;N],paid:[0.;N],path:1};
+    for i in 0..n {g.initial[i]=initial[i];s.paid[i]=paid[i];if active[i]{s.live|=1<<i;}}
+    let d:Deal=ranks.into_iter().map(|rank|([0;3],rank)).collect();
+    Ok((0..n).map(|i|g.payoff(&s,&d,i)).collect())
 }

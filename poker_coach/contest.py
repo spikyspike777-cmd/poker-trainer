@@ -213,6 +213,7 @@ def candidates(state, players, high):
 
 def settle(totals, eligible, dead, scores, fee):
     """Resolve a fixed response pattern for a batch of sampled deals."""
+    if len(eligible)==len(totals) and all(isinstance(x,(bool,np.bool_)) for x in eligible):eligible=[i for i,yes in enumerate(eligible) if yes]
     pots, refunds = layers(totals, eligible, dead)
     money = sum(x for x, _ in pots)
     factor = 1 - fee(money) / money if money else 1.0

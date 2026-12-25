@@ -40,6 +40,7 @@ class Calculation(BaseModel):
     range_sensitivity: bool = False
     range_tilt: float = Field(0.0, ge=-1, le=1)
     multiway_cfr: bool = False
+    multiway_refine: bool = False
     turn_net: bool = False
     disk_cache: bool = False
     sensitivity: bool = False

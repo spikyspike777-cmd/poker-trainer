@@ -78,7 +78,19 @@ def public_ranges(state, players):
     return hands, weights, views
 
 
-def solve(state, a, players, actions, n):
+def split_key(hand,known):
+    """Только уже видимые карты: натс, блокер к старшему флешу и тип дро."""
+    known=tuple(sorted(known,key=str));cards=list(known)+list(hand)
+    nuts=int(eval7.evaluate(cards)>=_ranks(known)[-1])
+    suits=[sum(c.suit==j for c in cards) for j in range(4)]
+    counts=[sum(c.suit==suit for c in known) for suit in range(4)]
+    relevant={suit for suit,n in enumerate(counts) if n==max(counts) and n>=2 and n+5-len(known)>=3}
+    aceblock=int(any(c.rank==12 and c.suit in relevant for c in hand))
+    ranks={c.rank for c in cards};ranks|={-1} if 12 in ranks else set()
+    draw=int(len(known)<5 and 4 in suits)+2*int(len(known)<5 and any(len(ranks.intersection(range(j,j+5)))==4 for j in range(-1,9)))
+    return 1+draw+4*aceblock+8*nuts
+
+def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=True):
     import solver_rs
 
     hero = to_eval7(state.hero_cards)
@@ -91,19 +103,37 @@ def solve(state, a, players, actions, n):
     inactive = [p for p in state.contest.players if not p.active]
     seats = [(p.prior, p.bet, p.stack, p.active) for p in [*[players[i] for i in order], *inactive]]
 
+    refine=cfg.multiway_refine and getattr(solver_rs,'SOLVER_REVISION',0)>=11
+    selected=set();encode_refined=False
     def record(hands, full):
-        return [encode(hands[i], board, full, bins) for i in order] + [([0, 0, 0], 0)] * len(inactive)
+        result=[]
+        for seat,i in enumerate(order):
+            seq,rank=encode(hands[i],board,full,bins)
+            if encode_refined:
+                split=(seat,seq[0]) in selected
+                seq=[key*17+(split_key(hands[i],full[:len(board)+j]) if split else 0) if key else 0 for j,key in enumerate(seq)]
+            result.append((seq,rank))
+        return result+[([0,0,0],0)]*len(inactive)
 
     start, prior, views = public_ranges(state, players)
     pools = [start, *[v.combos for v in views]]
     weights = [prior, *[v.weights for v in views]]
-    train = [
-        record(hands, full)
-        for hands, full in calc.joint_deals([], pools, board, n, seed=217, weights=weights)
-    ]
+    if refine:
+        from ..contest import settle
+        from collections import defaultdict
+        pilot=list(calc.joint_deals([],pools,board,min(n,256),seed=train_seed+17053,weights=weights))
+        basic=[record(h,f) for h,f in pilot]
+        stakes=[p[0]+p[1] for p in seats];ranks=np.asarray([[x[1] for x in d] for d in basic])
+        payouts=settle(stakes,[j for j,p in enumerate(seats) if p[3]],max(0,state.pot-sum(stakes)),ranks,cfg.fee)
+        groups=defaultdict(list)
+        for d,award in zip(basic,payouts):
+            for i in range(len(order)):groups[i,d[i][0][0]].append(award[i])
+        qualified=[(float(np.var(v)),k) for k,v in groups.items() if len(v)>=6 and np.std(v)>.1*state.pot]
+        selected=set(k for _,k in sorted(qualified,reverse=True)[:max(1,len(groups)//3)]);encode_refined=True
+    train=[record(h,f) for h,f in calc.joint_deals([],pools,board,n,seed=train_seed,weights=weights)]
     test = []
     share = 0.0
-    for hands, full in calc.joint_deals(hero, pools[1:], board, n, seed=571, weights=weights[1:]):
+    for hands, full in calc.joint_deals(hero, pools[1:], board, n, seed=test_seed, weights=weights[1:]):
         deal = record([hero, *hands], full)
         test.append(deal)
         ranks = [r for _, r in deal[: len(players)]]
@@ -125,6 +155,7 @@ def solve(state, a, players, actions, n):
         opts["tournament"] = (prizes, initial, bounties if any(bounties) else [])
     from .. import requests
     opts.update(requests.native_args())
+    if refine:opts['weighted']=True
     freq, values, infos, truncated, visits, coverage = solver_rs.multiway(
         seats,
         order.index(0),
@@ -189,6 +220,7 @@ def solve(state, a, players, actions, n):
         if diff.mean() <= err:
             a.diagnostics = "По этой выборке два лучших хода близки по EV."
     direct, pooled, passive = coverage
+    a.multiway_diagnostics=dict(train_seed=train_seed,test_seed=test_seed,n_train=len(train),n_test=len(test),infos=infos,visits=visits,truncated=truncated,direct=direct,pooled=pooled,passive=passive,refined_groups=len(selected),weighted=refine)
     total = direct + pooled + passive
     if total and (pooled or passive):
         a.reasons.append(
@@ -205,4 +237,10 @@ def solve(state, a, players, actions, n):
         a.reasons.append(
             "Достигнут лимит памяти дерева. Для части продолжений доступны только обобщённые частоты."
         )
+    if refine and repeat:
+        from ..coach import Analysis
+        other=solve(state,Analysis('check'),players,actions,n,train_seed=train_seed+1987,test_seed=test_seed,repeat=False)
+        other_best=max(other.all_actions,key=lambda r:r[3]);matched=(a.action,actions[best][1])==other_best[:2]
+        a.multiway_diagnostics.update(second_train_seed=train_seed+1987,leader_repeated=matched,second_action=other_best[0],second_amount=other_best[1],second_ev=other_best[3])
+        a.reasons.append('Два обучения на разных сдачах, одна общая проверочная выборка: '+('лучший ход совпал.' if matched else 'лучшие ходы различаются.'))
     return a

@@ -52,6 +52,7 @@ class Analysis:
     close_decision: bool = False
     stop_reason: str = ""
     chance_diagnostics: dict = field(default_factory=dict)
+    multiway_diagnostics: dict = field(default_factory=dict)
     sizing_events: list = field(default_factory=list)
     history_scenarios: dict = field(default_factory=dict)
     preflop_context: dict = field(default_factory=dict)
