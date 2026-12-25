@@ -11,6 +11,8 @@ from quality_report import quant,paired_p95_ci
 def interpolate(points,x):
     """Interpolate inside observed support only, never extrapolate a speedup."""
     points=sorted(points)
+    for observed,value in points:
+        if observed==x:return value
     for (a,y),(b,z) in zip(points,points[1:]):
         if a<=x<=b and b>a:return y+(z-y)*(x-a)/(b-a)
     return None
