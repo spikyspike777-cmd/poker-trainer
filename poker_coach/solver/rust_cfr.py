@@ -192,6 +192,7 @@ class RustCFR:
         else:
             solver = copy(self)
         solver.calculation = settings
+        solver.flop_sampling = "texture" if settings.flop_texture else "balanced"
         return solver
 
     @staticmethod
@@ -215,14 +216,17 @@ class RustCFR:
         if len(board) == 4:
             return [board + [c] for c in deck], [[_idx(c) for c in deck]], [list(range(len(deck)))], [1 / 44], -1
         # A flop is an unordered set. Keep the same sample on permutations of its cards.
-        seed = "".join(sorted(map(str, board))) if self.flop_sampling == "balanced" else "".join(map(str, board))
+        seed = "".join(sorted(map(str, board))) if self.flop_sampling in ("balanced","texture") else "".join(map(str, board))
         rng = random.Random(seed + (str(self.flop_seed) if self.flop_seed else ""))
         if self.flop_cards < 1:
             raise ValueError("Нужна хотя бы одна карта продолжения")
         k = min(draws if draws is not None else self.flop_cards, len(deck))
 
-        def pick(cards, off):
+        def pick(cards, off, public):
             count = min(k, len(cards))
+            if self.flop_sampling == "texture":
+                from .public_chance import texture_sample
+                return texture_sample(public,cards,count,rng)
             if self.flop_sampling == "balanced":
                 # Systematic sampling with random phase: equal inclusion probability
                 # even when the deck size is not divisible by the number of draws.
@@ -232,11 +236,11 @@ class RustCFR:
             if self.flop_sampling == "stratified":
                 return _spread(cards, count, off)
             return rng.sample(cards, count)
-        turns = pick(deck, 0)
+        turns = pick(deck, 0, board)
         shows, cards, nexts, weights = [], [[_idx(c) for c in turns]], [[-(i + 2) for i in range(k)]], [49 / (k * 45)]
         for n, t in enumerate(turns):
             rest = [c for c in deck if c != t]
-            rivers = pick(rest, n + 1)
+            rivers = pick(rest, n + 1, [*board,t])
             cards.append([_idx(c) for c in rivers])
             nexts.append([len(shows) + j for j in range(len(rivers))])
             weights.append(48 / (len(rivers) * 44))
@@ -329,7 +333,8 @@ class RustCFR:
                     deeper_sizes[0] = [0.33, 0.75]
         if additions:
             sizes = sorted(set(sizes).union(additions))
-        draws = 18 if n == 3 and settings and settings.mode == "maximum" and width <= 90 else self.flop_cards
+        draws = (18 if n == 3 and settings and not settings.flop_texture and settings.mode == "maximum"
+                 and width <= 90 else self.flop_cards)
         warm = self._warm(n)
         native7 = getattr(solver_rs, "SOLVER_REVISION", 0) >= 7
         control = bool(self._control(n))
@@ -483,6 +488,28 @@ class RustCFR:
     # ---------- интерфейс ----------
 
     def solve(self, spot: Spot) -> SolverResult:
+        primary=self._solve_once(spot)
+        if len(spot.board)!=3 or not (self.calculation and self.calculation.flop_texture):
+            return primary
+        from .public_chance import evidence
+        def replicate(seed, draws):
+            solver=copy(self);solver.flop_seed=seed;solver.flop_cards=draws
+            return solver._solve_once(spot)
+        draws=self.flop_cards
+        checks=[replicate(self.flop_seed+i,draws) for i in (101,211,317)]
+        data=evidence(primary,checks,spot.pot)
+        sampled=4*draws*min(draws,48)
+        if data["status"]=="не хватает выборки" and draws<18:
+            # One prespecified enlargement, validated using fresh seeds.
+            draws=min(18,draws+max(2,draws//3))
+            primary=replicate(self.flop_seed+401,draws)
+            checks=[replicate(self.flop_seed+i,draws) for i in (503,607,701)]
+            data=evidence(primary,checks,spot.pot)
+            sampled+=4*draws*min(draws,48)
+        primary.chance_diagnostics=dict(**data,ordered_draws=sampled,draws_per_street=draws)
+        return primary
+
+    def _solve_once(self, spot: Spot) -> SolverResult:
         hero_p = 1 if spot.hero_in_position else 0
         hero_range = list(spot.hero_range)
         hw = list(spot.hero_weights) if spot.hero_weights else [1.0] * len(hero_range)

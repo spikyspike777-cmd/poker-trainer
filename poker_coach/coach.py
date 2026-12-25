@@ -51,6 +51,7 @@ class Analysis:
     most_frequent_action: dict | None = None
     close_decision: bool = False
     stop_reason: str = ""
+    chance_diagnostics: dict = field(default_factory=dict)
     opponents: list[tuple[str, ranges.VillainRange]] = field(default_factory=list)
     all_actions: list[tuple[str, float, float, float]] = field(default_factory=list)   # все действия солвера
     mix: list[tuple[str, float | None, float, float]] = field(default_factory=list)
@@ -251,6 +252,8 @@ def _legal_advice(state, a):
         a.stop_reason = "порог сходимости" if a.converged else "лимит итераций"
     else:
         a.stop_reason = "бюджет выборки" if a.modeled or "MCCFR" in a.source else "завершённый расчёт без оценки сходимости"
+    if a.chance_diagnostics.get("status") == "не хватает выборки":
+        a.stop_reason += "; не хватает выборки"
     a.action_values = [
         dict(kind=k, paid_now=max(0., to-b.paid) if k not in ("fold", "check") else 0.,
              total=to, frequency=f if a.has_frequencies else None, ev=value, unit=a.ev_unit,
@@ -711,6 +714,13 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
         return                                       # сыгранной линии нет в дереве солвера — остаётся эвристика
     a.iterations, a.gap_bb, a.converged = res.iterations, res.gap_bb, res.converged
     a.diagnostics = res.diagnostics(pot0)
+    a.chance_diagnostics = dict(getattr(res,"chance_diagnostics",{}))
+    if a.chance_diagnostics:
+        info=a.chance_diagnostics
+        kind,total=info["leader"]
+        played=ACTION_RU[kind]+(f" до {total:g} BB" if kind in ("bet","raise","allin") else "")
+        a.diagnostics += (f" · по EV ({played}): {info['status']}; "
+                          f"{info['ordered_draws']} упорядоченных продолжений по всем повторам")
     a.hand_ev = {k: (mass, value + s.hero_invested) for k,(mass,value) in res.hand_ev.items()}
     a.hero_key = charts.hand_key(s.hero_cards)
     a.raw_origin = "начало улицы"

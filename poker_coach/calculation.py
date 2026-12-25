@@ -33,6 +33,7 @@ class Calculation(BaseModel):
     algorithm: Literal["auto", "plus", "dcfr"] = "auto"
     adaptive: bool = False
     progressive: bool = False
+    flop_texture: bool = False  # opt-in: experimental sampling plus independent replication
     gpu: bool = False
     warm_start: bool = False
     refine: bool = False

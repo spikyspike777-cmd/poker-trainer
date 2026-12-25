@@ -61,6 +61,7 @@ class SolverResult:
     target_bb: float | None = None
     sizes: tuple[float, ...] = ()
     hand_ev: dict[str, tuple[float, float]] = field(default_factory=dict)
+    chance_diagnostics: dict = field(default_factory=dict)
 
     @property
     def converged(self):
