@@ -1,0 +1,1712 @@
+{
+  "schema": 1,
+  "scheduled": 22,
+  "unique": 15,
+  "removed": [
+    "nine-reg-01-960",
+    "nine-reg-02-960",
+    "nine-reg-03-960",
+    "nine-reg-04-960",
+    "nine-reg-05-960",
+    "nine-reg-06-960",
+    "nine-reg-07-960"
+  ],
+  "real_independent_fully_verified": 0,
+  "transformation_groups": [
+    {
+      "origin": "transform",
+      "theme": "PokerStars-9-default",
+      "size": [
+        960,
+        540
+      ],
+      "n": 7,
+      "fields": {
+        "role": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 7,
+          "above_threshold": 7,
+          "score_threshold": 0.8
+        },
+        "board": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 4,
+          "visible": 4,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 7,
+          "above_threshold": 7,
+          "score_threshold": 0.8
+        },
+        "dealer": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "active": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_hand_mask": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_card_seats": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero_stack": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "stacks": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bets": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "pot": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 7,
+          "above_threshold": 7,
+          "score_threshold": 0.8
+        },
+        "actions": {
+          "correct": 1,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 1,
+          "visible": 3,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "call": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 3,
+          "visible": 3,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "unit": {
+          "correct": 0,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 7,
+          "misses": 7,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "sb": {
+          "correct": 0,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 7,
+          "misses": 7,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bb": {
+          "correct": 2,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 2,
+          "visible": 7,
+          "misses": 5,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "ante": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        }
+      },
+      "all_fields_annotated": 0,
+      "real_frames": 0,
+      "rechecked_frames": 7,
+      "fully_labelled": 0,
+      "full_state_correct": 0,
+      "manual_field_corrections_median": null,
+      "known_fields_corrections_median": 4,
+      "corrections_unit": "группы полей; список стеков считается одним полем",
+      "ev_loss_bb": {
+        "n": 0,
+        "denominator": 7,
+        "median": null
+      }
+    }
+  ],
+  "verified_themes": [],
+  "target": {
+    "real_independent": 300,
+    "themes": 3
+  },
+  "groups": [
+    {
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "size": [
+        1920,
+        1080
+      ],
+      "n": 7,
+      "fields": {
+        "role": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 7,
+          "above_threshold": 7,
+          "score_threshold": 0.8
+        },
+        "board": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 4,
+          "visible": 4,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 7,
+          "above_threshold": 7,
+          "score_threshold": 0.8
+        },
+        "dealer": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "active": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_hand_mask": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_card_seats": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero_stack": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "stacks": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bets": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "pot": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 7,
+          "above_threshold": 7,
+          "score_threshold": 0.8
+        },
+        "actions": {
+          "correct": 1,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 1,
+          "visible": 3,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "call": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 3,
+          "visible": 3,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "unit": {
+          "correct": 0,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 7,
+          "misses": 7,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "sb": {
+          "correct": 0,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 7,
+          "misses": 7,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bb": {
+          "correct": 7,
+          "labelled": 7,
+          "all_frames": 7,
+          "visible_correct": 7,
+          "visible": 7,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "ante": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 7,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        }
+      },
+      "all_fields_annotated": 0,
+      "real_frames": 7,
+      "rechecked_frames": 7,
+      "fully_labelled": 0,
+      "full_state_correct": 0,
+      "manual_field_corrections_median": null,
+      "known_fields_corrections_median": 3,
+      "corrections_unit": "группы полей; список стеков считается одним полем",
+      "ev_loss_bb": {
+        "n": 0,
+        "denominator": 7,
+        "median": null
+      }
+    },
+    {
+      "origin": "synthetic",
+      "theme": "Qt-study-seen",
+      "size": [
+        800,
+        560
+      ],
+      "n": 1,
+      "fields": {
+        "role": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 1,
+          "score_threshold": 0.8
+        },
+        "board": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 1,
+          "score_threshold": 0.8
+        },
+        "dealer": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "active": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_hand_mask": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_card_seats": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero_stack": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "stacks": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bets": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "pot": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "actions": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "call": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "unit": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "sb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "ante": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        }
+      },
+      "all_fields_annotated": 0,
+      "real_frames": 0,
+      "rechecked_frames": 1,
+      "fully_labelled": 0,
+      "full_state_correct": 0,
+      "manual_field_corrections_median": null,
+      "known_fields_corrections_median": 0,
+      "corrections_unit": "группы полей; список стеков считается одним полем",
+      "ev_loss_bb": {
+        "n": 0,
+        "denominator": 1,
+        "median": null
+      }
+    },
+    {
+      "origin": "synthetic",
+      "theme": "Qt-study-seen",
+      "size": [
+        1280,
+        800
+      ],
+      "n": 2,
+      "fields": {
+        "role": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero": {
+          "correct": 2,
+          "labelled": 2,
+          "all_frames": 2,
+          "visible_correct": 2,
+          "visible": 2,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 2,
+          "above_threshold": 2,
+          "score_threshold": 0.8
+        },
+        "board": {
+          "correct": 2,
+          "labelled": 2,
+          "all_frames": 2,
+          "visible_correct": 2,
+          "visible": 2,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 2,
+          "above_threshold": 2,
+          "score_threshold": 0.8
+        },
+        "dealer": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "active": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_hand_mask": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_card_seats": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero_stack": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "stacks": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bets": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "pot": {
+          "correct": 2,
+          "labelled": 2,
+          "all_frames": 2,
+          "visible_correct": 2,
+          "visible": 2,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 2,
+          "above_threshold": 1,
+          "score_threshold": 0.8
+        },
+        "actions": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "call": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "unit": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "sb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "ante": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 2,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        }
+      },
+      "all_fields_annotated": 0,
+      "real_frames": 0,
+      "rechecked_frames": 2,
+      "fully_labelled": 0,
+      "full_state_correct": 0,
+      "manual_field_corrections_median": null,
+      "known_fields_corrections_median": 0.0,
+      "corrections_unit": "группы полей; список стеков считается одним полем",
+      "ev_loss_bb": {
+        "n": 0,
+        "denominator": 2,
+        "median": null
+      }
+    },
+    {
+      "origin": "synthetic",
+      "theme": "Qt-study-seen",
+      "size": [
+        1600,
+        1000
+      ],
+      "n": 1,
+      "fields": {
+        "role": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 1,
+          "score_threshold": 0.8
+        },
+        "board": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 1,
+          "score_threshold": 0.8
+        },
+        "dealer": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "active": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_hand_mask": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_card_seats": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero_stack": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "stacks": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bets": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "pot": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 1,
+          "score_threshold": 0.8
+        },
+        "actions": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "call": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "unit": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "sb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "ante": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        }
+      },
+      "all_fields_annotated": 0,
+      "real_frames": 0,
+      "rechecked_frames": 1,
+      "fully_labelled": 0,
+      "full_state_correct": 0,
+      "manual_field_corrections_median": null,
+      "known_fields_corrections_median": 0,
+      "corrections_unit": "группы полей; список стеков считается одним полем",
+      "ev_loss_bb": {
+        "n": 0,
+        "denominator": 1,
+        "median": null
+      }
+    },
+    {
+      "origin": "synthetic",
+      "theme": "Qt-study-unseen",
+      "size": [
+        800,
+        560
+      ],
+      "n": 1,
+      "fields": {
+        "role": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "board": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "dealer": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "active": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_hand_mask": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_card_seats": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero_stack": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "stacks": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bets": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "pot": {
+          "correct": 1,
+          "labelled": 1,
+          "all_frames": 1,
+          "visible_correct": 1,
+          "visible": 1,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 1,
+          "above_threshold": 1,
+          "score_threshold": 0.8
+        },
+        "actions": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "call": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "unit": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "sb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "ante": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 1,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        }
+      },
+      "all_fields_annotated": 0,
+      "real_frames": 0,
+      "rechecked_frames": 1,
+      "fully_labelled": 0,
+      "full_state_correct": 0,
+      "manual_field_corrections_median": null,
+      "known_fields_corrections_median": 0,
+      "corrections_unit": "группы полей; список стеков считается одним полем",
+      "ev_loss_bb": {
+        "n": 0,
+        "denominator": 1,
+        "median": null
+      }
+    },
+    {
+      "origin": "synthetic",
+      "theme": "Qt-study-unseen",
+      "size": [
+        1280,
+        800
+      ],
+      "n": 3,
+      "fields": {
+        "role": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero": {
+          "correct": 3,
+          "labelled": 3,
+          "all_frames": 3,
+          "visible_correct": 3,
+          "visible": 3,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 3,
+          "above_threshold": 2,
+          "score_threshold": 0.8
+        },
+        "board": {
+          "correct": 3,
+          "labelled": 3,
+          "all_frames": 3,
+          "visible_correct": 2,
+          "visible": 2,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 3,
+          "above_threshold": 2,
+          "score_threshold": 0.8
+        },
+        "dealer": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "active": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_hand_mask": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "visible_card_seats": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "hero_stack": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "stacks": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bets": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "pot": {
+          "correct": 2,
+          "labelled": 3,
+          "all_frames": 3,
+          "visible_correct": 2,
+          "visible": 3,
+          "misses": 1,
+          "wrong_high_score": 0,
+          "confidence_available": 2,
+          "above_threshold": 2,
+          "score_threshold": 0.8
+        },
+        "actions": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "call": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "unit": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "sb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "bb": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        },
+        "ante": {
+          "correct": 0,
+          "labelled": 0,
+          "all_frames": 3,
+          "visible_correct": 0,
+          "visible": 0,
+          "misses": 0,
+          "wrong_high_score": 0,
+          "confidence_available": 0,
+          "above_threshold": 0,
+          "score_threshold": 0.8
+        }
+      },
+      "all_fields_annotated": 0,
+      "real_frames": 0,
+      "rechecked_frames": 3,
+      "fully_labelled": 0,
+      "full_state_correct": 0,
+      "manual_field_corrections_median": null,
+      "known_fields_corrections_median": 0,
+      "corrections_unit": "группы полей; список стеков считается одним полем",
+      "ev_loss_bb": {
+        "n": 0,
+        "denominator": 3,
+        "median": null
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "nine-reg-01",
+      "wrong": [
+        "actions",
+        "unit",
+        "sb"
+      ]
+    },
+    {
+      "id": "nine-reg-02",
+      "wrong": [
+        "actions",
+        "unit",
+        "sb"
+      ]
+    },
+    {
+      "id": "nine-reg-03",
+      "wrong": [
+        "actions",
+        "unit",
+        "sb"
+      ]
+    },
+    {
+      "id": "nine-reg-04",
+      "wrong": [
+        "actions",
+        "unit",
+        "sb"
+      ]
+    },
+    {
+      "id": "nine-reg-05",
+      "wrong": [
+        "unit",
+        "sb"
+      ]
+    },
+    {
+      "id": "nine-reg-06",
+      "wrong": [
+        "actions",
+        "unit",
+        "sb"
+      ]
+    },
+    {
+      "id": "nine-reg-07",
+      "wrong": [
+        "actions",
+        "unit",
+        "sb"
+      ]
+    },
+    {
+      "id": "synthetic-000",
+      "wrong": []
+    },
+    {
+      "id": "synthetic-001",
+      "wrong": []
+    },
+    {
+      "id": "synthetic-002",
+      "wrong": []
+    },
+    {
+      "id": "synthetic-003",
+      "wrong": []
+    },
+    {
+      "id": "synthetic-004",
+      "wrong": []
+    },
+    {
+      "id": "synthetic-005",
+      "wrong": []
+    },
+    {
+      "id": "synthetic-006",
+      "wrong": []
+    },
+    {
+      "id": "synthetic-007",
+      "wrong": [
+        "pot"
+      ]
+    }
+  ],
+  "warning": "Числа по размеченным полям не являются точностью целого состояния. Ошибка EV измеряется лишь при подтверждённых входах, одинаковом дереве и точке отсчёта; отсутствие измерения не означает нулевую потерю."
+}

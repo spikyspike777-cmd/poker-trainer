@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "sources": [
+    {
+      "id": "edubrunaldi",
+      "origin": "https://github.com/edubrunaldi/poker-bot/tree/b851aa86c73a5b1b6c586439fbc01ccecac8c0f1",
+      "client": "PokerStars",
+      "theme": "9-seat default",
+      "license": "MIT, notice in poker_coach/data/table-training-license.txt",
+      "allowed": [
+        "offline local measurement"
+      ],
+      "publish_images": false,
+      "known_images": 25,
+      "notes": "18 training originals; 7 historical check images. Session/hand identifiers unverified; not a new held-out theme."
+    },
+    {
+      "id": "pypokerbot",
+      "origin": "https://github.com/gbencke/PyPokerBot/tree/a5f085fab8d282bd55c949759a0b17d8a0cbf259/client/data",
+      "client": "PokerStars",
+      "theme": "classic four-colour",
+      "license": "no explicit redistribution grant",
+      "allowed": [
+        "aggregate provenance",
+        "local audit if you have permission"
+      ],
+      "publish_images": false,
+      "known_images": 7298,
+      "sessions": "unknown, 13 tables",
+      "notes": "Mixed observer and limit game. Not automatically confirmed NLHE."
+    },
+    {
+      "id": "nic-m",
+      "origin": "https://universe.roboflow.com/nic-m-wndgw/poker-table",
+      "license": "CC BY 4.0 as declared by nic m",
+      "known_images": 447,
+      "allowed": [
+        "catalogue evidence"
+      ],
+      "publish_images": false,
+      "notes": "Third-party object detection package. Session IDs, temporal sequences, all NLHE fields, source rights for depicted tables and privacy not verified. Do not treat image count as usable independently checked states."
+    },
+    {
+      "id": "generated",
+      "origin": "tools/vision_bench.py, deterministic Qt painting",
+      "client": "offline generated test",
+      "theme": "seeded template variants",
+      "license": "project-generated test images",
+      "allowed": [
+        "local test",
+        "aggregate report"
+      ],
+      "publish_images": false,
+      "notes": "Synthetic or transformed examples do not increase authentic counts."
+    }
+  ]
+}

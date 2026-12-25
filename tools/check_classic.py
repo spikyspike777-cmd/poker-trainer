@@ -240,6 +240,9 @@ def evaluate(work, split):
 
 
 if __name__ == "__main__":
+    if "--manifest" in sys.argv:
+        from frame_audit import main as frame_main
+        sys.exit(frame_main())
     parser = argparse.ArgumentParser()
     parser.add_argument("work", type=Path)
     parser.add_argument(

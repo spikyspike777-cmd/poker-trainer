@@ -213,4 +213,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if "--manifest" in sys.argv:
+        from frame_audit import main as frame_main
+        sys.exit(frame_main())
     main()

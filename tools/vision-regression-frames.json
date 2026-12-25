@@ -1,0 +1,913 @@
+{
+  "schema": 1,
+  "sources": "vision_sources.json",
+  "frames": [
+    {
+      "id": "nine-reg-01",
+      "source": "edubrunaldi",
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "client": "PokerStars",
+      "session": null,
+      "hand": null,
+      "table": null,
+      "frame": 1,
+      "split": "regression",
+      "used_for_training": true,
+      "theme_holdout": false,
+      "scale": null,
+      "width": 1920,
+      "height": 1080,
+      "seats": 9,
+      "rules": "NLHE",
+      "labels": "existing fixture + independent inspection of public visible fields",
+      "verified": true,
+      "independent": false,
+      "source_permission": "local MIT checks only; raw frames not republished",
+      "local_image": "images/default/full-images/stack[.]pot[.]bet[.].png",
+      "sha256": "5528c93799382094d0b4445d48435c5bea7af7f8347c3e3e51dc799562a3e52c",
+      "pixel_hash": "7591ef3e5d8131577b05cde9172b2b427fac029d173f598cc0f99027bd56e88f",
+      "truth": {
+        "role": {
+          "status": "value",
+          "value": "игрок",
+          "confidence": null
+        },
+        "hero": {
+          "status": "value",
+          "value": [
+            "5d",
+            "As"
+          ],
+          "confidence": null
+        },
+        "board": {
+          "status": "absent",
+          "value": null,
+          "confidence": null
+        },
+        "dealer": {
+          "status": "value",
+          "value": [
+            0.8015625,
+            0.4305555555555556
+          ],
+          "confidence": null
+        },
+        "active": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "visible_hand_mask": {
+          "status": "value",
+          "value": [
+            0,
+            3,
+            7
+          ],
+          "confidence": null
+        },
+        "visible_card_seats": {
+          "status": "value",
+          "value": 3,
+          "confidence": null
+        },
+        "hero_stack": {
+          "status": "value",
+          "value": 0.98,
+          "confidence": null
+        },
+        "stacks": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "bets": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "pot": {
+          "status": "value",
+          "value": 0.13,
+          "confidence": null
+        },
+        "actions": {
+          "status": "value",
+          "value": [
+            "fold",
+            "call",
+            "raise"
+          ],
+          "confidence": null
+        },
+        "call": {
+          "status": "value",
+          "value": 0.03,
+          "confidence": null
+        },
+        "unit": {
+          "status": "value",
+          "value": "USD",
+          "confidence": null
+        },
+        "bb": {
+          "status": "value",
+          "value": 0.02,
+          "confidence": null
+        },
+        "ante": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "sb": {
+          "value": 0.01,
+          "status": "value",
+          "confidence": null
+        }
+      }
+    },
+    {
+      "id": "nine-reg-02",
+      "source": "edubrunaldi",
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "client": "PokerStars",
+      "session": null,
+      "hand": null,
+      "table": null,
+      "frame": 2,
+      "split": "regression",
+      "used_for_training": true,
+      "theme_holdout": false,
+      "scale": null,
+      "width": 1920,
+      "height": 1080,
+      "seats": 9,
+      "rules": "NLHE",
+      "labels": "existing fixture + independent inspection of public visible fields",
+      "verified": true,
+      "independent": false,
+      "source_permission": "local MIT checks only; raw frames not republished",
+      "local_image": "images/default/full-images/stack[09]hand[5jdh].png",
+      "sha256": "00ebf3a7af75443970040482f006b11a65d4525d40a9b06a7e70128858d98f52",
+      "pixel_hash": "d00eda7ee048e0acb430a37a10adb8d8b7e65eccdc3ae1d536b86539d4f8bd02",
+      "truth": {
+        "role": {
+          "status": "value",
+          "value": "игрок",
+          "confidence": null
+        },
+        "hero": {
+          "status": "value",
+          "value": [
+            "5d",
+            "Jh"
+          ],
+          "confidence": null
+        },
+        "board": {
+          "status": "value",
+          "value": [
+            "Ah",
+            "Ts",
+            "6h",
+            "6d",
+            "8c"
+          ],
+          "confidence": null
+        },
+        "dealer": {
+          "status": "value",
+          "value": [
+            0.2755208333333333,
+            0.625
+          ],
+          "confidence": null
+        },
+        "active": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "visible_hand_mask": {
+          "status": "value",
+          "value": [
+            0,
+            3,
+            5,
+            6,
+            7,
+            8
+          ],
+          "confidence": null
+        },
+        "visible_card_seats": {
+          "status": "value",
+          "value": 6,
+          "confidence": null
+        },
+        "hero_stack": {
+          "status": "value",
+          "value": 9900,
+          "confidence": null
+        },
+        "stacks": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "bets": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "pot": {
+          "status": "value",
+          "value": 567,
+          "confidence": null
+        },
+        "actions": {
+          "status": "absent",
+          "value": null,
+          "confidence": null
+        },
+        "call": {
+          "status": "invisible",
+          "value": null,
+          "confidence": null
+        },
+        "unit": {
+          "status": "value",
+          "value": "play_money_chips",
+          "confidence": null
+        },
+        "bb": {
+          "status": "value",
+          "value": 100,
+          "confidence": null
+        },
+        "ante": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "sb": {
+          "value": 50,
+          "status": "value",
+          "confidence": null
+        }
+      }
+    },
+    {
+      "id": "nine-reg-03",
+      "source": "edubrunaldi",
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "client": "PokerStars",
+      "session": null,
+      "hand": null,
+      "table": null,
+      "frame": 3,
+      "split": "regression",
+      "used_for_training": true,
+      "theme_holdout": false,
+      "scale": null,
+      "width": 1920,
+      "height": 1080,
+      "seats": 9,
+      "rules": "NLHE",
+      "labels": "existing fixture + independent inspection of public visible fields",
+      "verified": true,
+      "independent": false,
+      "source_permission": "local MIT checks only; raw frames not republished",
+      "local_image": "images/default/full-images/stack[1]hand[tqs].png",
+      "sha256": "b29d65690613e5abf8ef6944faf824d9a47c79df86c90ee5d3a7d70961664d23",
+      "pixel_hash": "6687a6fec4672af21db2dc3d46320839f9aeaeefbc7a653241a6f0af0faf05e3",
+      "truth": {
+        "role": {
+          "status": "value",
+          "value": "игрок",
+          "confidence": null
+        },
+        "hero": {
+          "status": "value",
+          "value": [
+            "Qs",
+            "Td"
+          ],
+          "confidence": null
+        },
+        "board": {
+          "status": "value",
+          "value": [
+            "3h",
+            "7h",
+            "7s",
+            "Qc",
+            "4d"
+          ],
+          "confidence": null
+        },
+        "dealer": {
+          "status": "value",
+          "value": [
+            0.725,
+            0.625
+          ],
+          "confidence": null
+        },
+        "active": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "visible_hand_mask": {
+          "status": "value",
+          "value": [
+            0,
+            4
+          ],
+          "confidence": null
+        },
+        "visible_card_seats": {
+          "status": "value",
+          "value": 2,
+          "confidence": null
+        },
+        "hero_stack": {
+          "status": "value",
+          "value": 12102,
+          "confidence": null
+        },
+        "stacks": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "bets": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "pot": {
+          "status": "value",
+          "value": 850,
+          "confidence": null
+        },
+        "actions": {
+          "status": "absent",
+          "value": null,
+          "confidence": null
+        },
+        "call": {
+          "status": "invisible",
+          "value": null,
+          "confidence": null
+        },
+        "unit": {
+          "status": "value",
+          "value": "play_money_chips",
+          "confidence": null
+        },
+        "bb": {
+          "status": "value",
+          "value": 100,
+          "confidence": null
+        },
+        "ante": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "sb": {
+          "value": 50,
+          "status": "value",
+          "confidence": null
+        }
+      }
+    },
+    {
+      "id": "nine-reg-04",
+      "source": "edubrunaldi",
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "client": "PokerStars",
+      "session": null,
+      "hand": null,
+      "table": null,
+      "frame": 4,
+      "split": "regression",
+      "used_for_training": true,
+      "theme_holdout": false,
+      "scale": null,
+      "width": 1920,
+      "height": 1080,
+      "seats": 9,
+      "rules": "NLHE",
+      "labels": "existing fixture + independent inspection of public visible fields",
+      "verified": true,
+      "independent": false,
+      "source_permission": "local MIT checks only; raw frames not republished",
+      "local_image": "images/default/full-images/stack[3]bet[1].png",
+      "sha256": "543b8a1e969b82185d676463a6a290ca62a0a8c32530fb3c11b75b4b97328ce1",
+      "pixel_hash": "436dedd6fedbfe76684c5a55b27faaf8ded6f0f7562140e65ae8782a704cdaf2",
+      "truth": {
+        "role": {
+          "status": "value",
+          "value": "игрок",
+          "confidence": null
+        },
+        "hero": {
+          "status": "value",
+          "value": [
+            "7h",
+            "Js"
+          ],
+          "confidence": null
+        },
+        "board": {
+          "status": "value",
+          "value": [
+            "7s",
+            "Tc",
+            "5h"
+          ],
+          "confidence": null
+        },
+        "dealer": {
+          "status": "value",
+          "value": [
+            0.2755208333333333,
+            0.625
+          ],
+          "confidence": null
+        },
+        "active": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "visible_hand_mask": {
+          "status": "value",
+          "value": [
+            0,
+            1,
+            3,
+            4,
+            5,
+            6,
+            8
+          ],
+          "confidence": null
+        },
+        "visible_card_seats": {
+          "status": "value",
+          "value": 7,
+          "confidence": null
+        },
+        "hero_stack": {
+          "status": "value",
+          "value": 9350,
+          "confidence": null
+        },
+        "stacks": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "bets": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "pot": {
+          "status": "value",
+          "value": 1561,
+          "confidence": null
+        },
+        "actions": {
+          "status": "value",
+          "value": [
+            "fold",
+            "call",
+            "raise"
+          ],
+          "confidence": null
+        },
+        "call": {
+          "status": "value",
+          "value": 900,
+          "confidence": null
+        },
+        "unit": {
+          "status": "value",
+          "value": "play_money_chips",
+          "confidence": null
+        },
+        "bb": {
+          "status": "value",
+          "value": 100,
+          "confidence": null
+        },
+        "ante": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "sb": {
+          "value": 50,
+          "status": "value",
+          "confidence": null
+        }
+      }
+    },
+    {
+      "id": "nine-reg-05",
+      "source": "edubrunaldi",
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "client": "PokerStars",
+      "session": null,
+      "hand": null,
+      "table": null,
+      "frame": 5,
+      "split": "regression",
+      "used_for_training": true,
+      "theme_holdout": false,
+      "scale": null,
+      "width": 1920,
+      "height": 1080,
+      "seats": 9,
+      "rules": "NLHE",
+      "labels": "existing fixture + independent inspection of public visible fields",
+      "verified": true,
+      "independent": false,
+      "source_permission": "local MIT checks only; raw frames not republished",
+      "local_image": "images/default/full-images/stack[6]check.png",
+      "sha256": "1aacbc5843fa6ac8900a10ca1b74c721350c86a0009215e572705102245ffc0b",
+      "pixel_hash": "1801a3eceeab23c71248984981f47b1165c65f92c5a4a045923477eada25dd09",
+      "truth": {
+        "role": {
+          "status": "value",
+          "value": "игрок",
+          "confidence": null
+        },
+        "hero": {
+          "status": "value",
+          "value": [
+            "5c",
+            "5h"
+          ],
+          "confidence": null
+        },
+        "board": {
+          "status": "value",
+          "value": [
+            "Jd",
+            "7s",
+            "2s",
+            "As"
+          ],
+          "confidence": null
+        },
+        "dealer": {
+          "status": "value",
+          "value": [
+            0.6270833333333333,
+            0.14907407407407408
+          ],
+          "confidence": null
+        },
+        "active": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "visible_hand_mask": {
+          "status": "value",
+          "value": [
+            0,
+            2,
+            4,
+            5
+          ],
+          "confidence": null
+        },
+        "visible_card_seats": {
+          "status": "value",
+          "value": 4,
+          "confidence": null
+        },
+        "hero_stack": {
+          "status": "value",
+          "value": 9600,
+          "confidence": null
+        },
+        "stacks": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "bets": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "pot": {
+          "status": "value",
+          "value": 1559,
+          "confidence": null
+        },
+        "actions": {
+          "status": "value",
+          "value": [
+            "check",
+            "bet"
+          ],
+          "confidence": null
+        },
+        "call": {
+          "status": "value",
+          "value": 0,
+          "confidence": null
+        },
+        "unit": {
+          "status": "value",
+          "value": "play_money_chips",
+          "confidence": null
+        },
+        "bb": {
+          "status": "value",
+          "value": 100,
+          "confidence": null
+        },
+        "ante": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "sb": {
+          "value": 50,
+          "status": "value",
+          "confidence": null
+        }
+      }
+    },
+    {
+      "id": "nine-reg-06",
+      "source": "edubrunaldi",
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "client": "PokerStars",
+      "session": null,
+      "hand": null,
+      "table": null,
+      "frame": 6,
+      "split": "regression",
+      "used_for_training": true,
+      "theme_holdout": false,
+      "scale": null,
+      "width": 1920,
+      "height": 1080,
+      "seats": 9,
+      "rules": "NLHE",
+      "labels": "existing fixture + independent inspection of public visible fields",
+      "verified": true,
+      "independent": false,
+      "source_permission": "local MIT checks only; raw frames not republished",
+      "local_image": "images/default/full-images/stack[7].png",
+      "sha256": "e0440215df3142f94bc5d0167753423b69947fe739170210905c272179a055ae",
+      "pixel_hash": "2bb80cfa5ff10374519813d6a0c167cbb5effed03621caabd13e5af586bc9c80",
+      "truth": {
+        "role": {
+          "status": "value",
+          "value": "игрок",
+          "confidence": null
+        },
+        "hero": {
+          "status": "value",
+          "value": [
+            "3s",
+            "5h"
+          ],
+          "confidence": null
+        },
+        "board": {
+          "status": "absent",
+          "value": null,
+          "confidence": null
+        },
+        "dealer": {
+          "status": "value",
+          "value": [
+            0.5,
+            0.7129629629629629
+          ],
+          "confidence": null
+        },
+        "active": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "visible_hand_mask": {
+          "status": "value",
+          "value": [
+            0,
+            2,
+            4,
+            5
+          ],
+          "confidence": null
+        },
+        "visible_card_seats": {
+          "status": "value",
+          "value": 4,
+          "confidence": null
+        },
+        "hero_stack": {
+          "status": "value",
+          "value": 8700,
+          "confidence": null
+        },
+        "stacks": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "bets": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "pot": {
+          "status": "value",
+          "value": 450,
+          "confidence": null
+        },
+        "actions": {
+          "status": "absent",
+          "value": null,
+          "confidence": null
+        },
+        "call": {
+          "status": "invisible",
+          "value": null,
+          "confidence": null
+        },
+        "unit": {
+          "status": "value",
+          "value": "play_money_chips",
+          "confidence": null
+        },
+        "bb": {
+          "status": "value",
+          "value": 100,
+          "confidence": null
+        },
+        "ante": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "sb": {
+          "value": 50,
+          "status": "value",
+          "confidence": null
+        }
+      }
+    },
+    {
+      "id": "nine-reg-07",
+      "source": "edubrunaldi",
+      "origin": "real",
+      "theme": "PokerStars-9-default",
+      "client": "PokerStars",
+      "session": null,
+      "hand": null,
+      "table": null,
+      "frame": 7,
+      "split": "regression",
+      "used_for_training": true,
+      "theme_holdout": false,
+      "scale": null,
+      "width": 1920,
+      "height": 1080,
+      "seats": 9,
+      "rules": "NLHE",
+      "labels": "existing fixture + independent inspection of public visible fields",
+      "verified": true,
+      "independent": false,
+      "source_permission": "local MIT checks only; raw frames not republished",
+      "local_image": "images/newAlbum/game16.png",
+      "sha256": "283aa7550f3272bc09bc95b89cee2d424656614372590400adf720fdd3ccada5",
+      "pixel_hash": "483b3199ee453fb1d2a8dff283a42cfaca86195d1080d108091e0aee634945cb",
+      "truth": {
+        "role": {
+          "status": "value",
+          "value": "игрок",
+          "confidence": null
+        },
+        "hero": {
+          "status": "value",
+          "value": [
+            "3h",
+            "Qc"
+          ],
+          "confidence": null
+        },
+        "board": {
+          "status": "absent",
+          "value": null,
+          "confidence": null
+        },
+        "dealer": {
+          "status": "value",
+          "value": [
+            0.3723958333333333,
+            0.14907407407407408
+          ],
+          "confidence": null
+        },
+        "active": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "visible_hand_mask": {
+          "status": "value",
+          "value": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "confidence": null
+        },
+        "visible_card_seats": {
+          "status": "value",
+          "value": 9,
+          "confidence": null
+        },
+        "hero_stack": {
+          "status": "value",
+          "value": 0.98,
+          "confidence": null
+        },
+        "stacks": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "bets": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "pot": {
+          "status": "value",
+          "value": 0.03,
+          "confidence": null
+        },
+        "actions": {
+          "status": "absent",
+          "value": null,
+          "confidence": null
+        },
+        "call": {
+          "status": "invisible",
+          "value": null,
+          "confidence": null
+        },
+        "unit": {
+          "status": "value",
+          "value": "USD",
+          "confidence": null
+        },
+        "bb": {
+          "status": "value",
+          "value": 0.02,
+          "confidence": null
+        },
+        "ante": {
+          "status": "unlabelled",
+          "value": null,
+          "confidence": null
+        },
+        "sb": {
+          "value": 0.01,
+          "status": "value",
+          "confidence": null
+        }
+      }
+    }
+  ]
+}

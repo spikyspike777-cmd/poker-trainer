@@ -60,6 +60,9 @@ def main(folder, resized=False):
 
 if __name__ == "__main__":
     import argparse
+    if "--manifest" in sys.argv:
+        from frame_audit import main as frame_main
+        sys.exit(frame_main())
 
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
