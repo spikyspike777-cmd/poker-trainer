@@ -94,9 +94,19 @@
           "confidence": null
         },
         "bets": {
-          "status": "unlabelled",
-          "value": null,
-          "confidence": null
+          "status": "value",
+          "confidence": null,
+          "value": [
+            0.02,
+            null,
+            null,
+            0.05,
+            null,
+            null,
+            null,
+            0.05,
+            0.01
+          ]
         },
         "pot": {
           "status": "value",
@@ -137,7 +147,33 @@
           "status": "value",
           "confidence": null
         }
-      }
+      },
+      "annotation_status_by_seat": {
+        "bets": [
+          "value",
+          "absent",
+          "absent",
+          "value",
+          "absent",
+          "absent",
+          "absent",
+          "value",
+          "value"
+        ],
+        "stacks": [
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value"
+        ]
+      },
+      "pot_semantics": "includes_current_bets",
+      "collected_prior": 0
     },
     {
       "id": "nine-reg-02",
@@ -240,9 +276,19 @@
           "confidence": null
         },
         "bets": {
-          "status": "unlabelled",
-          "value": null,
-          "confidence": null
+          "status": "value",
+          "confidence": null,
+          "value": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
         },
         "pot": {
           "status": "value",
@@ -279,7 +325,33 @@
           "status": "value",
           "confidence": null
         }
-      }
+      },
+      "annotation_status_by_seat": {
+        "bets": [
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent"
+        ],
+        "stacks": [
+          "value",
+          "value",
+          "invisible",
+          "value",
+          "invisible",
+          "value",
+          "value",
+          "value",
+          "value"
+        ]
+      },
+      "pot_semantics": "includes_current_bets",
+      "collected_prior": 567
     },
     {
       "id": "nine-reg-03",
@@ -378,9 +450,19 @@
           "confidence": null
         },
         "bets": {
-          "status": "unlabelled",
-          "value": null,
-          "confidence": null
+          "status": "value",
+          "confidence": null,
+          "value": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
         },
         "pot": {
           "status": "value",
@@ -417,7 +499,33 @@
           "status": "value",
           "confidence": null
         }
-      }
+      },
+      "annotation_status_by_seat": {
+        "bets": [
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent"
+        ],
+        "stacks": [
+          "value",
+          "value",
+          "invisible",
+          "invisible",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value"
+        ]
+      },
+      "pot_semantics": "includes_current_bets",
+      "collected_prior": 850
     },
     {
       "id": "nine-reg-04",
@@ -519,9 +627,19 @@
           "confidence": null
         },
         "bets": {
-          "status": "unlabelled",
-          "value": null,
-          "confidence": null
+          "status": "value",
+          "confidence": null,
+          "value": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            900
+          ]
         },
         "pot": {
           "status": "value",
@@ -562,7 +680,33 @@
           "status": "value",
           "confidence": null
         }
-      }
+      },
+      "annotation_status_by_seat": {
+        "bets": [
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "value"
+        ],
+        "stacks": [
+          "value",
+          "value",
+          "invisible",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value"
+        ]
+      },
+      "pot_semantics": "includes_current_bets",
+      "collected_prior": 661
     },
     {
       "id": "nine-reg-05",
@@ -662,9 +806,19 @@
           "confidence": null
         },
         "bets": {
-          "status": "unlabelled",
-          "value": null,
-          "confidence": null
+          "status": "value",
+          "confidence": null,
+          "value": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null
+          ]
         },
         "pot": {
           "status": "value",
@@ -704,7 +858,33 @@
           "status": "value",
           "confidence": null
         }
-      }
+      },
+      "annotation_status_by_seat": {
+        "bets": [
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent"
+        ],
+        "stacks": [
+          "value",
+          "invisible",
+          "value",
+          "invisible",
+          "value",
+          "value",
+          "value",
+          "invisible",
+          "value"
+        ]
+      },
+      "pot_semantics": "includes_current_bets",
+      "collected_prior": 1559
     },
     {
       "id": "nine-reg-06",
@@ -799,9 +979,19 @@
           "confidence": null
         },
         "bets": {
-          "status": "unlabelled",
-          "value": null,
-          "confidence": null
+          "status": "value",
+          "confidence": null,
+          "value": [
+            200,
+            null,
+            50,
+            null,
+            100,
+            100,
+            null,
+            null,
+            null
+          ]
         },
         "pot": {
           "status": "value",
@@ -838,7 +1028,33 @@
           "status": "value",
           "confidence": null
         }
-      }
+      },
+      "annotation_status_by_seat": {
+        "bets": [
+          "value",
+          "absent",
+          "value",
+          "absent",
+          "value",
+          "value",
+          "absent",
+          "absent",
+          "absent"
+        ],
+        "stacks": [
+          "value",
+          "invisible",
+          "value",
+          "invisible",
+          "value",
+          "value",
+          "value",
+          "invisible",
+          "value"
+        ]
+      },
+      "pot_semantics": "includes_current_bets",
+      "collected_prior": 0
     },
     {
       "id": "nine-reg-07",
@@ -938,9 +1154,19 @@
           "confidence": null
         },
         "bets": {
-          "status": "unlabelled",
-          "value": null,
-          "confidence": null
+          "status": "value",
+          "confidence": null,
+          "value": [
+            null,
+            null,
+            null,
+            null,
+            null,
+            0.01,
+            0.02,
+            null,
+            null
+          ]
         },
         "pot": {
           "status": "value",
@@ -977,7 +1203,33 @@
           "status": "value",
           "confidence": null
         }
-      }
+      },
+      "annotation_status_by_seat": {
+        "bets": [
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "absent",
+          "value",
+          "value",
+          "absent",
+          "absent"
+        ],
+        "stacks": [
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value",
+          "value"
+        ]
+      },
+      "pot_semantics": "includes_current_bets",
+      "collected_prior": 0
     }
   ]
 }
