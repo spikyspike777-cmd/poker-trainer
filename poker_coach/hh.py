@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -219,8 +220,8 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
     ru = {"folds": "фолд", "checks": "чек", "calls": f"колл {amount:g} bb",
           "bets": f"бет {amount:g} bb", "raises": f"рейз до {to:g} bb"}[verb]
     d = DecisionReview(street, ru, kind)
-    d.played_total = (to if verb == "raises" else amount if verb == "bets" else
-                      inv[hero] + amount if verb == "calls" else inv[hero])
+    d.played_total = round(to if verb == "raises" else amount if verb == "bets" else
+                      inv[hero] + amount if verb == "calls" else inv[hero],8)
     others = sorted((p for p in active if p != hero), key=lambda p: (-inv[p],p))
     n = len(pre_raises)
     line = villain = None
@@ -319,11 +320,54 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
     return d
 
 
+class PokerStarsAdapter:
+    """Единственный проверенный формат. Повреждённая рука не меняет статистику."""
+    header=re.compile(r"(?m)^(?=PokerStars (?:Hand|Game|Zoom Hand) #)")
+    key=re.compile(r"^PokerStars (?:Hand|Game|Zoom Hand) #(\d+)")
+    def parse(self,text,profiles,calculation,state_only=False):
+        first=text.splitlines()[0];mid=self.key.match(first)
+        if not mid or not re.search(r"Hold.em No Limit|No Limit Hold.em",first,re.I):raise ValueError("неподдержанный заголовок; нужен PokerStars No Limit Hold’em")
+        seated=set(re.findall(r"(?m)^Seat \d+: (.+?) \(",text.split("*** HOLE CARDS")[0]))
+        for i,line in enumerate(text.split("*** SUMMARY")[0].splitlines(),1):
+            who,sep,message=line.partition(": ")
+            if not sep or who not in seated:continue
+            if re.fullmatch(r"(?:folds|checks|(?:calls|bets) "+_MONEY+r"|raises "+_MONEY+r" to "+_MONEY+r")(?: and is all-in)?",message):continue
+            if re.match(r"^(posts (?:small blind|big blind|the ante|small & big blinds) |shows \[|mucks hand|doesn.t show hand|has timed out|is sitting out|said[, :])",message):continue
+            raise ValueError(f"строка {i}: неподдержанное действие «{message[:100]}»")
+        result=parse_hand(text,profiles,calculation,state_only=state_only)
+        if result is None:raise ValueError("не найдены блайнды, стол, место героя или две закрытые карты")
+        return result
+
+class ReviewImport:
+    def __init__(self):
+        self.texts={};self.hands=[];self.issues=[];self.duplicates=0
+    def add(self,text,calculation=Calculation(),*,state_only=False):
+        adapter=PokerStarsAdapter();dirty=False;self.issues=[];self.duplicates=0
+        for chunk in filter(None,(s.strip() for s in adapter.header.split(text))):
+            m=adapter.key.match(chunk)
+            if not m:
+                self.issues.append((None,"неподдержанный формат или блок перед заголовком"));continue
+            hid=m.group(1)
+            if hid in self.texts and self.texts[hid]==chunk:self.duplicates+=1;continue
+            if hid in self.texts:
+                self.issues.append((hid,"уже импортирован другой текст с этим ID"));continue
+            try:adapter.parse(chunk,{},calculation,True)
+            except (ValueError,TypeError,IndexError,KeyError,AttributeError,ZeroDivisionError) as e:
+                self.issues.append((hid,str(e)));continue
+            self.texts[hid]=chunk;dirty=True
+        if not dirty:return self.hands
+        profiles={};self.hands=[]
+        def order(pair):
+            hid,chunk=pair;t=re.search(r"\d{4}/\d\d?/\d\d? \d\d?:\d\d:\d\d",chunk.splitlines()[0])
+            return (tuple(map(int,re.findall(r'\d+',t.group(0)))) if t else (),int(hid))
+        for hid,chunk in sorted(self.texts.items(), key=order):
+            dated=bool(order((hid,chunk))[0]);tentative=deepcopy(profiles) if dated else {}
+            try:h=adapter.parse(chunk,tentative,calculation,state_only)
+            except (ValueError,TypeError,IndexError,KeyError,AttributeError,ZeroDivisionError) as e:
+                self.issues.append((hid,str(e)));continue
+            self.hands.append(h)
+            if dated:profiles=tentative
+        return self.hands
+
 def review_session(text: str, calculation: Calculation = Calculation()) -> list[HandReview]:
-    out = []
-    profiles: dict[str, PlayerStats] = {}        # профиль копится по ходу сессии: только прошлые раздачи
-    for chunk in split_hands(text):
-        h = parse_hand(chunk, profiles, calculation)
-        if h is not None:
-            out.append(h)
-    return out
+    return ReviewImport().add(text,calculation)

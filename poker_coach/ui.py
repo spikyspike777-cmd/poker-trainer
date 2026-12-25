@@ -1986,10 +1986,12 @@ class SessionTab(QWidget):
         self.calculation = Calculation()
         self.items: list = []
         self.hands: list = []
+        from .hh import ReviewImport
+        self.archive=ReviewImport()
         self.loaded = False
         root = page(self)
         head, self.summary = page_header("Разбор сессии", "Загрузите hand history PokerStars — файл или текст из буфера")
-        for text, fn, name in (("Пример", self.load_sample, "plain"), ("Вставить", self.paste, ""),
+        for text, fn, name in (("Упражнения",self.exercises,"plain"),("Пример", self.load_sample, "plain"), ("Вставить", self.paste, ""),
                                ("Открыть файл…", self.open_file, "primary")):
             b = QPushButton(text)
             b.setObjectName(name)
@@ -2056,9 +2058,21 @@ class SessionTab(QWidget):
         self.load_text(self.SAMPLE.read_text(encoding="utf-8"))
 
     def load_text(self, text: str) -> None:
-        self.hands = review_session(text, self.calculation)
+        self.hands = self.archive.add(text,self.calculation)
         self.loaded = True
         self.fill()
+        notice='; '.join(f'№{i or "?"}: {why}' for i,why in self.archive.issues)
+        if self.archive.duplicates:notice+=f' · уже импортировано: {self.archive.duplicates}'
+        if notice:self.summary.setText(self.summary.text()+'\n'+notice)
+
+    def exercises(self):
+        from .training_review import imported
+        from .training_ui import Report
+        def visit(r):
+            self.only_errors.setChecked(False)
+            for i,(h,d) in enumerate(self.items):
+                if h.hand_id==r.hand_id and h.decisions[r.step] is d:self.list.setCurrentRow(i);break
+        Report(self,imported(self.hands),visit).exec()
 
     def fill(self) -> None:
         pal = current()

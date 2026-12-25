@@ -43,7 +43,7 @@ def revise(journal,hand,frame,amount):
                 if j==idx:event['corrected']=True
         elif orig['pot']!=before['pot'] and orig['board']==before['board']:
             raise ValueError("Между действиями банк был исправлен вручную; для этого кадра нужна отдельная сверка.")
-        for k in ('line','tournament','payouts','ante','pins','hero','villain','blind'):
+        for k in ('line','tournament','payouts','ante','other_stacks','assumed_count','assumed_stack','bounty_model','immediate_fraction','pins','hero','villain','blind'):
             if before.get(k)!=orig.get(k):result[k]=deepcopy(orig[k])
         for a,b,out in zip(before['seats'],orig['seats'],result['seats']):
             for k in ('name','pos','bounty','show','seat_id'):

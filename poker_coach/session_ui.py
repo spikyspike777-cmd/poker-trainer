@@ -1308,6 +1308,13 @@ class LiveSession(QWidget):
         d.resize(750, 530)
         report = QTextBrowser()
         l.addWidget(report)
+        def exercises():
+            from .training_review import journal
+            from .training_ui import Report
+            def jump(r):
+                d.accept();j,step=r.locator;self.hands.setCurrentIndex(j);self.steps.setCurrentRow(step)
+            Report(d,journal(self.store,self.gid),jump).exec()
+        l.addWidget(button('Фильтры и личные упражнения',exercises,'plain'))
         pending = []
         report.setOpenLinks(False)
 

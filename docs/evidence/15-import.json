@@ -1,0 +1,34 @@
+{
+  "hands": 3,
+  "decisions": 8,
+  "duplicates": 3,
+  "blind": {
+    "hand": "250000000001",
+    "step": 2,
+    "street": "flop",
+    "position": "BTN",
+    "hero": [
+      "Ah",
+      "Qh"
+    ],
+    "board": [
+      "Kh",
+      "7h",
+      "2c"
+    ],
+    "pot": 5.5,
+    "stack": 97.5,
+    "to_call": 0.0,
+    "history": [
+      [
+        "flop",
+        "villain",
+        "check"
+      ]
+    ],
+    "amounts": [
+      0.0
+    ],
+    "preflop": "BTN/2.5bb/BB/call"
+  }
+}

@@ -1,0 +1,82 @@
+"""Единая неизменяемая карточка *до* решения. Здесь нет исхода/карт следующих улиц."""
+from dataclasses import dataclass
+from collections import Counter,defaultdict
+import json
+from .state import GameState
+from . import session_profile
+from .betting import from_state
+
+@dataclass
+class Decision:
+    source:str
+    hand_id:str
+    step:int
+    state:GameState|None
+    street:str
+    kind:str
+    total:float|None
+    alternatives:tuple=()
+    unit:str='BB'
+    measured:float|None=None
+    reason:str=''
+    locator:tuple=()
+    @property
+    def key(self):return f'{self.source}:{self.hand_id}:{self.step}'
+    def filters(self):
+        s=self.state
+        if s is None:return ('?',self.street,'?','?','?')
+        depth=s.stack+(s.hero_invested or 0)
+        return (s.hero_pos,self.street,'≤20' if depth<=20 else '21–60' if depth<=60 else '>60','≤10' if s.pot<=10 else '10–40' if s.pot<=40 else '>40','несколько соперников' if s.extra_villains else 'ответ на ставку' if s.to_call else 'без ставки')
+    def prompt(self):
+        if self.state is None:raise ValueError('Нет проверенного состояния перед ходом.')
+        s=self.state
+        return dict(hand=self.hand_id,step=self.step+1,street=self.street,position=s.hero_pos,hero=list(s.hero_cards),board=list(s.board),pot=s.pot,stack=s.stack,to_call=s.to_call,history=list(s.history),amounts=list(s.history_amounts),preflop=s.preflop_actions)
+    def grade(self,kind,to=None):
+        b=from_state(self.state)
+        if kind in ('bet','raise'):
+            if kind!=('raise' if b.high else 'bet') or to is None or not b.legal(to):raise ValueError('Недопустимый размер ставки/рейза.')
+        elif kind not in (('fold','call') if b.due else ('check',)):raise ValueError('Такой ход сейчас недоступен.')
+        target=to if kind in ('bet','raise') else b.paid+(b.due if kind=='call' else 0)
+        return session_profile.loss(self.alternatives,dict(kind=kind,to=target))
+    def packed(self):
+        return dict(source=self.source,hand_id=self.hand_id,step=self.step,state=self.state.model_dump(mode='json') if self.state else None,street=self.street,kind=self.kind,total=self.total,alternatives=self.alternatives,unit=self.unit,measured=self.measured,reason=self.reason)
+    @classmethod
+    def unpack(cls,row):return cls(**{**row,'state':GameState.model_validate(row['state']) if row.get('state') else None})
+
+def imported(hands):
+    return [Decision('PokerStars',h.hand_id,i,d.state,d.street,'bet' if d.actual.startswith('бет ') else d.kind,d.played_total,tuple(d.advice.all_actions if d.advice else ()),d.ev_unit or 'BB',d.ev_loss,d.loss_reason or d.note,(h.hand_id,i)) for h in hands for i,d in enumerate(h.decisions)]
+
+def journal(store,game):
+    from . import session
+    out=[]
+    for j,h in enumerate(store.hands(game)):
+        frames=store.frames(h['id'])
+        for idx,(left,right) in enumerate(zip(frames,frames[1:])):
+            old=store.get(left['id']);new=store.get(right['id'])
+            if new.get('replay') or old.get('replay') or new.get('practice') or right['caption'].startswith('История ·'):continue
+            prior=old['events'];events=new['events']
+            if events[:len(prior)]!=prior:continue
+            added=[e for e in events[len(prior):] if e['kind'] not in ('blind','refund')]
+            if len(added)!=1:continue
+            e=added[0]
+            if e['i']!=old['hero'] or e.get('backfill'):continue
+            rec=json.loads(left['report'] or '{}');reason=''
+            try:s=GameState.model_validate(rec['solve_state']) if rec.get('solve_state') else session.state(old)
+            except (ValueError,TypeError,KeyError) as err:s=None;reason=str(err)
+            alts=tuple(rec.get('actions',()));loss=session_profile.loss(alts,e)
+            if loss is None:reason=reason or rec.get('ev_review',{}).get('reason') or 'сыгранный ход не оценён'
+            unit=rec.get('analysis',{}).get('ev_unit') or ('единицы призовых выплат' if rec.get('unit')=='приз.' else 'турнирные BB' if old.get('tournament') else 'BB')
+            out.append(Decision('Журнал',str(h['id']),left['id'],s,e['street'],e['kind'],e.get('to'),alts,unit,loss,reason,(j,idx)))
+    return out
+
+def select(rows,filters=(),repeated=False):
+    unique=list({r.key:r for r in rows}.values())
+    def family(r):return (r.filters()[0],r.street,r.kind,r.filters()[-1],r.unit)
+    counts=Counter(family(r) for r in unique if r.measured is not None and r.measured>1e-6)
+    return [r for r in unique if all(not wanted or wanted==seen for wanted,seen in zip(filters,r.filters())) and (not repeated or r.measured is not None and r.measured>1e-6 and counts[family(r)]>=2)]
+
+def summary(rows):
+    by=defaultdict(list)
+    for r in rows:
+        if r.measured is not None:by[r.unit].append(r.measured)
+    return dict(total=len(rows),rated=sum(map(len,by.values())),loss={u:sum(v) for u,v in by.items()})
