@@ -1,0 +1,52 @@
+name: Проверка солвера
+on:
+  push:
+    branches: [main]
+    paths:
+      - "poker_coach/**"
+      - "solver_rs/**"
+      - "tools/ref_compare/**"
+      - "tools/solver_suite.py"
+      - "tools/baselines/**"
+      - ".github/workflows/solver-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      PYTHONPATH: .
+      RAYON_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Подготовка
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0
+          python -m pip install -r requirements.txt maturin pytest pillow
+          maturin build --release --locked -m solver_rs/Cargo.toml -o wheels -i python
+          python -m pip install --no-index --find-links wheels solver_rs
+          cargo build --release --locked --manifest-path tools/ref_compare/Cargo.toml
+      - name: Тесты движка
+        run: python -m pytest -q tests/test_solver_revision7.py tests/test_solver_next.py tests/test_calculation.py tests/test_solver.py tests/test_contest.py
+      - name: Сверка на 3000 позициях
+        run: python tools/solver_suite.py --cache "$RUNNER_TEMP/reference" --baseline tools/baselines/fixed.json --report fixed.json
+      - name: Сверка флопов с продолжением торговли
+        run: python tools/solver_suite.py --cache "$RUNNER_TEMP/reference" --streets 3 --live --count 12 --baseline tools/baselines/continuations.json --report continuations.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: solver-metrics
+          path: |
+            fixed.json
+            continuations.json
