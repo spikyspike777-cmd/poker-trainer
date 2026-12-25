@@ -54,6 +54,17 @@ def test_following_coach_always_matches():
             assert g.last.matched
 
 
+def test_multiway_public_ledger_survives_transition_to_flop():
+    game=Game(n_players=3,rng=random.Random(222))
+    game._deal()
+    while game.pending:
+        actor=game.pending[0]
+        due=max(p.inv for p in game.players)-game.players[actor].inv
+        game._apply(actor,"call" if due else "check",0)
+    game._end_round()
+    state=game.state(game.pending[0])
+    assert len(state.board)==3 and len(state.contest.players)==3
+
 def test_positions_rotate_and_blinds_posted():
     g = Game(n_players=6, rng=random.Random(1))
     seen = set()

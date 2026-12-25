@@ -1,0 +1,10 @@
+{
+  "weights": {
+    "table_yolo.npz": "4f293a9096b90887",
+    "table_glyphs.npz": "f31a4fb9ca6c096e",
+    "classic_detector.npz": "c1ab2df679b857b8",
+    "classic_cards.npz": "4b2f2a801c1f1ec9",
+    "classic_pot.npz": "25b9ae17facf7ad3"
+  },
+  "обучение": "Без замены весов. Исправлена обработка единиц, мест, банков и кнопок. Имеющиеся семь кадров не разделены по независимым темам."
+}

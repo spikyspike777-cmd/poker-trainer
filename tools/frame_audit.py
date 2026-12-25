@@ -56,6 +56,7 @@ def metrics(rows):
     results={}
     for f in FIELDS:
         all_den=len(rows);labeled=nonempty=n_ok=ok_visible=miss=confwrong=scored=high=0
+        bins=defaultdict(list)
         for r in rows:
             t=complete(r["truth"])[f];p=r["pred"].get(f,obs())
             if t["status"]=="unlabelled":continue
@@ -64,9 +65,10 @@ def metrics(rows):
                 nonempty+=1;ok_visible+=match;miss+=p["status"]!="value"
             if p.get("confidence") is not None:
                 scored+=1
+                c=float(p["confidence"]);bins["<0.8" if c<.8 else "0.8–0.95" if c<.95 else "≥0.95"].append((c,int(match)))
                 if p["confidence"]>=.8:high+=1;confwrong+=not match
         results[f]=dict(correct=n_ok,labelled=labeled,all_frames=all_den,visible_correct=ok_visible,visible=nonempty,misses=miss,
-                        wrong_high_score=confwrong,confidence_available=scored,above_threshold=high,score_threshold=.8)
+                        wrong_high_score=confwrong,confidence_available=scored,above_threshold=high,score_threshold=.8,score_bins={k:dict(n=len(v),mean_score=statistics.mean(i[0] for i in v),observed_accuracy=statistics.mean(i[1] for i in v)) for k,v in bins.items()})
     numeric_seats={}
     for f in ("stacks","bets"):
         correct=den=missing=unknown=unknown_as_zero=0
@@ -106,11 +108,15 @@ def reading(r,w,h):
     def seat_values(func):
         return [func(s) for s in order] if order else None
     confidence=min((x.score for x in r.cards),default=None)
-    return dict(role=obs(role),hero=obs(sorted(r.hero) if r.hero else None,confidence=confidence),board=obs(r.board,"value" if r.board else "absent",confidence),
+    result=dict(role=obs(role),hero=obs(sorted(r.hero) if r.hero else None,confidence=confidence),board=obs(r.board,"value" if r.board else "absent",confidence),
                 dealer=obs([d[0].x/w,d[0].y/h] if len(d)==1 else None),active=obs(seat_values(lambda s:s.active)),
                 visible_hand_mask=obs([i for i,s in enumerate(order) if s.active] if order else None),visible_card_seats=obs(len([s for s in order if s.active]) if order else None),hero_stack=obs(r.stack),
                 stacks=obs(seat_values(lambda s:s.stack)),bets=obs(seat_values(lambda s:s.bet)),pot=obs(r.pot,confidence=r.pot_score or None),
-                actions=obs(sorted(r.actions) if r.actions else None),call=obs(r.to_call),unit=obs(getattr(r,"unit",None)),sb=obs(getattr(r,"small_blind",None)),bb=obs(r.blind),ante=obs(r.ante))
+                actions=obs(sorted(r.actions)) if r.actions else obs(status="absent" if getattr(r,"controls_seen",False) else "invisible"),call=obs(r.to_call),unit=obs(getattr(r,"unit",None)),sb=obs(getattr(r,"small_blind",None)),bb=obs(r.blind),ante=obs(r.ante))
+    for key in ('unit','bb','sb','pot','hero_stack','call','ante'):
+        raw=[e['score'] for e in r.field_evidence.get(key,[]) if e['value']==result[key].get('value') and e.get('score') is not None]
+        if raw:result[key]['confidence']=min(raw)
+    return result
 def summarize(rows):
     validate(rows);dedup=[];removed=[];parents={}
     def root(x):

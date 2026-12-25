@@ -91,6 +91,8 @@ def layout_scale(players, pot):
     return float(scale)
 
 
+PROFILE_TAG="classic-observer-v1"
+
 def analyze(rgb):
     from .table_reader import Seat, set_positions
 

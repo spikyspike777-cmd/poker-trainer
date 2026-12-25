@@ -276,8 +276,9 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         else:
             obj[k] = value
 
+    native_unit=1. if getattr(r,"unit",None)=="BB" else blind
     def bb(v):
-        return None if v is None else round(v / blind, 6)
+        return None if v is None else round(v / native_unit, 6)
 
     t["blind"] = blind
     if r.hero and t["cards"] and set(r.hero) != set(t["cards"]) and "cards" not in t["pins"] and not unpin:
@@ -322,9 +323,13 @@ def merge(old, r, blind, *, replace=False, unpin=False):
             if not dst["active"]:
                 notes.append(f"{title(t, i)} · на снимке не видно карт. Проверьте фолд")
     put(t["seats"][t["hero"]], "stack", bb(r.stack), f"{t['hero']}.")
-    put(t, "pot", bb(r.pot))
+    pot=r.pot
+    if pot is not None and r.pot_includes_bets is False:
+        pot=pot+sum(s.bet or 0 for s in seats)
+    put(t, 'pot', bb(pot))
     due = max(s["bet"] for s in t["seats"]) - t["seats"][t["hero"]]["bet"]
-    put(t, "call", bb(r.to_call) if r.to_call is not None else due if seats else None)
+    all_bets=bool(seats) and all(src.bet is not None for i,src in enumerate(seats) if t['seats'][i]['active'])
+    put(t, "call", bb(r.to_call) if r.to_call is not None else due if all_bets else None)
     if not seats:
         for key, pos in (("hero", r.hero_pos), ("villain", r.villain_pos)):
             if pos:
@@ -342,6 +347,21 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         names.add(seat["name"])
     t["seen"] = True
     t["known_stacks"] = [i for i,src in enumerate(seats) if src.stack is not None or (i==t["hero"] and r.stack is not None)]
+    same_money=bool(old['seen'] and old['board']==t['board'] and r.pot is not None and abs(old['pot']-t['pot'])<1e-6)
+    verified=set(t['known_stacks'])
+    if r.stack is not None:verified.add(t['hero'])
+    if same_money:verified.update(old.get('known_stacks',[]))
+    if old['events'] and not old['seen']:verified.update(range(len(t['seats'])))
+    verified.update(i for i in range(len(t['seats'])) if f'{i}.stack' in t['pins'])
+    t['known_stacks']=sorted(verified)
+    unresolved=[f'{i}.stack' for i,p in enumerate(t['seats']) if p['active'] and i not in verified]
+    if r.to_call is None and not all_bets and 'call' not in t['pins']:unresolved.append('call')
+    if r.pot is None and 'pot' not in t['pins']:unresolved.append('pot')
+    if not anchored and not old['seen'] and not old['events']:unresolved.append('hero')
+    if not old['seen'] and not old['events'] and not (seats and all(s.position for s in seats)):
+        unresolved.append('dealer')
+    t['ocr_unresolved']=unresolved
+    if unresolved:notes.append('До разбора уточните: '+', '.join(unresolved)+'. Неизвестные значения не подтверждены.')
     inferred = None
     if (
         old["seen"]
@@ -525,6 +545,8 @@ def contest(t, order):
 
 
 def state(t, history=True):
+    unknown=[k for k in t.get('ocr_unresolved',[]) if k not in t.get('pins',[])]
+    if unknown:raise ValueError('Неполный снимок. Подтвердите в редакторе стола неизвестные поля: '+', '.join(unknown))
     h, v = t["hero"], t["villain"]
     hero, opp = t["seats"][h], t["seats"][v]
     if h == v or not hero["active"] or not opp["active"]:

@@ -216,7 +216,6 @@ class Game:
                                            complete=b.complete, opponent=b.opponent), calculation=self.calculation, hero_cards=p.cards, board=self.board, hero_pos=pos, pot=max(self.pot, to_call + 0.1),
                       to_call=to_call, stack=p.stack)
         if self.street == "preflop":
-            from .state import Contest, TablePlayer
             order=[i,*[j for j in self.alive() if j!=i],*[j for j,x in enumerate(self.players) if x.folded]]
             if len(self.alive())>=2:
                 common['preflop_table']=Contest(players=[TablePlayer(name=f'Место {j+1}',pos=display_pos(self.players[j].pos,self.n),

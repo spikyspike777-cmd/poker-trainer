@@ -384,7 +384,7 @@ class ScreenshotDialog(QDialog):
         lay.setContentsMargins(10, 8, 10, 8)
         lay.setSpacing(9)
         lay.addWidget(label("Проверьте, что распознано", "section"))
-        lay.addWidget(label("Для сумм в BB оставьте блайнд 1. Пустой стек означает 100 BB, пустой колл — 0.",
+        lay.addWidget(label("Для сумм в BB оставьте блайнд 1. Неизвестный стек и цена колла остаются пустыми. Для подтверждённого чека укажите 0.",
                             "caption", wrap=True))
         side.addWidget(label("Стол", "section"))
         self.details = label("", "caption", wrap=True)
@@ -396,15 +396,11 @@ class ScreenshotDialog(QDialog):
             ("Моя позиция", self.hero_pos, reading.hero_pos, "hero_pos"),
             ("Оппонент", self.vil_pos, reading.villain_pos, "vil_pos"),
         ):
-            combo.addItems(POSITIONS)
-            fallback = getattr(parent, attr, None)
-            combo.setCurrentText(self.position(value) if value else fallback.currentText() if fallback else
-                                 ("BTN" if attr == "hero_pos" else "BB"))
+            combo.addItem("Уточните позицию");combo.addItems(POSITIONS)
+            if value:combo.setCurrentText(self.position(value))
             side.addWidget(label(title, "fieldLabel"))
             side.addWidget(combo)
-        if not reading.villain_pos and self.hero_pos.currentText() == self.vil_pos.currentText():
-            self.vil_pos.setCurrentText("BTN" if self.hero_pos.currentText() == "BB" else "BB")
-        side.addWidget(label("Проверьте позиции. Неизвестные берутся из формы. Для расчёта UTG+1, UTG+2 и LJ "
+        side.addWidget(label("Укажите неизвестные позиции явно. Для расчёта UTG+1, UTG+2 и LJ "
                              "приближены к UTG. Разбор учитывает одного оппонента.", "caption", wrap=True))
         side.addStretch()
         self.show_table()
@@ -442,20 +438,27 @@ class ScreenshotDialog(QDialog):
         fields = QHBoxLayout()
         self.stack, self.call, self.blind = NumberField(maximum=1e9), NumberField(maximum=1e9), NumberField(1, 1e9)
         for title, field, value in (("Стек", self.stack, reading.stack), ("Колл", self.call, reading.to_call),
-                                    ("1 BB", self.blind, reading.blind or 1)):
+                                    ("1 BB", self.blind, reading.raw_blind or reading.blind)):
             field.setText("" if value is None else f"{value:g}")
             fields.addWidget(label(title, "fieldLabel"))
             fields.addWidget(field)
         lay.addLayout(fields)
+        self.units=QComboBox();self.units.addItem("Уточните единицы",None)
+        for k in ("BB","chips","play_money_chips","USD","EUR","GBP","RUB"):self.units.addItem({"chips":"Фишки","play_money_chips":"Игровые фишки"}.get(k,k),k)
+        self.units.setCurrentIndex(max(0,self.units.findData(reading.unit)));side.addWidget(self.units)
+        self.pot_mode=QComboBox();self.pot_mode.addItem("Уточните, входят ли ставки в банк",None);self.pot_mode.addItem("Банк уже включает ставки",True);self.pot_mode.addItem("Только собранная часть банка",False)
+        self.pot_mode.setCurrentIndex(0 if reading.pot_includes_bets is None else 1 if reading.pot_includes_bets else 2);side.addWidget(self.pot_mode)
+        self.corrected=False
         if len(reading.pairs) > 1 or (reading.observer and reading.pairs):
             choice = QComboBox()
-            if reading.observer:
+            if reading.observer or len(reading.pairs)>1:
+                reading.hero=[];self.hand_row.set_cards([])
                 choice.addItem("Выберите руку для разбора")
             choice.addItems(["Моя рука · " + " ".join(cards) for cards in reading.pairs])
             def select_hand(index):
                 from . import vision
                 from .table_reader import select_hand as choose
-                index -= int(reading.observer)
+                index -= 1
                 choose(reading, reading.pairs[index] if index >= 0 else [])
                 self.show_table()
                 if reading.hero_pos:
@@ -469,7 +472,34 @@ class ScreenshotDialog(QDialog):
                     stack = vision.read_stack(vision.qimage_to_array(image), reading.cards, reading.hero)
                 self.stack.setText("" if stack is None else f"{stack:g}")
             choice.currentIndexChanged.connect(select_hand)
+            def clicked(event):
+                from .vision_fields import nearest_pair
+                pm=preview.pixmap()
+                if not pm:return
+                pos=event.position();x=(pos.x()-(preview.width()-pm.width())/2)*image.width()/pm.width()*reading.scale
+                y=(pos.y()-(preview.height()-pm.height())/2)*image.height()/pm.height()*reading.scale
+                pair=nearest_pair(reading,x,y)
+                if pair:choice.setCurrentIndex(1+reading.pairs.index(pair))
+            preview.mousePressEvent=clicked;preview.setToolTip("Нажмите на две открытые карты героя")
             lay.addWidget(choice)
+        if reading.field_evidence:
+            evidence_box=QComboBox()
+            evidence_box.addItem("Проверить источник поля",None)
+            for name in sorted(reading.field_evidence):evidence_box.addItem(name,name)
+            self.field_fragment=QLabel();self.field_fragment.setWordWrap(True)
+            self.crop_fragment=QLabel()
+            def show_source():
+                key=evidence_box.currentData();entries=reading.field_evidence.get(key,[])
+                self.field_fragment.setText("\n".join(f"{e['source']}: {e['raw'] or e['value']}"+(f" · оценка {e['score']:.2f}" if e['score'] is not None else "") for e in entries[:5]))
+                self.crop_fragment.clear()
+                area=next((e["box"] for e in entries if e.get("box")),None)
+                if area:
+                    x,y,w,h=[int(v/reading.scale) for v in area];self.crop_fragment.setPixmap(QPixmap.fromImage(image.copy(max(0,x-3),max(0,y-3),max(10,w+6),max(10,h+6))).scaled(215,75,Qt.AspectRatioMode.KeepAspectRatio))
+            evidence_box.currentIndexChanged.connect(show_source);side.addWidget(evidence_box);side.addWidget(self.field_fragment);side.addWidget(self.crop_fragment)
+        from .vision_fields import conflicts
+        from PySide6.QtWidgets import QCheckBox
+        self.resolve_conflicts=QCheckBox("Сверил конфликтующие кандидаты с исходным снимком")
+        self.resolve_conflicts.setVisible(bool(conflicts(reading)));side.addWidget(self.resolve_conflicts)
         notes = list(reading.notes)
         if reading.cards and min(c.score for c in reading.cards) < 0.6:
             low = ", ".join(c.card for c in reading.cards if c.score < 0.6)
@@ -516,9 +546,10 @@ class ScreenshotDialog(QDialog):
         if r.seats:
             cx = sum(s.x for s in r.seats)/len(r.seats)
             cy = sum(s.y for s in r.seats)/len(r.seats)
-            r.seats.sort(key=lambda s: math.atan2(s.y-cy, s.x-cx))
+            display_seats=sorted(r.seats,key=lambda s: math.atan2(s.y-cy, s.x-cx))
             html = "<table width='100%'><tr><th>№</th><th>Поз.</th><th>Стек</th><th>Ставка</th></tr>"
-            for i, seat in enumerate(r.seats, 1):
+            for seat in display_seats:
+                i=r.seats.index(seat)+1
                 name = ("Я " if seat.hero else "● " if seat.active else "") + (seat.position or "—")
                 html += (f"<tr><td>{i}</td><td>{name}</td><td>{money(seat.stack)}</td>"
                          f"<td>{money(seat.bet)}</td></tr>")
@@ -531,6 +562,7 @@ class ScreenshotDialog(QDialog):
         self.details.setText(html or "Рассадку и кнопки определить не удалось.")
 
     def update_cards(self, hero, board):
+        self.corrected=True
         self.reading.hero, self.reading.board = list(hero), list(board)
         self.hand_row.set_cards(hero)
         self.board_row.set_cards(board)
@@ -550,15 +582,32 @@ class ScreenshotDialog(QDialog):
             self.update_cards(picker.hero, picker.board)
 
     def confirm(self):
-        if not self.blind.value() or self.call.value() > self.pot.value() > 0:
+        from .vision_fields import problems
+        r=self.reading;r.unit=self.units.currentData();r.pot_includes_bets=self.pot_mode.currentData()
+        r.conflicts_confirmed=self.resolve_conflicts.isChecked()
+        r.raw_blind=self.blind.value() if self.blind.text().strip() else None
+        r.blind=1 if r.unit=="BB" else r.raw_blind
+        r.stack=self.stack.value() if self.stack.text().strip() else None
+        r.to_call=self.call.value() if self.call.text().strip() else None
+        r.pot=self.pot.value() if self.pot.text().strip() else None
+        includes=r.pot_includes_bets
+        if includes is False and r.pot is not None:r.pot+=sum(p.bet or 0 for p in r.seats)
+        errors=problems(r)
+        if any("дважды" in s for s in r.notes) and not self.corrected:errors.append("Исправьте или подтвердите конфликтующую карту через «Исправить карты».")
+        if errors:
+            QMessageBox.warning(self,"Требуется уточнение","\n".join(errors));return
+        if includes is False:
+            r.pot_includes_bets=True;self.pot.setValue(r.pot)
+        if (r.unit!="BB" and not self.blind.value()) or self.call.value() > self.pot.value() > 0:
             QMessageBox.warning(self, "Проверьте суммы", "Нужен положительный блайнд. Колл не может превышать банк.")
             return
         if len(self.reading.board) not in (0, 3, 4, 5) or len(self.reading.hero) != 2:
             QMessageBox.warning(self, "Проверьте карты", "Выберите две карты руки и 0, 3, 4 или 5 карт борда.")
             return
-        if self.hero_pos.currentText() == self.vil_pos.currentText():
+        if self.hero_pos.currentText() not in POSITIONS or self.vil_pos.currentText() not in POSITIONS or self.hero_pos.currentText() == self.vil_pos.currentText():
             QMessageBox.warning(self, "Проверьте позиции", "Выберите разные позиции.")
             return
+        r.hero_pos=self.hero_pos.currentText();r.villain_pos=self.vil_pos.currentText()
         self.accept()
 
     def second_opinion(self):
@@ -718,6 +767,7 @@ class TrainerTab(QWidget):
         self.vil_pos.setCurrentText("BB")
         self.pot, self.to_call, self.stack = (self._spin(v) for v in (1.5, 0, 100))
         self.blind = NumberField(1, 1e9)
+        self.source_units=QComboBox();self.source_units.addItem("Фишки / валюта","chips");self.source_units.addItem("Уже в BB","BB");self.source_units.addItem("Неизвестны, уточните",None)
         self.description = QLineEdit()
         self.description.setPlaceholderText("Описание оппонента · LLM пока не подключена")
         self.actions_edit = QLineEdit()
@@ -725,7 +775,7 @@ class TrainerTab(QWidget):
         fields = [("Что было на префлопе", self.line, 0, 0, 2), ("Моя позиция", self.hero_pos, 1, 0, 1),
                   ("Позиция оппонента", self.vil_pos, 1, 1, 1), ("Банк со ставками", self.pot, 2, 0, 1),
                   ("Нужно доставить", self.to_call, 2, 1, 1), ("Эффективный стек", self.stack, 3, 0, 1),
-                  ("Размер BB (1 для BB)", self.blind, 3, 1, 1)]
+                  ("Размер BB", self.blind, 3, 1, 1),("Единицы сумм",self.source_units,4,0,2)]
         for text, w, r, c, span in fields:
             cell = QVBoxLayout()
             cell.setSpacing(4)
@@ -748,7 +798,7 @@ class TrainerTab(QWidget):
                 button = QPushButton(f"{amount:g}")
                 button.setObjectName("preset")
                 button.setToolTip(f"{title} · {amount:g} BB")
-                button.clicked.connect(lambda _, f=field, v=amount: f.setValue(v * self.blind.value()))
+                button.clicked.connect(lambda _, f=field, v=amount: f.setValue(v * self.display_bb()))
                 row.addWidget(button, 1)
             bl.addLayout(row)
         bl.addWidget(label("Кнопки задают сумму в BB. Ответ всегда в BB.", "caption", wrap=True))
@@ -766,7 +816,7 @@ class TrainerTab(QWidget):
         for v in (1, 2.5, 3, 6, 9, 12):
             button = QPushButton(f"{v:g} BB")
             button.setObjectName("preset")
-            button.clicked.connect(lambda _, n=v: self.amount.setValue(n * self.blind.value()))
+            button.clicked.connect(lambda _, n=v: self.amount.setValue(n * self.display_bb()))
             presets.addWidget(button)
         bl.addLayout(presets)
         actions = QGridLayout()
@@ -890,6 +940,7 @@ class TrainerTab(QWidget):
         self.quiz_mode.toggled.connect(
             lambda on: QTimer.singleShot(0, self, lambda: scroll.ensureWidgetVisible(box, 0, 6)) if on else None
         )
+        self.source_units.currentIndexChanged.connect(self.reset_result)
         for field in (self.actions_edit, self.blind, self.stack, self.pot, self.to_call, self.description):
             field.textChanged.connect(self.reset_result)
         for combo in (self.line, self.hero_pos, self.vil_pos):
@@ -901,7 +952,7 @@ class TrainerTab(QWidget):
         board = self.picker.board
         street = {0: "Префлоп", 3: "Флоп", 4: "Тёрн", 5: "Ривер"}.get(len(board), "Неполный борд")
         cards = " ".join(self.picker.hero + board).replace("T", "10")
-        bb = self.blind.value()
+        bb = self.display_bb()
         call = self.to_call.value()
         if self.actions_edit.text() and not call:
             try:
@@ -1027,6 +1078,7 @@ class TrainerTab(QWidget):
         self.raise_slider.blockSignals(False)
 
     def set_contest(self, obj):
+        self._ledger_input_unit=None
         self.pending_table = None
         self.contest = obj
         if obj:
@@ -1036,13 +1088,19 @@ class TrainerTab(QWidget):
             self.table_setup.setText("Мультивей и турниры")
         self.reset_result()
 
+    def display_bb(self):
+        return 1. if self.source_units.currentData()=="BB" else self.blind.value()
+
     def state(self) -> GameState:
         if self.pending_table:
             raise ValueError(
                 "На снимке не все места читаются. Уточните состав, стеки и ставки в «Мультивей и турниры»."
             )
+        if self.source_units.currentData() is None:raise ValueError("Уточните единицы: суммы в BB или фишках.")
+        if not self.stack.text().strip():raise ValueError("Стек неизвестен. Укажите остаток героя.")
+        if not self.to_call.text().strip() and not self.actions_edit.text().strip():raise ValueError("Цена колла неизвестна. При доступном чеке укажите 0.")
         line = self.line.currentData()
-        bb = self.blind.value()
+        bb = 1. if self.source_units.currentData()=="BB" else self.blind.value()
         if not bb:
             raise ValueError("Размер большого блайнда должен быть больше нуля")
         if line is None:
@@ -1052,11 +1110,26 @@ class TrainerTab(QWidget):
                 line = PreflopLine.VS_OPEN
             else:
                 line = PreflopLine.UNOPENED
+        def field_bb(attr,widget):
+            reading=getattr(self,"_raw_reading",None)
+            if reading and self.source_units.currentData()=="BB":
+                key=attr
+                if attr=="hero_stack":
+                    ix=next((i for i,p in enumerate(reading.seats) if p.hero),None)
+                    if ix is not None:key=f"seat.{ix}.stack"
+                original={"pot":reading.pot,"call":reading.to_call,"hero_stack":reading.stack}[attr]
+                if original is not None and abs(original-widget.value())<1e-8:
+                    from .vision_fields import amount_bb
+                    for e in reversed(reading.field_evidence.get(key,[])):
+                        if e.get("source")=="локальный OCR" and e.get("unit") not in (None,"BB") and e.get("raw"):
+                            n=amount_bb(e["raw"],self.blind.value(),e["unit"])
+                            if n is not None:return n
+            return widget.value()/bb
         base = dict(
             calculation=self.calculation, infer_line=self.line.currentData() is None,
             hero_cards=self.picker.hero, board=self.picker.board, hero_pos=self.hero_pos.currentText(),
             villain_pos=None if line == PreflopLine.UNOPENED else self.vil_pos.currentText(),
-            preflop_line=line, pot=self.pot.value()/bb, to_call=self.to_call.value()/bb, stack=self.stack.value()/bb)
+            preflop_line=line, pot=field_bb("pot",self.pot), to_call=field_bb("call",self.to_call), stack=field_bb("hero_stack",self.stack))
         text = self.actions_edit.text().strip()
         original=getattr(self,"_imported_state",None)
         if original is not None and original.hero_pos==base["hero_pos"] and original.villain_pos==base["villain_pos"]:
@@ -1075,6 +1148,11 @@ class TrainerTab(QWidget):
                 raise ValueError("Для разбора нескольких игроков с историей используйте игровую сессию")
             table = self.contest.model_copy(deep=True)
             players = table.players
+            if getattr(self,"_ledger_input_unit",None):
+                ratio=self._ledger_input_unit/bb
+                for p in players:
+                    p.stack*=ratio;p.bet*=ratio;p.prior*=ratio;p.ante_paid*=ratio
+                table.ante*=ratio
             players[0].stack = base["stack"]
             for p, pos in zip(players[:2], [base["hero_pos"], self.vil_pos.currentText()]):
                 if ScreenshotDialog.position(p.pos) != pos:
@@ -1142,7 +1220,8 @@ class TrainerTab(QWidget):
         if ok:self.set_state(scenarios.apply(s,rows[choices.index(label)]))
 
     def set_state(self, s: GameState) -> None:
-        self.set_contest(s.contest)
+        self.set_contest(s.contest);self._raw_reading=None
+        self.source_units.setCurrentIndex(0)
         self.blind.setValue(1)
         self.sections.buttons[0].click()
         self.picker.set_cards(s.hero_cards, s.board)
@@ -1204,29 +1283,33 @@ class TrainerTab(QWidget):
         if reading is None:
             return None
         dialog = ScreenshotDialog(image, reading, self)
-        if not reading.blind:
-            dialog.blind.setText(self.blind.text())
+        if not reading.blind:dialog.blind.clear()
         self.last_dialog = dialog
         if ask and dialog.exec() != QDialog.DialogCode.Accepted:
             return None
         reading.stack = dialog.stack.value() if dialog.stack.text() else None
         reading.to_call = dialog.call.value() if dialog.call.text() else None
-        self.blind.setValue(dialog.blind.value())
+        self.blind.setText(dialog.blind.text())
         self.hero_pos.setCurrentText(dialog.hero_pos.currentText())
         self.vil_pos.setCurrentText(dialog.vil_pos.currentText())
         self.apply_reading(reading, dialog.pot.value() if dialog.pot.text() else None)
-        if ask and not reading.fixed_limit and len(reading.hero) == 2 and self.pot.value():
+        from .vision_fields import problems
+        if ask and not problems(reading) and len(reading.hero) == 2 and self.pot.value():
             self.run(None)
         return reading
 
     def apply_reading(self, reading, pot: float | None) -> None:
-        self.set_contest(None)
+        self.set_contest(None);self._raw_reading=reading
+        if reading.stack is None:
+            known=[p.stack for p in reading.seats if p.hero and p.stack is not None]
+            if len(known)==1:reading.stack=known[0]
         self.picker.set_cards(reading.hero, reading.board)
         self.picker.target.set_index(int(len(reading.hero) == 2))
         self.sections.buttons[1 if reading.hero else 0].click()
         self.line.setCurrentIndex(0)
-        self.to_call.setValue(reading.to_call or 0)
-        self.stack.setValue(reading.stack if reading.stack is not None else 100 * self.blind.value())
+        if reading.unit or reading.field_evidence:self.source_units.setCurrentIndex(1 if reading.unit=="BB" else 0 if reading.unit else 2)
+        self.to_call.setText("" if reading.to_call is None else f"{reading.to_call:g}")
+        self.stack.setText("" if reading.stack is None else f"{reading.stack:g}")
         self.pot.setText(f"{pot:g}" if pot else "")
         active = [p for p in reading.seats if p.active and not p.hero]
         if len(active) > 1 or reading.tournament:
@@ -1235,7 +1318,7 @@ class TrainerTab(QWidget):
             first = next((p for p in reading.seats if p.hero), None)
             active.sort(key=lambda p: (p.position != reading.villain_pos, -(p.bet or 0)))
             folded = [p for p in reading.seats if not p.active and not p.hero and p.stack is not None]
-            unit = self.blind.value() or 1.0
+            unit = 1. if self.source_units.currentData()=="BB" else self.blind.value() or 1.0
             seats = [first, *active, *folded]
             if (
                 first
@@ -1260,6 +1343,7 @@ class TrainerTab(QWidget):
                 self.set_contest(
                     Contest(players=players, tournament=reading.tournament, ante=(reading.ante or 0) / unit)
                 )
+                self._ledger_input_unit=unit
             else:
                 self.pending_table = (
                     min(9, max(2, len(reading.seats))),
@@ -1278,7 +1362,7 @@ class TrainerTab(QWidget):
 
     def clear(self) -> None:
         self.actions_edit.clear()
-        self.description.clear()
+        self.description.clear();self.source_units.setCurrentIndex(0);self._raw_reading=None
         self.set_contest(None)
         self.line.setCurrentIndex(0)
         self.pot.setValue(1.5 * self.blind.value())
@@ -1322,7 +1406,7 @@ class TrainerTab(QWidget):
         self.reset_result()
         if answer == "aggressive":
             self._set_amount(self.raise_amount.value())
-            answer = (answer, self.raise_amount.value() / self.blind.value())
+            answer = (answer, self.raise_amount.value() / self.display_bb())
             if st.board or st.contest:
                 st = st.model_copy(update={"requested_size": answer[1]})
         self.pending = (self.revision, st, answer, self.quick.isChecked())
@@ -1368,15 +1452,15 @@ class TrainerTab(QWidget):
             if ss["scenarios"]:
                 note+="<p>"+"<br>".join(f"{r['weight']:.0%} · {escape(r['label'])}" for r in ss["scenarios"])+f"<br>Остальные: {ss['other']:.0%}</p>"
         headline = a.headline
-        if self.blind.value() != 1 and a.action in ("bet", "raise", "call", "allin"):
+        if self.display_bb() != 1 and a.action in ("bet", "raise", "call", "allin"):
             amount = st.stack + st.hero_invested if a.action == "allin" else a.amount
             if amount is not None:
-                headline += f" · {amount * self.blind.value():g} фишек"
+                headline += f" · {amount * self.display_bb():g} фишек"
         if isinstance(answer, tuple):
             answer, size = answer
             note += f"<p>Ваш выбор · {'рейз до' if st.to_call or not st.board else 'бет'} {size:g} BB"
             if not preliminary:
-                target = self._limits[1] / self.blind.value() if a.action == "allin" else a.amount
+                target = self._limits[1] / self.display_bb() if a.action == "allin" else a.amount
                 if a.action in ("bet", "raise", "allin") and target is not None and abs(target-size) > 1e-5:
                     answer = "different_size"
                 if a.all_actions:

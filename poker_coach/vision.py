@@ -251,6 +251,12 @@ class Reading:
     seats: list[table_reader.Seat] = field(default_factory=list)
     boxes: list[table_net.Box] = field(default_factory=list)
     actions: dict[str, float | None] = field(default_factory=dict)
+    unit: str | None = None
+    small_blind: float | None = None
+    raw_blind: float | None = None
+    pot_includes_bets: bool | None = None
+    controls_seen: bool | None = None
+    field_evidence: dict = field(default_factory=dict)
     pot_score: float = 0.0
     cards: list[CardHit] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -750,6 +756,8 @@ def read(rgb: np.ndarray, *, ocr: bool = True) -> Reading:
         reading = Reading(hero=hero, board=board, others=others, pot=pot or labeled_pot,
                           stack=stack, to_call=call, pairs=pairs, pot_score=pscore, cards=hits, notes=notes,
                           scale=scale)
+    from . import vision_fields
+    vision_fields.detector(reading, "классическая тема" if observer else "локальный детектор" if table else "шаблоны карт")
     if ocr and (table or hits):
         try:
             rows = table_text.scan(rgb)
@@ -757,10 +765,12 @@ def read(rgb: np.ndarray, *, ocr: bool = True) -> Reading:
             reading.notes.append(f"PP-OCR недоступен ({type(exc).__name__}). Проверьте числа")
         else:
             table_text.apply_text(reading, rows, rgb.shape)
+    if reading.observer or len(reading.pairs)>1:hero=[]  # ambiguous public hands do not determine the hero
     table_reader.select_hand(reading, hero)
     if reading.to_call and reading.pot and reading.to_call > reading.pot:
         reading.notes.append("Колл больше банка — проверьте суммы")
         reading.to_call = None
+    vision_fields.detector(reading,"объединённое наблюдение")
     if reading.seats and sum(s.active for s in reading.seats) > 2:
         reading.notes.append("Несколько соперников. Проверьте активные места, стеки и ставки перед расчётом")
     return reading

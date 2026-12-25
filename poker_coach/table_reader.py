@@ -299,7 +299,12 @@ def select_hand(reading, hero):
         return
     x = np.mean([c.blob_box[0] + c.blob_box[2] / 2 for c in hand])
     y = np.mean([c.blob_box[1] + c.height / 2 for c in hand])
-    seat = min(reading.seats, key=lambda s: math.hypot(s.x - x, s.y - y))
+    ranked=sorted(reading.seats,key=lambda s:math.hypot(s.x-x,s.y-y))
+    if len(ranked)>1 and math.hypot(ranked[1].x-x,ranked[1].y-y)-math.hypot(ranked[0].x-x,ranked[0].y-y)<max(6.,.35*hand[0].blob_box[2]):
+        note="Карты равно близки к двум местам: выберите место, стек и позицию вручную."
+        if note not in reading.notes:reading.notes.append(note)
+        return
+    seat=ranked[0]
     if math.hypot(seat.x - x, seat.y - y) < 2.3 * hand[0].blob_box[2]:
         seat.hero = seat.active = True
         reading.stack = seat.stack

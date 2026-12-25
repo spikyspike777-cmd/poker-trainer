@@ -19,7 +19,7 @@ def reading(amount=0):
         board=["7c", "4h", "2d"],
         pot=50 + amount,
         to_call=amount,
-        blind=10,
+        blind=10, unit='chips', pot_includes_bets=True,
         seats=[
             Seat(23, 80, 900, 0, True, True, "BTN", True, "Me"),
             Seat(61, 14, 900 - amount, amount, True, False, "BB", False, "Max"),
@@ -231,3 +231,18 @@ def test_confirmed_fold_on_following_screenshot():
     r.seats[1].active = False
     t["pins"] = []
     assert live.merge(t, r, 10)[0]["seats"] == t["seats"]
+
+def test_ocr_uncertainty_requires_explicit_review_even_for_default_numbers():
+    r=reading();r.seats[0].stack=None;r.stack=None;r.to_call=None
+    for s in r.seats:s.bet=None;s.position=''
+    t,_,_=live.merge(live.fresh(),r,10)
+    assert {'0.stack','call','dealer'}==set(t['ocr_unresolved'])
+    with pytest.raises(ValueError,match='Неполный снимок'):live.state(t)
+    t['pins']+=['0.stack','dealer','call']
+    assert t['seats'][0]['stack']==100 and live.state(t).stack==90 and live.state(t).to_call==0
+
+def test_collected_pot_and_bb_units_are_normalized_once():
+    r=reading(30);r.pot=50;r.pot_includes_bets=False
+    assert live.merge(live.fresh(),r,10)[0]['pot']==8
+    r.unit='BB';r.pot=5;r.seats[1].bet=3
+    assert live.merge(live.fresh(),r,10)[0]['pot']==8

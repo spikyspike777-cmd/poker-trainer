@@ -555,11 +555,12 @@ class LiveSession(QWidget):
         if accept(d, l):
             for k, w in boxes.items():
                 v = w.currentIndex() if isinstance(w, QComboBox) else w.value()
-                if v != t[k]:
+                if v != t[k] or k in t.get('ocr_unresolved',()):
                     t["pins"].append(k)
                 t[k] = v
             if t["hero"] == t["villain"]:
                 return self.warn("Выберите разных игроков")
+            if 'dealer' in t.get('ocr_unresolved',()):t['pins'].append('dealer')
             if t["seats"][dealer.currentIndex()]["pos"] != "BTN":
                 model.rotate(t, dealer.currentIndex())
                 t["pins"] += [f"{i}.pos" for i in range(len(names))]
@@ -743,7 +744,7 @@ class LiveSession(QWidget):
             for k, val in dict(
                 name=name, stack=stack.value(), bet=bet.value(), active=active.isChecked()
             ).items():
-                if s[k] != val:
+                if s[k] != val or f'{i}.{k}' in t.get('ocr_unresolved',()):
                     t["pins"].append(f"{i}.{k}")
                 s[k] = val
             if t.get("payouts"):
@@ -754,7 +755,7 @@ class LiveSession(QWidget):
                 other = "villain" if key == "hero" else "hero"
                 if t[other] == i:
                     t[other] = t[key]
-                if t[key] != i:
+                if t[key] != i or key in t.get('ocr_unresolved',()):
                     t["pins"].append(key)
                 t[key] = i
             if t["hero"] != self.t["hero"] or s["bet"] != self.t["seats"][i]["bet"]:
@@ -833,6 +834,10 @@ class LiveSession(QWidget):
         row.addWidget(QLabel("Один BB на снимке"))
         blind = number(r.blind or self.t["blind"], 0.00001)
         row.addWidget(blind)
+        units=combo(["Единицы не подтверждены","Фишки / валюта","BB"],2 if r.unit=="BB" else 1 if r.unit else 0)
+        row.addWidget(units)
+        pot_kind=combo(["Состав банка неизвестен","Включая текущие ставки","Только собранная часть"],{None:0,True:1,False:2}[r.pot_includes_bets])
+        row.addWidget(pot_kind)
         unpin = QCheckBox("Заменить ручные правки")
         row.addWidget(unpin)
 
@@ -876,6 +881,13 @@ class LiveSession(QWidget):
 
             pairs.currentIndexChanged.connect(choose_hand)
             l.addWidget(pairs)
+        from .vision_fields import conflicts
+        conflicting=conflicts(r)
+        verify=QCheckBox("Я сверил исходный фрагмент и подтвердил выбранные суммы / место")
+        if conflicting:
+            candidates=[" · ".join(str(v.get("raw") or v['value']) for v in r.field_evidence.get(k,[])) for k in conflicting]
+            l.addWidget(label("Расходятся источники: "+ "; ".join(k+": "+v for k,v in zip(conflicting,candidates)),"caption"))
+            l.addWidget(verify)
         info = QTextBrowser()
         info.setMinimumSize(720, 190)
         l.addWidget(info)
@@ -893,12 +905,14 @@ class LiveSession(QWidget):
             except ValueError as exc:
                 info.setPlainText(str(exc))
                 return
+            unresolved=set(t.get("ocr_unresolved",()))-set(t.get("pins",()))
+            def shown(k,v):return "?" if k in unresolved else f"{v:g}"
             text = [
-                f"Рука {' '.join(t['cards']) or '—'}    Борд {' '.join(t['board']) or '—'}    Банк {t['pot']:g} BB    Колл {t['call']:g} BB"
+                f"Рука {' '.join(t['cards']) or '—'}    Борд {' '.join(t['board']) or '—'}    Банк {shown('pot',t['pot'])} BB    Колл {shown('call',t['call'])} BB"
             ]
             for i, s in enumerate(t["seats"]):
                 text.append(
-                    f"{i + 1}. {s['pos']}   {model.title(t, i)}   ·   {s['stack']:g} BB   ·   вклад {s['bet']:g}   "
+                    f"{i + 1}. {s['pos']}   {model.title(t, i)}   ·   {shown(str(i)+'.stack',s['stack'])} BB   ·   вклад {s['bet']:g}   "
                     + ("вне игры" if not s["active"] else "")
                 )
             if not r.confident:
@@ -920,10 +934,23 @@ class LiveSession(QWidget):
                     )
                 infer.show()
 
+        def unit_change(idx):
+            r.unit=[None,"chips","BB"][idx]
+            update()
+        def pot_change(idx):
+            r.pot_includes_bets=[None,True,False][idx]
+            update()
+        units.currentIndexChanged.connect(unit_change)
+        pot_kind.currentIndexChanged.connect(pot_change)
         blind.valueChanged.connect(update)
         unpin.toggled.connect(update)
         update()
         if accept(d, l, "Обновить стол"):
+            if conflicting and not verify.isChecked():return self.warn('Сверьте противоречивые данные снимка, при необходимости исправьте суммы и подтвердите выбор.')
+            if not units.currentIndex():
+                return self.warn("Единицы чисел неизвестны. Выберите фишки/валюту или BB перед импортом.")
+            if not pot_kind.currentIndex() and any((s.bet or 0)>0 for s in r.seats):
+                return self.warn("Уточните, включены ли ставки в показанный банк.")
             try:
                 t, _, event = model.merge(self.t, r, blind.value(), unpin=unpin.isChecked())
             except ValueError as exc:

@@ -69,12 +69,15 @@ def _text_seats(reading, items, h, w, amount_of=number):
 
 
 def apply_text(reading, rows, shape):
+    from .vision_fields import record
     h, w = shape[:2]
-    items = []
+    items = []; rects={}
+    def save(key,value,raw,x,y,score,units=None):record(reading,key,value,"локальный OCR",rects.get((x,y)),raw,score,units)
     for polygon, label, confidence in rows:
         if confidence < 0.83:
             continue
-        x, y = np.mean(polygon, axis=0)
+        poly=np.asarray(polygon);x,y=np.mean(poly,axis=0);xmin,ymin=poly.min(axis=0);xmax,ymax=poly.max(axis=0)
+        rects[(x,y)]=(xmin,ymin,xmax-xmin,ymax-ymin)
         items.append((x, y, label.strip(), float(confidence)))
     widths = [b.w / 290 for b in reading.boxes if b.kind == "seat"]
     unit = np.median(widths) if widths else w / 1920
@@ -93,8 +96,10 @@ def apply_text(reading, rows, shape):
     preselect = any(
         y > 0.78 * h and re.search(r"call any|check/fold", t, re.IGNORECASE) for x, y, t, _ in items
     )
+    reading.controls_seen=True if preselect else None
     if preselect:
         reading.to_call = None
+        reading.actions.clear()
     in_bb = None
     ante_bb = False
     for x, y, t, score in items:
@@ -119,7 +124,11 @@ def apply_text(reading, rows, shape):
             if m:
                 sb, bb = [number(v.lstrip("S")) for v in m.groups()]
                 if sb and bb and sb <= bb <= 4 * sb:
-                    reading.blind = bb
+                    reading.blind=reading.raw_blind=bb;reading.small_blind=sb
+                    reading.unit=("play_money_chips" if re.search(r"play money|игровые фишки",t,re.I) else "USD" if "$" in t or "USD" in t else
+                                  "EUR" if "€" in t else "GBP" if "£" in t else "RUB" if "₽" in t else "chips")
+                    save("sb",sb,m[1],x,y,score,reading.unit);save("bb",bb,m[2],x,y,score,reading.unit)
+                    save("unit",reading.unit,reading.unit,x,y,score)
         if 0.1 * h < y < 0.77 * h and 0.17 * w < x < 0.83 * w:
             m = re.fullmatch(r"(?:(?:total|общий)\s*)?(?:pot|банк)\s*[:：]?\s*(.*)", t, re.IGNORECASE)
             if m:
@@ -130,12 +139,20 @@ def apply_text(reading, rows, shape):
                              and number(v) is not None]
                     if len(right) == 1:
                         amount = right[0]
-                if value := number(amount):
+                if (value:=number(amount)) is not None:
+                    save("pot",value,amount,x,y,score,"BB" if _in_bb(amount) else reading.unit)
+                    if ("total" in t.lower() or "общий" in t.lower() or (reading.boxes and reading.unit)):reading.pot_includes_bets=True
                     reading.pot, reading.pot_score = value, score
                     in_bb = _in_bb(amount)
 
     # Keep one unit system for all fields even when a client mixes chips and BB.
     chip_blind = reading.blind
+    header_unit=reading.unit
+    def native_unit(text):
+        if _in_bb(text):return "BB"
+        for c,k in (("$","USD"),("€","EUR"),("£","GBP"),("₽","RUB")):
+            if c in text:return k
+        return "BB" if in_bb else header_unit
     if in_bb is None:
         in_bb = sum(_in_bb(t) and number(t) is not None for _, _, t, _ in items) >= 2
         if in_bb:
@@ -143,7 +160,7 @@ def apply_text(reading, rows, shape):
     if in_bb:
         if reading.ante is not None and chip_blind and not ante_bb:
             reading.ante /= chip_blind
-        reading.blind = 1.0
+        reading.blind = 1.0;reading.unit="BB"
     elif ante_bb and chip_blind and reading.ante is not None:
         reading.ante *= chip_blind
 
@@ -167,17 +184,21 @@ def apply_text(reading, rows, shape):
         )
         if not m:
             continue
-        verb = m[1].lower()
+        verb = {"raise to":"raise","колл":"call","рейз":"raise","чек":"check","фолд":"fold","all-in":"allin","all in":"allin"}.get(m[1].lower(),m[1].lower())
         value = amount_of(m[2]) if m[2] else near(x, y + 33 * unit, 85, 21)
+        reading.controls_seen=True
         reading.actions[verb] = value
+        save("actions",verb,m[1],x,y,score)
+        if verb in ("call","check"):save("call",0. if verb=="check" else value,m[2] or verb,x,y,score,reading.unit)
         if verb in ("call", "колл") and value is not None:
             reading.to_call = value
         if verb in ("check", "чек"):
             reading.to_call = 0.0
+    if reading.controls_seen is None and reading.boxes and len(reading.seats)>=2 and reading.unit and not any(b.kind=="action" for b in reading.boxes):reading.controls_seen=True
     if not reading.seats:
         reading.seats = _text_seats(reading, items, h, w, amount_of)
         return
-    for s in reading.seats:
+    for index,s in enumerate(reading.seats):
         # Only accept a single name-shaped token in the seat header.
         names = [t for x, y, t, score in items if abs(x-s.x) < 110*unit and
                  -50*unit < y-s.y < 8*unit and score >= .9 and
@@ -188,6 +209,11 @@ def apply_text(reading, rows, shape):
         value = near(s.x, s.y + 23 * unit, 80, 19)
         if value is not None:
             s.stack = value
+            candidates=[(abs(px-s.x)+2*abs(py-s.y-23*unit),px,py,raw,score) for px,py,raw,score in items
+                        if abs(px-s.x)<80*unit and abs(py-s.y-23*unit)<19*unit and amount_of(raw)==value]
+            if candidates:
+                _,px,py,raw,score=min(candidates)
+                save(f"seat.{index}.stack",number(raw),raw,px,py,score,native_unit(raw))
         status = [
             t.lower()
             for x, y, t, score in items

@@ -11,6 +11,8 @@ SYMBOLS = "0123456789TJQKAshdc?"
 CLASSES = ("seat", "stack", "dealer", "pot", "card", "back", "action", "bet")
 
 
+MODEL_TAG="table-yolo-v1"  # stable generation; see vision_fields.weights_version
+
 class Box(NamedTuple):
     kind: str
     x: float

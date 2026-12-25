@@ -22,7 +22,7 @@ def test_chip_conversion_and_history():
     adjusted = with_context(state, "note", lambda text, s: Adjust(label=text))
     assert adjusted.villain_adj.label == "note"
     form.apply_reading(vision.Reading(hero=["Th","As"]), None)
-    assert form.to_call.value() == 0 and form.stack.value() == 5000 and not form.pot.text()
+    assert not form.to_call.text() and not form.stack.text() and not form.pot.text()
     assert not form.actions_edit.text()
 
 
@@ -133,7 +133,7 @@ def test_overlay_routes_and_updates(tmp_path, monkeypatch):
         monkeypatch.setattr(session_ui, "image_task", lambda parent, caption, fn: fn())
         monkeypatch.setattr(session_ui, "accept", lambda *a: True)
         monkeypatch.setattr(vision, "read", lambda *a: vision.Reading(
-            hero=["As", "Ac"], pot=1.5, seats=[
+            hero=["As", "Ac"], pot=1.5, unit='BB',blind=1,pot_includes_bets=True, seats=[
                 Seat(50, 90, 90, 0, True, True, "BTN", True),
                 Seat(40, 10, 90, 0, True, False, "BB")]))
         monkeypatch.setattr(session_ui, "analyze", lambda st: ui.Analysis("raise", 3))
@@ -146,7 +146,7 @@ def test_overlay_routes_and_updates(tmp_path, monkeypatch):
         assert "Рейз" not in overlay.headline.text()
         overlay.source.buttons[1].click()
         assert overlay.review and w.tabs.currentWidget() is w.trainer
-        w.trainer.apply_reading(vision.Reading(hero=["Ad", "Kd"]), 1.5)
+        w.trainer.apply_reading(vision.Reading(hero=["Ad", "Kd"],stack=100,to_call=1), 1.5)
         overlay.calculate.click()
         assert w.trainer.worker.wait(5000)
         app.processEvents()
