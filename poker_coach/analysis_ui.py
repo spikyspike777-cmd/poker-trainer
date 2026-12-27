@@ -104,12 +104,12 @@ def inspect(parent, a, initial_key=None):
     scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumWidth(420)
     scroll.setWidget(right);row.addWidget(scroll)
     rows=sorted(a.all_actions,key=lambda x:-x[3])
-    details=a.tournament_values
-    if details:
+    payout_details=a.tournament_values
+    if payout_details:
         msg=['Ход · фишки BB · за место · баунти сразу · будущие баунти (оценка)']
-        for v in details['actions']:msg.append(f"{ACTION_RU.get(v['action'],v['action'])} {v['to']:g}: {v['chip_bb']:+.2f} BB · {v['placing']:.2f} · {v['immediate']:.2f} · {v['future']:.2f}")
-        if details.get('risk'):
-            q=details['risk'];msg.append(f"Без ничьих: по фишкам {q['chip_threshold']:.1%}, по выплатам {q['prize_threshold']:.1%}, премия за риск {100*q['risk_premium']:+.1f} п.п.")
+        for v in payout_details['actions']:msg.append(f"{ACTION_RU.get(v['action'],v['action'])} {v['to']:g}: {v['chip_bb']:+.2f} BB · {v['placing']:.2f} · {v['immediate']:.2f} · {v['future']:.2f}")
+        if payout_details.get('risk'):
+            q=payout_details['risk'];msg.append(f"Без ничьих: по фишкам {q['chip_threshold']:.1%}, по выплатам {q['prize_threshold']:.1%}, премия за риск {100*q['risk_premium']:+.1f} п.п.")
         layout.addWidget(label('\n'.join(msg),'caption',wrap=True))
     if rows:
         def label_for(x):
