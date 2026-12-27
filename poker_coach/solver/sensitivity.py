@@ -14,8 +14,23 @@ def variants(state):
                 continue
             values = state.model_dump()
             values[field] = value
+            ctx = state.betting_context
+            if field == "stack":
+                if not state.contest and (state.to_call >= state.stack or (ctx and not ctx.opponent)):
+                    # A capped effective stack cannot be increased past a known all-in.
+                    continue
+                if state.to_call > value:
+                    # Do not silently turn a normal call into a side-pot scenario.
+                    continue
             if field == "to_call":
-                if any(st == state.street for st, _, _ in state.history):
+                if (state.hero_invested or not state.board or original >= state.stack
+                        or (ctx and (not ctx.opponent or not ctx.reopened))
+                        or any(st == state.street for st, _, _ in state.history)):
+                    continue
+                # A changed unobserved bet also changes the minimum raise.
+                # Reconstruct the bounds from the hypothetical ledger.
+                values["betting_context"] = None
+                if value >= state.stack:
                     continue
                 values["pot"] += value - original
             if state.contest:
@@ -30,7 +45,7 @@ def variants(state):
                         for p in players[1:]
                         if p["active"] and abs(p["bet"] - state.hero_invested - original) < 1e-5
                     ]
-                    if len(matches) != 1:
+                    if len(matches) != 1 or matches[0]["stack"] <= 0:
                         continue
                     matches[0]["bet"] += value - original
                     matches[0]["stack"] -= value - original

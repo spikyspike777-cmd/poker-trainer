@@ -1,12 +1,18 @@
 """Объяснение только из наблюдений и измеренных чисел, независимо от текстовых заметок."""
+from .betting import call_terms
 from .coach import ACTION_RU
 def explain(state,a):
     out=[]
-    if state.to_call>0:
-        cost=min(state.stack,state.to_call);den=state.pot+cost
-        if state.extra_villains or state.contest and state.contest.payouts:out.append(f'Цена колла {cost:g} BB. Отношение доплаты к банку после колла {cost/den:.1%}; это не турнирный порог и не учитывает ограничения побочных банков.')
-        else:out.append(f'Шансы банка без рейка: {cost:g} / ({state.pot:g} + {cost:g}) = {cost/den:.1%}.')
-    else:out.append('Доплата не требуется.')
+    pot, cost = call_terms(state)
+    if cost > 0:
+        note = f"Шансы банка без рейка · {cost:g} / ({pot:g} + {cost:g}) = {cost / (pot + cost):.1%}."
+        if state.pot - pot > 1e-6:
+            note += f" В доступный банк не входят {state.pot - pot:g} BB сверх вашего стека."
+        if state.extra_villains or (state.contest and state.contest.payouts):
+            note += " Для решения также важны доли в побочных банках и условия выплат."
+        out.append(note)
+    else:
+        out.append("Доплата не требуется.")
     rows=sorted(a.all_actions,key=lambda r:-r[3])
     if len(rows)>=2:
         best,second=rows[:2]

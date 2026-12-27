@@ -189,8 +189,10 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             temp=state.model_copy(update={"contest":ledger,"hero_invested":live[0].bet,
                 "to_call":min(live[0].stack,betting.ledger_high(live,True)-live[0].bet),
                 "extra_villains":[(aliases(p.pos),L.VILLAIN_OPEN_HERO_CALL) for p in live[2:]]})
-            price=temp.to_call
-            seed=Analysis("fold",required=0. if ledger.payouts else calc.pot_odds(temp.pot-(0. if ledger.tournament else temp.calculation.fee(temp.pot+price)),price),spr=calc.spr(temp.stack,temp.pot))
+            pot, price = betting.call_terms(temp)
+            fee = 0. if ledger.tournament else temp.calculation.fee(pot + price)
+            seed = Analysis("fold", required=0. if ledger.payouts else calc.pot_odds(pot - fee, price),
+                            spr=calc.spr(temp.stack, temp.pot))
             result=pf.short(temp,seed,pf_line) if use_table else None
             if result is not None:return _legal_advice(temp,result)
             if (state.contest is None and use_table and (ctx.seats!=6 or abs(ctx.effective-100)>.51 or ctx.ante or any(abs(p.bet+p.stack-100)>.51 for p in live) or ctx.format!="кэш")):
@@ -198,11 +200,11 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
     if state.contest is not None:
         from .contest import estimate
 
-        call = min(state.to_call, state.stack)
-        fee = 0 if state.contest.tournament else state.calculation.fee(state.pot + call)
+        pot, call = betting.call_terms(state)
+        fee = 0 if state.contest.tournament else state.calculation.fee(pot + call)
         result = Analysis(
             action="check",
-            required=calc.pot_odds(state.pot - fee, call),
+            required=calc.pot_odds(pot - fee, call),
             spr=calc.spr(state.stack, state.pot),
         )
         a=_legal_advice(state, estimate(state, result, heuristic))
@@ -828,17 +830,21 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
     if calibrated:
         r.append("Действие выбрано моделью, обученной на эталонных решениях: в похожих спотах эталон "
                  f"выбирает «{ACTION_RU[kind].lower()}», хотя наш солвер чаще играет иначе.")
-    if kind in ("bet", "raise", "allin"):
-        r.append("Это ставка для велью: вас заколлирует достаточно худших рук." if eq >= 0.5 else
-                 "Это блеф: на вскрытии рука почти не выигрывает, а ставка заставит сбросить часть более сильных рук.")
-    elif kind == "call":
-        r.append("Колл: эквити выше, чем требуют шансы банка." if eq >= a.required else
-                 "Колл как блеф-кэтчер: рука бьёт только блефы, но их в его диапазоне ставки достаточно.")
-    elif kind == "check":
-        r.append("Чек: худшие руки на ставку сбросят, а лучшие заколлируют — ставить невыгодно.")
-    else:
-        r.append("Фолд: против его диапазона ставки эта рука выигрывает слишком редко.")
-    r.append(f"Вы {'в позиции' if s.in_position else 'без позиции'}; SPR (стек к банку) = {a.spr:.1f}.")
+    if not calibrated:
+        # A hand's raw equity cannot tell us which better hands would fold.
+        # Compare actual branches at this node, under the same strategy.
+        alternative = max((x for x in a.all_actions
+                           if x[0] != kind or (kind in ("raise", "bet") and x[1] != amount)),
+                          default=None, key=lambda x: x[3])
+        if alternative:
+            other, size, _, value = alternative
+            label = ACTION_RU[other]
+            if other in ("bet", "raise", "allin"):
+                label += f" до {size:g} BB"
+            delta = _ev - value
+            r.append(f"Чаще всего солвер выбирает «{ACTION_RU[kind]}». "
+                     f"Разница EV с вариантом «{label}» составляет {delta:+.3f} BB.")
+    r.append(f"Вы {'в позиции' if s.in_position else 'без позиции'}. SPR (стек к банку) = {a.spr:.1f}.")
     if inferred_raise:
         r.insert(
             0,

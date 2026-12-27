@@ -97,7 +97,9 @@ impl Prizes {
         let mut direct = 0.;
         let mut future = self.bounty.iter().sum::<f64>();
         for (i, &prize) in self.bounty.iter().enumerate() {
-            if stacks[i] > EPS || prize == 0. || levels[i] <= EPS {
+            // The BB may be all-in from the ante alone. In that case the
+            // common pot is the last eligible layer, even at level zero.
+            if stacks[i] > EPS || prize == 0. || live & (1 << i) == 0 {
                 continue;
             }
             // The knockout belongs to the winner(s) of the last layer in

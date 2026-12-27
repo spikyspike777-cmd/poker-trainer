@@ -237,7 +237,7 @@ class Game:
                 players=[
                     TablePlayer(
                         name=q.name,
-                        pos=model_pos(q.pos),
+                        pos=display_pos(q.pos, self.n),
                         stack=q.stack,
                         bet=q.inv,
                         active=not q.folded,

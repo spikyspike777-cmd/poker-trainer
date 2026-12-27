@@ -8,7 +8,7 @@ from itertools import combinations
 import eval7
 import numpy as np
 
-from . import calc, charts, ranges, preflop_gto
+from . import calc, charts, ranges, preflop_gto, requests
 from .calculation import bet_sizes
 from .state import POSITIONS, to_eval7
 
@@ -18,20 +18,22 @@ SAMPLES = {"fast": 800, "standard": 3000, "accurate": 9000, "maximum": 24000}
 def icm(stacks, payouts, initial=None):
     """Expected prize of seat zero. Split tied simultaneous exits by their starting stacks."""
     prizes = tuple(payouts) + (0.0,) * (len(stacks) - len(payouts))
-    if stacks[0] <= 0:
+    from .tournament import EPS
+
+    if stacks[0] <= EPS:
         starting = initial if initial is not None else stacks
-        ahead = sum(s > 0 or starting[i] > starting[0] for i, s in enumerate(stacks))
-        tied = sum(s <= 0 and starting[i] == starting[0] for i, s in enumerate(stacks))
+        ahead = sum(s > EPS or starting[i] > starting[0] + EPS for i, s in enumerate(stacks))
+        tied = sum(s <= EPS and abs(starting[i] - starting[0]) <= EPS for i, s in enumerate(stacks))
         return sum(prizes[ahead : ahead + tied]) / tied
-    others = [x for x in stacks[1:] if x > 0]
-    total = sum(stacks)
+    others = [x for x in stacks[1:] if x > EPS]
+    total = stacks[0] + sum(others)
 
     @lru_cache(None)
     def value(mask):
         rank = mask.bit_count()
         if rank >= len(payouts):
             return 0.0
-        remaining = total - sum(x for i, x in enumerate(others) if mask & (1 << i))
+        remaining = max(stacks[0], total - sum(x for i, x in enumerate(others) if mask & (1 << i)))
         return (
             stacks[0] * prizes[rank]
             + sum(x * value(mask | (1 << i)) for i, x in enumerate(others) if not mask & (1 << i))
@@ -94,6 +96,7 @@ def public_prior(state, player=None):
             hero_invested=0.0,
             to_call=0.0,
             extra_villains=[],
+            preflop_seats=len(seats),
             contest=None,
         )
     )
@@ -229,6 +232,8 @@ def knockout_value(final,totals,eligible,scores,bounties,immediate=.5,model='pro
     from .tournament import bounty_ledger
     direct=np.zeros(len(final));future=np.zeros(len(final))
     for i,(st,ranks) in enumerate(zip(final,scores)):
+        if i % 128 == 0:
+            requests.check()
         all_ranks=tuple(ranks)+(0,)*(len(st)-len(ranks))  # сфолдившие места не имеют доступной силы
         ledger=bounty_ledger(st,totals,eligible,all_ranks,bounties,immediate,model)
         direct[i]=ledger['cash'][0];future[i]=sum(ledger['remaining'])*st[0]/(sum(st)+sum(other))
@@ -284,6 +289,8 @@ def estimate(state, a, preview=False):
         hero_cards, [v.combos for v in views], board, n, weights=[v.weights for v in views]
     )
     for row, (hands, full) in enumerate(deals):
+        if row % 128 == 0:
+            requests.check()
         scores[row, 0] = eval7.evaluate(hero_cards + full)
         for i, hand in enumerate(hands):
             scores[row, i + 1] = eval7.evaluate(list(hand) + full)
@@ -312,8 +319,13 @@ def estimate(state, a, preview=False):
 
     rows = [];components=[];largest_bound=0.;icm_draws=0
     for kind, to in candidates(state, players, high):
+        requests.check()
         folded = kind == "fold"
         target = max(high, to)
+        if folded and not board and sum(p.stack > 0 for p in players[1:]) == 1:
+            # After a fold against an all-in short BB, the last funded
+            # opponent need not complete a nominal blind nobody can call.
+            target = max(p.bet for p in players[1:])
         mask = np.full(n, 0 if folded else 1, dtype=int)
         for i, p in enumerate(players[1:], 1):
             price = max(0.0, min(target - p.bet, p.stack))

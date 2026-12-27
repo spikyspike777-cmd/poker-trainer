@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import random
 from concurrent.futures import ThreadPoolExecutor
-from threading import BoundedSemaphore
+from contextvars import copy_context
+from threading import BoundedSemaphore, Lock
 from copy import copy
 from array import array
 from itertools import combinations
@@ -15,6 +16,7 @@ from functools import lru_cache
 
 import eval7
 
+from .. import requests
 from ..calculation import Calculation, bet_sizes
 
 from ..calc import equity_vs_range
@@ -36,7 +38,7 @@ def _prefetch(task):
     if not _idle.acquire(blocking=False):
         return
     try:
-        job = _background.submit(task)
+        job = _background.submit(copy_context().run, task)
     except RuntimeError:
         _idle.release()
         return
@@ -88,7 +90,16 @@ def _flop_edges(board, ranges, gpu=False):
         return tuple(sorted((deck[4 * c.rank + order.index(c.suit)] for c in cards), key=_idx))
 
     public = canonical(board)
-    left, right = ([_rank_vector(public, canonical(hand)) for hand in side] for side in ranges)
+    def ranks(side):
+        vectors = []
+        for i, hand in enumerate(side):
+            if i % 16 == 0:
+                requests.check()
+            vectors.append(_rank_vector(public, canonical(hand)))
+        return vectors
+
+    left, right = map(ranks, ranges)
+    requests.check()
     if gpu:
         from .accelerate import cuda_edges
 
@@ -161,6 +172,7 @@ class RustCFR:
         self.river_raises = None
         self._cache: dict = {}
         self._policies: dict = {}
+        self._cache_lock = Lock()
         self.calculation = None
 
     @classmethod
@@ -189,6 +201,7 @@ class RustCFR:
             solver.value_net = self.value_net
             solver._cache = self._cache
             solver._policies = self._policies
+            solver._cache_lock = self._cache_lock
         else:
             solver = copy(self)
         solver.calculation = settings
@@ -396,24 +409,28 @@ class RustCFR:
             and not response_lock
             and not want_expl
         )
+        requests.check()
         if reusable and want_reach:
-            saved = self._policies.get(tree_key)
+            with self._cache_lock:
+                saved = self._policies.get(tree_key)
             reaches = saved.reach(path) if saved else None
             if reaches is not None:
                 return ([], 0.0, [], *reaches, -1.0, [], [], [], [], 0)
-        from .. import requests
-        requests.check()
-        result = self._cache.get(key)
+        with self._cache_lock:
+            result = self._cache.get(key)
         if result is not None:
             return result
         shows, cards, nexts, dweights, root_next = self._layout(board,draws)
         base = set(board)
-        strengths = [[[0 if (set(h) & (set(full) - base)) else eval7.evaluate(list(h) + full) for h in r]
-                      for full in shows] for r in ranges]
+        strengths = [[], []]
+        for full in shows:
+            requests.check()
+            dead = set(full) - base
+            for side, hands in zip(strengths, ranges):
+                side.append([0 if x in dead or y in dead else eval7.evaluate([x, y, *full])
+                             for x, y in hands])
         if net is not None:
             root_next = -1000
-        if len(self._cache) > 200:
-            self._cache.clear()
         opts = {}
         if native7:
             opts = dict(
@@ -470,6 +487,7 @@ class RustCFR:
             requested_size,
             **opts,
         )
+        requests.check()
         if reusable and predict:
             hero = set(ranges[hero_p][hero_i])
             bet = opts["snapshot"].next_bet([hero.isdisjoint(h) for h in ranges[1]])
@@ -489,12 +507,16 @@ class RustCFR:
                         want_all=want_all,
                     )
                 )
-        elif reusable:
-            if len(self._policies) >= 4:
-                self._policies.pop(next(iter(self._policies)), None)
-            self._policies[tree_key] = opts["snapshot"]
-        requests.check()
-        self._cache[key] = result
+        # A request can be cancelled while Rust is returning. Commit the
+        # strategy and result together, including for a speculative solve.
+        with requests.publish(), self._cache_lock:
+            if reusable and not predict:
+                if tree_key not in self._policies and len(self._policies) >= 4:
+                    self._policies.pop(next(iter(self._policies)))
+                self._policies[tree_key] = opts["snapshot"]
+            if len(self._cache) >= 200:
+                self._cache.clear()
+            self._cache[key] = result
         return result
 
     # ---------- интерфейс ----------

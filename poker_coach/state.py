@@ -130,6 +130,7 @@ class BettingContext(BaseModel):
 
 
 class GameState(BaseModel):
+    model_config = {"allow_inf_nan": False}
     betting_context: BettingContext | None = None
     hero_cards: list[str]
     board: list[str] = Field(default_factory=list)
@@ -202,13 +203,19 @@ class GameState(BaseModel):
                 raise ValueError("Герой и оппонент не могут сидеть на одной позиции")
         if self.preflop_line == PreflopLine.UNOPENED and self.hero_pos == "BB":
             raise ValueError("Если до BB все сбросили, раздача окончена — решать нечего")
-            hi, vi = POSITIONS.index(self.hero_pos), POSITIONS.index(self.villain_pos)
-            pre = self.preflop_line in PREFLOP_DECISIONS      # на постфлопе порядок не проверяем: бывает мультивей
-            if pre and self.preflop_line in VILLAIN_OPENED and vi > hi:
-                raise ValueError(f"Оппонент на {self.villain_pos} ходит после {self.hero_pos} и не мог открыться раньше героя")
-            if pre and self.preflop_line in HERO_OPENED and hi > vi:
-                raise ValueError(f"Герой на {self.hero_pos} ходит после {self.villain_pos} и не мог открыться раньше оппонента")
         is_pre = self.preflop_line in PREFLOP_DECISIONS
+        # A manually selected opening line fixes the two actors' preflop order.
+        # Ledgers can represent limps, reopened action and multiple seats mapped
+        # to a single chart position. A guessed opening line is not evidence.
+        if (is_pre and self.preflop_line not in (PreflopLine.UNOPENED, PreflopLine.OTHER)
+                and not (self.infer_line or self.contest or self.preflop_table)):
+            hi, vi = POSITIONS.index(self.hero_pos), POSITIONS.index(self.villain_pos)
+            if self.preflop_line in VILLAIN_OPENED and vi > hi:
+                raise ValueError(f"Оппонент на {self.villain_pos} ходит после {self.hero_pos} и не мог открыться раньше героя")
+            if self.preflop_line in HERO_OPENED and hi > vi:
+                raise ValueError(f"Герой на {self.hero_pos} ходит после {self.villain_pos} и не мог открыться раньше оппонента")
+        if any(amount < 0 for amount in self.history_amounts):
+            raise ValueError("Вклады игроков не могут быть отрицательными")
         if is_pre and self.board:
             raise ValueError("Выбрана префлоп-ситуация, но указан борд")
         if not is_pre and not self.board:
@@ -225,11 +232,18 @@ class GameState(BaseModel):
         return {0: "preflop", 3: "flop", 4: "turn", 5: "river"}[len(self.board)]
 
     @property
+    def heads_up_table(self) -> bool:
+        table = self.contest or self.preflop_table
+        return len(table.players) == 2 if table else self.preflop_seats == 2
+
+    @property
     def in_position(self) -> bool:
         if self.in_position_override is not None:
             return self.in_position_override
         if self.villain_pos is None:
             return True
+        if self.heads_up_table and {self.hero_pos, self.villain_pos} == {"SB", "BB"}:
+            return self.hero_pos == "SB"
         return POSTFLOP_ORDER.index(self.hero_pos) > POSTFLOP_ORDER.index(self.villain_pos)
 
 

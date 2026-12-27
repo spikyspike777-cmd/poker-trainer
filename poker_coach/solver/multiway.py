@@ -8,7 +8,7 @@ from itertools import combinations
 import eval7
 import numpy as np
 
-from .. import calc, ranges
+from .. import calc, ranges, requests
 from ..state import to_eval7
 
 POSTFLOP = ("SB", "BB", "UTG", "UTG+1", "UTG+2", "LJ", "HJ", "CO", "BTN")
@@ -99,13 +99,17 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
     wide = cfg.mode in ("accurate", "maximum")
     bins = 15 if cfg.mode == "maximum" else 12 if wide else 8
     # Place folded players last. Their chips fund the pots but they cannot act.
-    order = sorted(range(len(players)), key=lambda i: POSTFLOP.index(players[i].pos))
+    positions = ("BB", "SB", "BTN") if state.heads_up_table and all(
+        p.pos in ("BB", "SB", "BTN") for p in players
+    ) else POSTFLOP
+    order = sorted(range(len(players)), key=lambda i: positions.index(players[i].pos))
     inactive = [p for p in state.contest.players if not p.active]
     seats = [(p.prior, p.bet, p.stack, p.active) for p in [*[players[i] for i in order], *inactive]]
 
     refine=cfg.multiway_refine and getattr(solver_rs,'SOLVER_REVISION',0)>=11
     selected=set();encode_refined=False
     def record(hands, full):
+        requests.check()
         result=[]
         for seat,i in enumerate(order):
             seq,rank=encode(hands[i],board,full,bins)
@@ -124,7 +128,9 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
         pilot=list(calc.joint_deals([],pools,board,min(n,256),seed=train_seed+17053,weights=weights))
         basic=[record(h,f) for h,f in pilot]
         stakes=[p[0]+p[1] for p in seats];ranks=np.asarray([[x[1] for x in d] for d in basic])
-        payouts=settle(stakes,[j for j,p in enumerate(seats) if p[3]],max(0,state.pot-sum(stakes)),ranks,cfg.fee)
+        pilot_fee = (lambda pot: 0.0) if state.contest.tournament else cfg.fee
+        payouts = settle(stakes, [j for j, p in enumerate(seats) if p[3]],
+                         max(0, state.pot - sum(stakes)), ranks, pilot_fee)
         groups=defaultdict(list)
         for d,award in zip(basic,payouts):
             for i in range(len(order)):groups[i,d[i][0][0]].append(award[i])
@@ -156,7 +162,6 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
         f=1. if state.contest.bounty_model=='fixed' else state.contest.immediate_fraction
         if getattr(solver_rs,'SOLVER_REVISION',0)>=12:opts.update(bounty_fraction=f,prize_report=solver_rs.PrizeReport())
         elif any(bounties) and f!=.5:raise ValueError("Для выбранных правил KO требуется новая ревизия Rust.")
-    from .. import requests
     opts.update(requests.native_args())
     if refine:opts['weighted']=True
     freq, values, infos, truncated, visits, coverage = solver_rs.multiway(
@@ -177,6 +182,7 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
         from ..tournament import risk_premium
         a.tournament_values=dict(actions=[dict(action=k,to=to,chip_bb=vals[0],placing=vals[1],immediate=vals[2],future=vals[3]) for (k,to),vals in zip(actions,opts['prize_report'].values)],risk=risk_premium(state.contest,state.pot),external=0,assumed=0,icm_draws=0,utility_origin='абсолютная выплата; chip_bb от текущего решения')
     if prizes:
+        raw_ev = samples.mean(axis=0)
         samples = samples - samples[:, [0]]
         a.unit = "приз."
     ev = samples.mean(axis=0)
@@ -201,7 +207,9 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
     a.amount = to - players[0].bet if a.action == "call" else to if a.action in ("bet", "raise") else None
     a.source = f"Мультивей · MCCFR+ · {cfg.profile.title} · {n} раздач обучения · {n} проверочных"
     if prizes:
-        a.source = a.source.replace("Мультивей", "ICM") + (" · PKO" if any(bounties) else "")
+        a.source = a.source.replace("Мультивей", "ICM")
+        if any(bounties):
+            a.source += " · фиксированный KO" if state.contest.bounty_model == "fixed" else " · PKO"
     elif state.contest.tournament:
         a.source += " · Турнир по фишкам"
     elif rate:
@@ -239,6 +247,12 @@ def solve(state, a, players, actions, n,*,train_seed=217,test_seed=571,repeat=Tr
     if not visits:
         a.diagnostics = "Для этой группы нет частот. Рекомендация основана на проверке EV."
         a.all_actions = [(k, t, 0.0, v) for k, t, _, v in a.all_actions]
+    if prizes:
+        a.raw_origin = "абсолютная ожидаемая выплата"
+        a.raw_actions = [
+            (kind, to, frequency, float(value))
+            for (kind, to, frequency, _), value in zip(a.all_actions, raw_ev, strict=True)
+        ]
     if truncated:
         a.reasons.append(
             "Достигнут лимит памяти дерева. Для части продолжений доступны только обобщённые частоты."

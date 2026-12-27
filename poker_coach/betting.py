@@ -110,6 +110,23 @@ def from_session(t, i):
     return r.bounds(i, p["bet"], p["stack"], high, opponent)
 
 
+def call_terms(state):
+    """Eligible pot before a call and amount still due, both in BB.
+
+    Keep the ledger intact. Chips over the caller's cap can belong to
+    somebody else's side pot. Antes are common money, never live bets.
+    """
+    table = state.contest or (state.preflop_table if not state.board else None)
+    if table is None:
+        cost = min(state.to_call, state.stack)
+        return state.pot - (state.to_call - cost), cost
+    hero = table.players[0]
+    cost = min(hero.stack, max(0., ledger_high(table.players, not state.board) - hero.bet))
+    cap = hero.prior + hero.bet + hero.stack
+    excess = sum(max(0., seat.prior + seat.bet - cap) for seat in table.players[1:])
+    return max(0., state.pot - excess), cost
+
+
 def effective_hu(s):
     """Remove only uncallable heads-up excess, not contributions to multiway side pots."""
     if not s.board or s.contest or s.extra_villains or s.to_call <= s.stack:
@@ -167,8 +184,9 @@ def from_state(s):
     high = max(1. if pre else 0., paid + s.to_call)
     opponent = True
     stack = s.stack
-    if s.contest:
-        seats = s.contest.players
+    table = s.contest or (s.preflop_table if pre else None)
+    if table:
+        seats = table.players
         paid, stack = seats[0].bet, seats[0].stack
         high = max(ledger_high(seats,pre),paid)
         opponent = any(q.active and q.stack > EPS and q.bet + q.stack > high + EPS for q in seats[1:])

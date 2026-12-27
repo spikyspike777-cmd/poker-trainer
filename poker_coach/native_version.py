@@ -1,5 +1,5 @@
 """Ревизия, необходимая для полного набора функций. Без расширения остаются локальные модели."""
-REQUIRED=13
+REQUIRED=14
 def compatible():
     try:import solver_rs
     except (ImportError,OSError):return False
