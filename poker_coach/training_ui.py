@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .strategy_ui import show_compare, LossMap
+from .strategy_ui import show_compare, LossMap, StrategyDialog
 from .betting import from_state
 from .coach import ACTION_RU
 from .engine import STREET_RU
@@ -393,6 +393,7 @@ class Report(QDialog):
         v.addLayout(heading)
         self.source_label = label('', 'headline')
         heading.addWidget(self.source_label, 1)
+        self.strategy_button = button(heading,'Мои действия / Стратегия',self.compare_strategy)
         self.progress_button = button(heading, '', self.show_progress)
         self.refresh_progress()
         bar = QHBoxLayout()
@@ -572,7 +573,7 @@ class Report(QDialog):
         self.train_button.setText('Тренировать группу' if mapping else 'Тренировать выборку')
         if mapping:
             self.visible=self.map.render(self.filtered,by_average,mode!=0)
-            self.breadcrumb.setText(' → '.join([self.map.unit.currentText(),*[p[0] for p in self.map.path]]))
+            self.breadcrumb.setText(' → '.join([self.map.unit.currentText(),*[p[1] for p in self.map.path]]))
             self.back.setText('Назад');self.back.setVisible(bool(self.map.path))
         else:
             self.back.setText('Назад к группам')
@@ -617,6 +618,9 @@ class Report(QDialog):
             self.visit(r)
         elif r:
             self.practice()
+
+    def compare_strategy(self):
+        StrategyDialog(self, self.visible, self.mode.currentIndex()!=0).exec()
 
     def practice(self):
         r = self.selected()

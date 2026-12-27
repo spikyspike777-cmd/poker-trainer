@@ -175,13 +175,13 @@ class LossMap(QWidget):
     def pick_cell(self,i,j):
         cell=self.grid.get((self.unit.currentText(),self.pos[i],self.streets[j]))
         if cell:
-            self.path=[(self.pos[i]+' · '+STREET_RU.get(self.streets[j],self.streets[j]),frozenset(r.key for r in cell.rows))]
+            self.path=[('cell',self.pos[i]+' · '+STREET_RU.get(self.streets[j],self.streets[j]),frozenset(r.key for r in cell.rows))]
             self.changed.emit()
 
     def pick_choice(self):
         data=self.choices.currentData()
         if data:
-            self.path.append((data[0],frozenset(data[1])))
+            self.path.append((data[0],data[1],frozenset(data[2])))
             self.changed.emit()
 
     def render(self,rows,average,restricted):
@@ -212,7 +212,7 @@ class LossMap(QWidget):
                     item.setBackground(color)
                 self.table.setItem(i,j,item)
         visible=source
-        for title,keys in self.path:visible=[r for r in visible if r.key in keys]
+        for level,title,keys in self.path:visible=[r for r in visible if r.key in keys]
         self.choices.clear()
         if not self.path:
             found=[p for p in leaks(visible,average,restricted) if p.cell.total is not None and p.cell.total>ERROR][:3]
@@ -220,10 +220,10 @@ class LossMap(QWidget):
             found=leaks(visible,average,restricted)
         for pattern in found:
             p,st,sit,_=pattern.key
-            if len(self.path)>=2:
-                if len(self.path)>2:break
+            if self.path and self.path[-1][0] in ('group','action'):
+                if self.path[-1][0]=='action':break
                 for kind,c,nloss in pattern.actions:
-                    self.choices.addItem(f'{name(kind)}: {_celltext(c,average,unit)} · ошибок в {nloss} разд.',(name(kind),[r.key for r in c.rows]))
+                    self.choices.addItem(f'{name(kind)}: {_celltext(c,average,unit)} · ошибок в {nloss} разд.',('action',name(kind),[r.key for r in c.rows]))
                 continue
             title=f'{p} · {STREET_RU.get(st,st)} · {sit}'
             status=('ограниченная выборка' if restricted else 'повтор: '+', '.join(map(name,pattern.repeat)) if pattern.repeat
@@ -231,8 +231,68 @@ class LossMap(QWidget):
             parts='; '.join(f'{name(k)}: {fmt(c.total)} {unit}, потери в {n} разд.' for k,c,n in pattern.actions if n and c.total is not None)
             text=f'{title} · {_celltext(pattern.cell,average,unit)} · {status}'+(' · '+parts if parts else '')
             # Directly selecting a recommendation is a single navigation level.
-            self.choices.addItem(text,(title,[r.key for r in pattern.cell.rows]))
+            self.choices.addItem(text,('group',title,[r.key for r in pattern.cell.rows]))
             self.choices.setItemData(self.choices.count()-1,text,Qt.ItemDataRole.ToolTipRole)
         self.choices.setToolTip(self.choices.currentText() or 'Нет групп с измеренными потерями')
         self.open.setEnabled(self.choices.count()>0)
         return visible
+
+from PySide6.QtWidgets import QListWidget
+from .strategy_review import comparisons
+
+
+class StrategyDialog(QDialog):
+    def __init__(self,parent,rows,restricted=False):
+        super().__init__(parent)
+        self.setWindowTitle('Мои действия / Стратегия')
+        v=QVBoxLayout(self)
+        self.cohorts,self.reasons=comparisons(rows) if not restricted else ([],{'выборка только ошибок или ручная очередь':len(rows)})
+        self.which=QComboBox()
+        for c in self.cohorts:
+            _,unit,p,st,sit,families,short=c.signature
+            self.which.addItem(f'{p} · {STREET_RU.get(st,st)} · {sit} · {unit} · '+', '.join(map(name,families))+(' · колл олл-ин' if short else ''))
+        v.addWidget(self.which)
+        self.coverage=QLabel();self.coverage.setWordWrap(True);v.addWidget(self.coverage)
+        self.bars=[]
+        for title in ('Мои действия','Стратегия'):
+            line=QHBoxLayout();v.addLayout(line)
+            line.addWidget(QLabel(title))
+            bar=SelectableBar();line.addWidget(bar,1)
+            bar.picked.connect(self.pick);self.bars.append(bar)
+        self.table=QTableWidget(0,4)
+        self.table.setHorizontalHeaderLabels(['Семейство','Мои действия','Стратегия','Разница, п.п.'])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.cellClicked.connect(self.pick);v.addWidget(self.table)
+        self.examples=QListWidget();v.addWidget(self.examples)
+        v.addWidget(QLabel('Разница долей описывает выбор действий, а не потерю EV.'))
+        close=QPushButton('Вернуться к потерям EV');close.clicked.connect(self.accept);v.addWidget(close)
+        self.which.currentIndexChanged.connect(self.render)
+        self.resize(690,460)
+        if self.cohorts:self.render(0)
+        else:
+            self.coverage.setText(f'Сопоставимо 0/{len(rows)}. '+('; '.join(f'{k}: {n}' for k,n in self.reasons.items()) or 'нет наблюдений')+'. Можно посмотреть потери EV.')
+            self.which.hide();self.table.hide();self.examples.hide()
+
+    def render(self,i):
+        c=self.cohorts[i]
+        self.coverage.setText(f'Сопоставимо {len(c.members)}/{c.total}. '+('; '.join(f'{k}: {n}' for k,n in c.reasons.items()) or 'Все решения сопоставимы.'))
+        self.families=list(c.model)
+        for bar,values in zip(self.bars,[c.player,c.model]):
+            bar.set_mix([(k,None,values[k],0) for k in self.families])
+        self.table.setRowCount(len(self.families))
+        for i,k in enumerate(self.families):
+            for j,text in enumerate((name(k),f'{100*c.player[k]:.1f}%',f'{100*c.model[k]:.1f}%',f'{100*(c.player[k]-c.model[k]):+.1f}')):
+                self.table.setItem(i,j,QTableWidgetItem(text))
+        self.pick(0)
+
+    def pick(self,i,*_):
+        if not self.cohorts or not 0<=i<len(self.families):return
+        c=self.cohorts[self.which.currentIndex()]
+        self.table.selectRow(i)
+        for bar in self.bars:bar.choose(i)
+        self.examples.clear()
+        for r in c.examples[self.families[i]]:
+            self.examples.addItem(f'№{r.hand_id} · момент {r.step+1} · {name(self.families[i])}')
+        if not self.examples.count():self.examples.addItem('Так не сыграно ни в одном сопоставимом решении.')

@@ -9,6 +9,7 @@ from .training_series import legal_kinds, ERROR
 # Never rescale a partial distribution. Malformed/duplicate entries invalidate it.
 FREQUENCY_TOLERANCE = .001
 SIZE_TOLERANCE = 1e-9
+FORCED_TOLERANCE = 1e-8  # same call/all-in canonicalization as rated_actions
 
 
 def finite(x):
@@ -26,11 +27,11 @@ def normalize(kind, to, bounds):
     if not finite(to):
         return None
     if kind == 'allin':
-        if abs(to-b.maximum)>SIZE_TOLERANCE:
+        if abs(to-b.maximum)>FORCED_TOLERANCE:
             return None
         kind = ('raise' if b.high else 'bet') if b.can_raise else 'call'
     if kind == 'call':
-        return (kind,b.paid+b.due) if b.due and abs(to-b.paid-b.due)<=SIZE_TOLERANCE else None
+        return (kind,b.paid+b.due) if b.due and abs(to-b.paid-b.due)<=FORCED_TOLERANCE else None
     return (kind,to) if kind==('raise' if b.high else 'bet') and b.legal(to) else None
 
 
@@ -160,3 +161,59 @@ def leaks(rows,average=False,restricted=False):
         parts.sort(key=lambda t:(t[1].total is None,-(t[1].total or 0),t[0]))
         patterns.append(Leak(key,group,tuple(parts),rated,tuple(repeat)))
     return sorted(patterns,key=lambda t:(t.cell.value(average) is None,-(t.cell.value(average) or 0),t.key))
+
+
+def cohort_entry(r):
+    if not r.state:
+        return 'нет состояния'
+    if r.frequency_scope!='exact':
+        return 'частоты группы рук' if r.frequency_scope=='abstract' else 'нет подтверждённых частот'
+    xs=actions(r)
+    if not xs or any(x.frequency is None for x in xs):
+        return 'неполное или противоречивое распределение'
+    key=played(r)
+    if not key:
+        return 'неподтверждённое сыгранное действие'
+    mass=Counter()
+    for x in xs:
+        mass[x.kind]+=x.frequency
+    if key[0] not in mass:return 'нет сыгранного семейства'
+    p,st,_,_,sit=r.filters()
+    b=from_state(r.state)
+    signature=(r.source,aggregate_unit(r),p,st,sit,tuple(sorted(mass)),bool(b.due and abs(b.due-b.stack)<=FORCED_TOLERANCE))
+    return signature,key[0],mass
+
+
+@dataclass(frozen=True)
+class Comparison:
+    signature: tuple
+    members: tuple
+    player: dict
+    model: dict
+    examples: dict
+    reasons: dict
+    total: int
+
+
+def comparisons(rows):
+    members=select(rows)
+    groups=defaultdict(list)
+    reasons=Counter()
+    for r in members:
+        entry=cohort_entry(r)
+        if isinstance(entry,str):reasons[entry]+=1
+        else:
+            signature,kind,mass=entry
+            groups[signature].append((r,kind,mass))
+    results=[]
+    for signature,cohort in sorted(groups.items(),key=lambda t:(-len(t[1]),t[0])):
+        n=len(cohort); families=signature[-2]
+        observed={k:tuple(r for r,kind,dist in cohort if kind==k) for k in families}
+        player={k:len(observed[k])/n for k in families}
+        model={k:sum(dist[k] for r,kind,dist in cohort)/n for k in families}
+        excluded=reasons.copy()
+        other=len(members)-sum(reasons.values())-n
+        if other:excluded['другая ситуация или набор действий']=other
+        results.append(Comparison(signature,tuple(r for r,_,_ in cohort),player,model,observed,
+                                  dict(excluded),len(members)))
+    return results,dict(reasons)
