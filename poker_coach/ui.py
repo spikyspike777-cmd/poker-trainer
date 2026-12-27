@@ -298,7 +298,8 @@ class CoachPanel(QFrame):
         self.details = QPushButton("Диапазоны и EV")
         self.details.setObjectName("tinted")
         self.details.hide()
-        self.details.clicked.connect(lambda: analysis_ui.inspect(self, self.analysis))
+        self.details.clicked.connect(lambda: analysis_ui.inspect(self, self.analysis,state=self.analysis_state))
+        self.analysis_state=None
         lay.addWidget(self.details)
         self.analysis: Analysis | None = None
         self.extra = ""
@@ -306,7 +307,8 @@ class CoachPanel(QFrame):
         theme.changed.connect(self.rerender)
         self.rerender()
 
-    def show_analysis(self, a: Analysis | None, headline: str | None = None, extra: str = "") -> None:
+    def show_analysis(self, a: Analysis | None, headline: str | None = None, extra: str = "", state=None) -> None:
+        self.analysis_state=state
         self.details.setVisible(bool(a and (a.villain or a.all_actions)))
         self.details.setEnabled(bool(a))
         self.analysis, self.extra = a, extra
@@ -935,7 +937,7 @@ class TrainerTab(QWidget):
         rbox, rl = panel("Диапазон оппонента")
         mrow = QHBoxLayout()
         self.matrix = RangeMatrix(21)
-        self.matrix.selected.connect(lambda key: analysis_ui.inspect(self, self.analysis, key) if self.analysis else None)
+        self.matrix.selected.connect(lambda key: analysis_ui.inspect(self, self.analysis, key,self.coach.analysis_state) if self.analysis else None)
         mrow.addWidget(self.matrix)
         self.range_label = label("Появится после расчёта.", "caption", wrap=True)
         self.range_label.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -1573,7 +1575,7 @@ class TrainerTab(QWidget):
                     else:
                         note += " · этот размер отдельно не рассчитывался"
             note += "</p>"
-        self.coach.show_analysis(a, headline, extra=note)
+        self.coach.show_analysis(a, headline, extra=note, state=st)
         status = "Эвристика · считаю…" if preliminary else "Солвер" if a.all_actions else "Эвристика" if st.board else "Префлоп"
         style = "accent"
         if a.modeled:
@@ -1824,7 +1826,7 @@ class GameTab(QWidget):
                 self.coach.show_analysis(d.advice, f"{d.chosen} — как у тренера")
             else:
                 self.coach.pill.show_status(f"{street}: вы — {d.chosen}", "bad")
-                self.coach.show_analysis(d.advice, f"Тренер: {d.advice.headline}")
+                self.coach.show_analysis(d.advice, f"Тренер: {d.advice.headline}",state=getattr(d,"state",None))
             self.refresh()
 
         self._run(lambda: g.hero_act(opt), done, "Соперники думают…")
@@ -2307,10 +2309,10 @@ class SessionTab(QWidget):
         street = STREET_RU[d.street]
         if d.matched:
             self.coach.pill.show_status(f"{street}: верно", "good")
-            self.coach.show_analysis(d.advice, f"{d.actual[:1].upper()}{d.actual[1:]} — как у тренера")
+            self.coach.show_analysis(d.advice, f"{d.actual[:1].upper()}{d.actual[1:]} — как у тренера",state=d.state)
         else:
             self.coach.pill.show_status(f"{street}: вы — {d.actual}", "bad")
-            self.coach.show_analysis(d.advice, f"Тренер: {d.advice.headline}")
+            self.coach.show_analysis(d.advice, f"Тренер: {d.advice.headline}",state=getattr(d,"state",None))
         self.matrix.set_data(ranges.matrix(d.advice.villain), charts.hand_key(h.hero_cards))
 
 

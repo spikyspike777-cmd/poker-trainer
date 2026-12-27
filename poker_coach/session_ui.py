@@ -1190,7 +1190,7 @@ class LiveSession(QWidget):
                 x, y = ev(a.action, a.amount), ev(ref.action, ref.amount)
                 if x is not None and y is not None:
                     info.append(f"Разница EV выбранных действий против модели {x - y:+.2f} {a.unit}.")
-            self.coach.show_analysis(a, extra="<br>".join(map(escape, info)))
+            self.coach.show_analysis(a, extra="<br>".join(map(escape, info)),state=target)
             self.range_btn.setEnabled(bool(a.villain))
             report = dict(
                 headline=a.headline,
@@ -1213,7 +1213,7 @@ class LiveSession(QWidget):
         self.job.start()
 
     def matrix(self):
-        analysis_ui.inspect(self, self.coach.analysis)
+        analysis_ui.inspect(self, self.coach.analysis,state=self.coach.analysis_state)
 
     def batch(self, pending):
         """Fill only missing reports. SQLite stays on the GUI thread."""

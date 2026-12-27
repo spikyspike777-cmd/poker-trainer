@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .strategy_ui import show_compare
 from .betting import from_state
 from .coach import ACTION_RU
 from .engine import STREET_RU
@@ -231,6 +232,8 @@ class Exercise(QDialog):
         self.feedback = label('', 'section', wrap=True)
         self.feedback.setTextFormat(Qt.TextFormat.PlainText)
         result.addWidget(self.feedback)
+        self.compare_answer=button(result,'Сравнить действия',lambda: show_compare(self,self.r,self.series.attempts[self.series.index]))
+        self.compare_answer.hide()
         v.addStretch()
         bottom = QHBoxLayout()
         v.addLayout(bottom)
@@ -292,6 +295,7 @@ class Exercise(QDialog):
         self.submit.hide()
         self.skip_button.setEnabled(False)
         self.skip_button.hide()
+        self.compare_answer.show()
         self.theory.show()
         self.next_button.show()
         self.scroll.verticalScrollBar().setValue(0)
@@ -448,6 +452,7 @@ class Report(QDialog):
         v.addWidget(self.list)
         buttons = QHBoxLayout()
         v.addLayout(buttons)
+        self.compare_button = button(buttons,'Сравнить действия',lambda: show_compare(self,self.selected()))
         self.open_button = button(buttons, 'Открыть момент', self.locate)
         self.practice_button = button(buttons, 'Повторить вслепую', self.practice)
         self.remove_button = button(buttons, 'Убрать из «На потом»', self.remove)
@@ -483,6 +488,7 @@ class Report(QDialog):
 
     def update_buttons(self, *_):
         r = self.selected()
+        self.compare_button.setEnabled(r is not None)
         self.practice_button.setEnabled(bool(r and r.state))
         self.practice_button.setToolTip('' if not r or r.state else r.reason or 'Нет состояния до хода')
         self.remove_button.setEnabled(bool(r and self.mode.currentIndex() == 2))

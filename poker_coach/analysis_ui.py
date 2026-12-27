@@ -28,7 +28,7 @@ from .ui_theme import current
 from .ui_widgets import RangeMatrix, label, panel
 
 
-def inspect(parent, a, initial_key=None):
+def inspect(parent, a, initial_key=None, state=None):
     d = QDialog(parent)
     d.setWindowTitle("Диапазоны и ожидание действий")
     layout = QVBoxLayout(d)
@@ -119,7 +119,6 @@ def inspect(parent, a, initial_key=None):
     right.setMinimumWidth(390)
     scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumWidth(420)
     scroll.setWidget(right);row.addWidget(scroll)
-    rows=sorted(a.all_actions,key=lambda x:-x[3])
     payout_details=a.tournament_values
     if payout_details:
         msg=['Ход · фишки BB · за место · баунти сразу · будущие баунти (оценка)']
@@ -127,55 +126,15 @@ def inspect(parent, a, initial_key=None):
         if payout_details.get('risk'):
             q=payout_details['risk'];msg.append(f"Без ничьих: по фишкам {q['chip_threshold']:.1%}, по выплатам {q['prize_threshold']:.1%}, премия за риск {100*q['risk_premium']:+.1f} п.п.")
         col.addWidget(label('\n'.join(msg),'caption',wrap=True))
-    if rows:
-        def label_for(x):
-            if not x:
-                return "не измерено"
-            return ACTION_RU.get(x["kind"], x["kind"]) + (f" до {x['total']:g}" if x["kind"] in ("bet","raise","allin") else "")
-        def as_action(row):
-            return {'kind': row[0], 'total': row[1]}
-        best = a.best_ev_action or as_action(rows[0])
-        summary = f"EV в {a.ev_unit}, {a.ev_origin}. Лучший по EV — {label_for(best)}."
-        if a.has_frequencies:
-            frequent = a.most_frequent_action or as_action(max(rows, key=lambda x: x[2]))
-            summary += f" Чаще всего — {label_for(frequent)}."
-        if a.close_decision:
-            summary += " Ходы близки (разница ≤ 1% банка)."
-        col.addWidget(label(summary, "caption", wrap=True))
-    grid = QGridLayout()
-    grid.setVerticalSpacing(12)
-    grid.setHorizontalSpacing(12)
-    col.addLayout(grid)
-    for j, name in enumerate(("Ход", "Частота" if a.has_frequencies else "", "EV", "От лучшего")):
-        grid.setRowMinimumHeight(0,22);grid.addWidget(label(name, "caption"), 0, j)
-    pal = current()
-    for i, (kind, amount, freq, ev) in enumerate(rows):
-        grid.setRowMinimumHeight(2*i+1,26)
-        name = ACTION_RU[kind]
-        if kind in ("bet", "raise", "allin"):
-            name += f" {amount:g}"
-        detail = next((x for x in a.action_values if x['kind'] == kind and x['total'] == amount), None)
-        if detail:
-            name += f" · +{detail['paid_now']:g} / всего {detail['total']:g} BB"
-        gap = ev - rows[0][3]
-        grid.addWidget(QLabel(name), 2 * i + 1, 0)
-        if a.has_frequencies:
-            grid.addWidget(QLabel(f"{freq:.1%}"), 2 * i + 1, 1)
-        value = QLabel(f"{ev:+.3f}")
-        value.setStyleSheet("color:" + (pal.green if abs(gap) < 1e-6 else pal.text))
-        grid.addWidget(value, 2 * i + 1, 2)
-        grid.addWidget(QLabel(f"{gap:.3f}" if abs(gap) > 1e-6 else "Лучший"), 2 * i + 1, 3)
-        bar = QProgressBar()
-        bar.setTextVisible(False)
-        bar.setFixedHeight(5)
-        bar.setRange(0, 1000)
-        bar.setValue(round(1000 * (1 + gap / max(0.000001, rows[0][3] - rows[-1][3]))))
-        bar.setStyleSheet(
-            f"QProgressBar {{background:{pal.fill}; border:0; border-radius:2px;}} QProgressBar::chunk {{background:{pal.green if i == 0 else pal.accent}; border-radius:2px;}}"
-        )
-        grid.addWidget(bar, 2 * i + 2, 0, 1, 4)
-    if not rows:
-        col.addWidget(label("Для этого решения нет оценок EV.", "caption"))
+    from .strategy_ui import CompareActions
+    from .training_review import Decision, analysis_metadata
+    meta=analysis_metadata(a)
+    if a.has_frequencies and not a.source:  # live Analysis, not a legacy saved Decision
+        meta['frequency_scope']='exact'
+    card=Decision('Инспектор','',0,state,state.street if state else '', '', None,
+                  tuple(a.all_actions), a.ev_unit, **meta)
+    paid={(x['kind'],x['total']):x.get('paid_now') for x in a.action_values}
+    col.addWidget(CompareActions(card,paid_now=paid,hand=a.hero_key or 'исходная рука'))
     if a.history_scenarios:
         h=a.history_scenarios
         col.addWidget(label(h["status"],"caption",wrap=True))

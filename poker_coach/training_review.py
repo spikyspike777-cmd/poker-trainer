@@ -70,7 +70,7 @@ class Decision:
 def frequency_scope(source, confirmed):
     if not confirmed or not isinstance(source, str) or not source.strip():
         return 'none' if confirmed is False else 'unknown'
-    low = source.casefold()
+    low = source.split(' · диапазоны — ')[0].casefold()
     if any(x in low for x in ('эвристик', 'heuristic')):
         return 'none'
     if any(x in low for x in ('mccfr', 'групп похож', 'кластер', 'абстракт', 'чарт', 'префлоп-таблица')):
@@ -110,12 +110,24 @@ def journal_metadata(report, actions):
 
 
 def imported(hands):
-    return [Decision('PokerStars', h.hand_id, i, d.state, d.street,
+    return [reconcile(Decision('PokerStars', h.hand_id, i, d.state, d.street,
                      'bet' if d.actual.startswith('бет ') else d.kind, d.played_total,
                      tuple(d.advice.all_actions if d.advice else ()), d.ev_unit or 'BB',
                      d.ev_loss, d.loss_reason or d.note, (h.hand_id,i),
-                     effective_total=getattr(d, 'effective_total', None), **analysis_metadata(d.advice))
+                     effective_total=getattr(d, 'effective_total', None), **analysis_metadata(d.advice)))
             for h in hands for i,d in enumerate(h.decisions)]
+
+def reconcile(r):
+    # Some old imports matched a nearby tree size. Never give it that price.
+    from .strategy_review import actions, played, matches
+    if r.state and r.alternatives:
+        xs = actions(r)
+        actual = next((x for x in xs if matches(x, played(r))), None)
+        r.measured = round(max(x.ev for x in xs) - actual.ev, 8) if actual else None
+        if actual is None:
+            r.reason = r.reason or 'сыгранный размер не оценён'
+    return r
+
 
 def journal(store,game):
     from . import session
@@ -131,13 +143,18 @@ def journal(store,game):
             if len(added)!=1:continue
             e=added[0]
             if e['i']!=old['hero'] or e.get('backfill'):continue
-            rec=json.loads(left['report'] or '{}');reason=''
+            try:
+                rec=json.loads(left['report'] or '{}')
+            except (TypeError, ValueError):
+                rec={}
+            if not isinstance(rec, dict): rec={}
+            reason=''
             try:s=GameState.model_validate(rec['solve_state']) if rec.get('solve_state') else session.state(old)
             except (ValueError,TypeError,KeyError) as err:s=None;reason=str(err)
-            alts=tuple(rec.get('actions',()));loss=session_profile.loss(alts,e)
-            if loss is None:reason=reason or rec.get('ev_review',{}).get('reason') or 'сыгранный ход не оценён'
-            unit=rec.get('analysis',{}).get('ev_unit') or ('единицы призовых выплат' if rec.get('unit')=='приз.' else 'турнирные BB' if old.get('tournament') else 'BB')
-            out.append(Decision('Журнал',str(h['id']),left['id'],s,e['street'],e['kind'],e.get('to'),alts,unit,loss,reason,(j,idx),**journal_metadata(rec,alts)))
+            raw=rec.get('actions');alts=tuple(raw) if isinstance(raw,(list,tuple)) else ();loss=None
+            if loss is None:reason=reason or (rec.get('ev_review') or {}).get('reason') or 'сыгранный ход не оценён'
+            unit=(rec['analysis'].get('ev_unit') if isinstance(rec.get('analysis'),dict) else None) or ('единицы призовых выплат' if rec.get('unit')=='приз.' else 'турнирные BB' if old.get('tournament') else 'BB')
+            out.append(reconcile(Decision('Журнал',str(h['id']),left['id'],s,e['street'],e['kind'],e.get('to'),alts,unit,loss,reason,(j,idx),**journal_metadata(rec,alts))))
     return out
 
 def select(rows,filters=(),repeated=False):
