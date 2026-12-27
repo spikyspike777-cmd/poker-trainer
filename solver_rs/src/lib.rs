@@ -13,6 +13,7 @@ mod snapshot;
 mod flop;
 use pyo3::prelude::*;
 use rayon::prelude::*;
+pyo3::create_exception!(solver_rs, StrategyMemoryError, pyo3::exceptions::PyMemoryError);
 use std::sync::{Arc,atomic::{AtomicBool,AtomicUsize,Ordering}};
 thread_local!{static TIMING:std::cell::Cell<(f64,f64)>=const{std::cell::Cell::new((0.,0.))};}
 #[pyfunction]
@@ -542,7 +543,7 @@ impl Ctx {
                 };
                 let q0: Vec<f64> = r0.iter().zip(&self.hands[0]).map(|(r, h)| if has(*h, card) { 0.0 } else { *r }).collect();
                 let q1: Vec<f64> = r1.iter().zip(&self.hands[1]).map(|(r, h)| if has(*h, card) { 0.0 } else { *r }).collect();
-                let (u0, u1) = self.showdown(id, 1.0, 0.0, &q0, &q1);
+                let (u0, u1) = self.showdown(id, 1.0, 0.0, &q0, &q1, 2);
                 let mm = [self.compat(0, &q1), self.compat(1, &q0)];
                 let us = [u0, u1];
                 let mut out: [(Vec<f64>, Vec<f64>); 2] = [(vec![], vec![]), (vec![], vec![])];
@@ -742,10 +743,12 @@ impl Ctx {
         (win, lose)
     }
 
-    fn showdown(&self, id: usize, pot: f64, c: f64, r0: &[f64], r1: &[f64]) -> Util {
+    fn showdown(&self, id: usize, pot: f64, c: f64, r0: &[f64], r1: &[f64], upd: usize) -> Util {
         let sh = &self.shows[id];
         let pot = pot - self.fee(pot + 2.0 * c);
-        (self.show_value(sh, 0, pot, c, r1), self.show_value(sh, 1, pot, c, r0))
+        // Alternating updates need both reaches but only one payoff vector.
+        (if upd == 1 { vec![] } else { self.show_value(sh, 0, pot, c, r1) },
+         if upd == 0 { vec![] } else { self.show_value(sh, 1, pot, c, r0) })
     }
 
     fn show_value(&self, sh: &Show, me: usize, pot: f64, c: f64, opp: &[f64]) -> Vec<f64> {
@@ -754,16 +757,12 @@ impl Ctx {
         payoff_vector(comp, &win, &lose, pot, c)
     }
 
-    fn fold(&self, folder: usize, pot: f64, c: [f64; 2], r0: &[f64], r1: &[f64]) -> Util {
-        let c0 = self.compat(0, r1);
-        let c1 = self.compat(1, r0);
-        // The uncalled part of a bet is returned before the room takes rake.
-        let pot = pot - self.fee(pot + 2.0 * c[folder]);
-        if folder == 0 {
-            (c0.iter().map(|m| -c[0] * m).collect(), c1.iter().map(|m| (pot + c[0]) * m).collect())
-        } else {
-            (c0.iter().map(|m| (pot + c[1]) * m).collect(), c1.iter().map(|m| -c[1] * m).collect())
-        }
+    fn fold_value(&self, seat: usize, folder: usize, pot: f64, paid: f64, opp: &[f64]) -> Vec<f64> {
+        // Return the uncalled bet before computing the fee.
+        let payoff = if seat == folder { -paid } else { pot + paid - self.fee(pot + 2. * paid) };
+        let mut mass = self.compat(seat, opp);
+        for m in &mut mass { *m *= payoff; }
+        mass
     }
 
     /// Лист улицы, после которого выходит карта: все карты считаются параллельно.
@@ -782,8 +781,8 @@ impl Ctx {
                 let q1: Vec<f64> = r1.iter().zip(&self.hands[1]).map(|(r, h)| if has(*h, card) { 0.0 } else { *r }).collect();
                 let (mut a, mut b) = self.cfr(kid, 0, &q0, &q1, iter, upd);
                 // полезность следующей улицы считается от её стартового банка; переводим к началу этой
-                let m0 = self.compat(0, &q1);
-                let m1 = self.compat(1, &q0);
+                let m0 = if upd == 1 { vec![] } else { self.compat(0, &q1) };
+                let m1 = if upd == 0 { vec![] } else { self.compat(1, &q0) };
                 for h in 0..a.len() {
                     a[h] = if has(self.hands[0][h], card) { 0.0 } else { (a[h] - (c + baseline) * m0[h]) * deal.weight };
                 }
@@ -793,12 +792,15 @@ impl Ctx {
                 (a, b)
             })
             .collect();
-        let mut u0 = vec![0.0; self.n(0)];
-        let mut u1 = vec![0.0; self.n(1)];
-        if baseline > 0.0 {
-            for (u, m) in u0.iter_mut().zip(self.compat(0, r1)) { *u = baseline * m; }
-            for (u, m) in u1.iter_mut().zip(self.compat(1, r0)) { *u = baseline * m; }
-        }
+        let initial = |seat: usize, opp: &[f64]| {
+            if upd == 1 - seat { return vec![]; }
+            if baseline == 0. { return vec![0.; self.n(seat)]; }
+            let mut u = self.compat(seat, opp);
+            for x in &mut u { *x *= baseline; }
+            u
+        };
+        let mut u0 = initial(0, r1);
+        let mut u1 = initial(1, r0);
         for (a, b) in parts {
             for (x, y) in u0.iter_mut().zip(a) {
                 *x += y;
@@ -810,18 +812,25 @@ impl Ctx {
         (u0, u1)
     }
 
-    fn baseline(&self, st: &Street, d: usize) -> f64 {
-        if self.deals[d].cards.len() + st.board.len() < 52 { (st.tree.pot - self.fee(st.tree.pot)) * 0.5 } else { 0.0 }
+    fn baseline(&self, st: &Street, d: usize, paid: f64) -> f64 {
+        if self.deals[d].cards.len() + st.board.len() == 52 {
+            return 0.;
+        }
+        // Split the called pot, then subtract this street's matched bet.
+        (st.tree.pot - self.fee(st.tree.pot + 2. * paid)) * 0.5
     }
 
-    fn correct(&self, out: &mut [f64], seat: usize, reach: &[f64], pot: f64, paid: f64, terminal: bool) {
+    fn correct(&self, d: usize, out: &mut [f64], seat: usize, reach: &[f64], pot: f64, paid: f64, terminal: bool) {
         let net = pot + 2. * paid - self.fee(pot + 2. * paid);
         if terminal {
             for (u, mass) in out.iter_mut().zip(self.compat(seat, reach)) {
                 *u = (net * 0.5 - paid) * mass;
             }
         }
-        if let Some(cv) = &self.control { cv.add(out, seat, reach, net, terminal); }
+        if let Some(cv) = &self.control {
+            if d == 0 { cv.add(out, seat, reach, net, terminal); }
+            else { cv.add_turn(d, out, seat, reach, net); }
+        }
     }
 
     /// Один проход CFR+. iter == 0 — только оценка по средней стратегии, без обновления.
@@ -832,20 +841,24 @@ impl Ctx {
             (nd.kind, nd.player, nd.c, nd.acts.len(), st.tree.pot)
         };
         match kind {
-            Kind::Fold => return self.fold(player, pot, c, r0, r1),
+            Kind::Fold => return (
+                if upd == 1 { vec![] } else { self.fold_value(0, player, pot, c[player], r1) },
+                if upd == 0 { vec![] } else { self.fold_value(1, player, pot, c[player], r0) },
+            ),
             Kind::Close => {
                 return match st.after {
-                    Next::Show(id) => self.showdown(id, pot, c[0], r0, r1),
+                    Next::Show(id) => self.showdown(id, pot, c[0], r0, r1, upd),
                     Next::Deal(d) => {
                         let leaf = st.leaf_of[node];
-                        let baseline = self.baseline(st, d);
+                        let baseline = self.baseline(st, d, c[0]);
                         let terminal = st.kids[leaf].is_empty();
                         let (mut a, mut b) = if terminal {
-                            (vec![0.; self.n(0)], vec![0.; self.n(1)])
+                            (if upd == 1 { vec![] } else { vec![0.; self.n(0)] },
+                             if upd == 0 { vec![] } else { vec![0.; self.n(1)] })
                         } else { self.chance(&mut st.kids[leaf], d, c[0], baseline, r0, r1, iter, upd) };
-                        if d == 0 && self.control.is_some() {
-                            self.correct(&mut a, 0, r1, pot, c[0], terminal);
-                            self.correct(&mut b, 1, r0, pot, c[0], terminal);
+                        if self.control.is_some() {
+                            if upd != 1 { self.correct(d, &mut a, 0, r1, pot, c[0], terminal); }
+                            if upd != 0 { self.correct(d, &mut b, 1, r0, pot, c[0], terminal); }
                         }
                         (a,b)
                     }
@@ -877,6 +890,23 @@ impl Ctx {
         }
         let n_me = self.n(player);
         let mut strat = strategy(&st.store, node, n_me, n_acts, iter == 0);
+        // A uniform prior over actions overweights aggression when several
+        // bet sizes are available. Use a passive starting policy and pot
+        // odds to seed defence on the first pass only.
+        if iter == 1 && self.control.as_ref().is_some_and(|cv| cv.conditional()) {
+            let facing = c[1 - player] - c[player];
+            let fold = facing / (pot + c[0] + c[1]);
+            for row in strat.chunks_exact_mut(n_acts) {
+                if facing > 0. {
+                    row.fill(0.);
+                    row[0] = fold;
+                    row[1] = 1. - fold;
+                } else {
+                    row.fill((1. / 3.) / (n_acts - 1) as f64);
+                    row[0] = 2. / 3.;
+                }
+            }
+        }
         // Constrain the response at facing-bet nodes. Positive values reserve
         // probability for folding, negative for calling. Average strategy
         // already includes the constraint, so never apply it on evaluation.
@@ -892,8 +922,9 @@ impl Ctx {
                 fixed = Some((action, mass));
             }
         }
-        let mut utils: Vec<Vec<f64>> = Vec::with_capacity(n_acts);
-        let mut other = vec![0.0; self.n(1 - player)];
+        let keep_mine = upd != 1 - player;
+        let mut utils = Vec::with_capacity(if keep_mine { n_acts } else { 0 });
+        let mut other = if upd == player { vec![] } else { vec![0.0; self.n(1 - player)] };
         let reach_me = if player == 0 { r0 } else { r1 };
         let mut q = vec![0.0; n_me];
         for a in 0..n_acts {
@@ -904,7 +935,10 @@ impl Ctx {
             for (o, t) in other.iter_mut().zip(theirs) {
                 *o += t;
             }
-            utils.push(mine);
+            if keep_mine { utils.push(mine); }
+        }
+        if !keep_mine {
+            return if player == 0 { (vec![], other) } else { (other, vec![]) };
         }
         let mut mine = vec![0.0; n_me];
         for h in 0..n_me {
@@ -945,13 +979,7 @@ impl Ctx {
         let pot = st.tree.pot;
         // A best response only needs the responding player's counterfactual payoff.
         match nd.kind {
-            Kind::Fold => {
-                let c = nd.c[nd.player];
-                let payoff = if nd.player == br { -c } else { pot + c - self.fee(pot + 2.0*c) };
-                let mut mass = self.compat(br, r_opp);
-                for m in &mut mass { *m *= payoff; }
-                mass
-            }
+            Kind::Fold => self.fold_value(br, nd.player, pot, nd.c[nd.player], r_opp),
             Kind::Close => match st.after {
                 Next::Show(id) => {
                     let c = nd.c[0];
@@ -959,7 +987,7 @@ impl Ctx {
                 }
                 Next::Deal(d) | Next::Net(d) => {
                     let deal = &self.deals[d];
-                    let baseline = self.baseline(st, d);
+                    let baseline = self.baseline(st, d, nd.c[0]);
                     let c = nd.c[0] + baseline;
                     let kids = &st.kids[st.leaf_of[node]];
                     let parts: Vec<Vec<f64>> = kids
@@ -977,7 +1005,7 @@ impl Ctx {
                         })
                         .collect();
                     let mut out = vec![0.0; self.n(br)];
-                    if baseline > 0.0 {
+                    if baseline != 0.0 {
                         for (u, m) in out.iter_mut().zip(self.compat(br, r_opp)) { *u = baseline * m; }
                     }
                     for v in parts {
@@ -985,8 +1013,8 @@ impl Ctx {
                             *x += y;
                         }
                     }
-                    if d == 0 && self.control.is_some() {
-                        self.correct(&mut out, br, r_opp, pot, nd.c[0], kids.is_empty());
+                    if self.control.is_some() {
+                        self.correct(d, &mut out, br, r_opp, pot, nd.c[0], kids.is_empty());
                     }
                     out
                 }
@@ -1117,7 +1145,7 @@ type Answer = (Vec<(u8, f64, f64, f64)>, f64, Vec<f64>, Vec<f64>, Vec<f64>, f64,
                     pot, stack, sizes, root_raises, deeper_sizes, deeper_raises, raise_mult, extra_bet, oop_can_lead,
                     iterations, hero_player, hero_index, path, want_reach, want_expl, want_all, alternate, board,
                     want_values, net=None, quadratic=None, response_lock=None, rake=None,
-                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None, alternatives=None, cancel=None, memory_mib=512))]
+                    tolerance=0.0, raise_options=None, requested_size=None, dcfr=false, adaptive=false, edges=None, warm=None, snapshot=None, alternatives=None, cancel=None, memory_mib=512, turn_ranks=None))]
 #[allow(clippy::too_many_arguments)]
 fn solve(
     py: Python<'_>,
@@ -1165,6 +1193,7 @@ fn solve(
     alternatives: Option<Vec<f64>>,
     cancel: Option<PyRef<CancelFlag>>,
     memory_mib:usize,
+    turn_ranks: Option<flop::TurnRanks>,
 ) -> PyResult<Answer> {
     let stop=cancel.map(|x|x.stop.clone());check_stop(&stop)?;
     let n = [hands0.len(), hands1.len()];
@@ -1219,6 +1248,9 @@ fn solve(
             return Err(pyo3::exceptions::PyValueError::new_err("Недопустимый размер ответа"));
         }
     }
+    if turn_ranks.is_some() && edges.is_none() {
+        return Err(pyo3::exceptions::PyValueError::new_err("Invalid flop settings"));
+    }
     let control = if let Some(edge) = edges {
         if root_next != -1 || board.len()!=3 || uses_net || deals.len()<2 || n.contains(&0)
             || edge.len()!=n[0]*n[1] || edge.iter().enumerate().any(|(i,e)| {
@@ -1228,7 +1260,10 @@ fn solve(
             }) {
             return Err(pyo3::exceptions::PyValueError::new_err("Invalid exact flop payoff matrix"));
         }
-        Some(py.allow_threads(||flop::Control::new(edge,&hands,&shows,deals[0].weight*deals[1].weight)))
+        if let Some(ranks) = &turn_ranks {
+            flop::check_ranks(ranks, &deals, n, shows.len())?;
+        }
+        Some(py.allow_threads(||flop::Control::new(edge,&hands,&shows,&deals,turn_ranks.as_ref())))
     } else {None};
     let alternatives=alternatives.unwrap_or_default();
     if alternatives.len()>4 || alternatives.iter().any(|&to| !legal_raise(last,increment,stack,to,true)) {
@@ -1244,7 +1279,7 @@ fn solve(
     let extra = observed.first().copied().unwrap_or(extra_bet);
     let build_start=std::time::Instant::now();let budget=AtomicUsize::new(memory_mib.saturating_mul(1024*1024));
     let mut root = py.allow_threads(|| ctx.make_street(&board, pot, stack, &sizes, extra,
-        oop_can_lead, root_raises, to_next(root_next), &deeper, &observed,&budget)).map_err(|_|pyo3::exceptions::PyMemoryError::new_err(format!("Остановлено построение дерева: бюджет стратегии {} МиБ",memory_mib)))?;
+        oop_can_lead, root_raises, to_next(root_next), &deeper, &observed,&budget)).map_err(|_|StrategyMemoryError::new_err(format!("Остановлено построение дерева: бюджет стратегии {} МиБ",memory_mib)))?;
     let tree_seconds=build_start.elapsed().as_secs_f64();
 
     if let Some((oop,ip))=warm {
@@ -1276,7 +1311,10 @@ fn solve(
         let mut stagnant = 0;
         for it in 1..=hard_cap {
             if stopped(&stop) {break;}
-            if alternate {
+            // The common initial policy is fixed for both players. Compute
+            // both regrets in a single traversal before alternating updates.
+            let initial = it == 1 && ctx.control.as_ref().is_some_and(|cv| cv.conditional());
+            if alternate && !initial {
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 0); // поочерёдные обновления: сначала один игрок,
                 ctx.cfr(&mut root, 0, &w0, &w1, it, 1); // затем другой — уже против его новой стратегии
             } else {
@@ -1432,7 +1470,8 @@ fn leaf_features(
 
 #[pymodule]
 fn solver_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add("SOLVER_REVISION", 14)?;m.add_function(wrap_pyfunction!(last_timing,m)?)?;
+    m.add("StrategyMemoryError", m.py().get_type::<StrategyMemoryError>())?;
+    m.add("SOLVER_REVISION", 15)?;m.add_function(wrap_pyfunction!(last_timing,m)?)?;
     m.add_class::<multiway::PrizeReport>()?;
     m.add_function(wrap_pyfunction!(multiway::audit_terminal, m)?)?;
     m.add_class::<CancelFlag>()?;

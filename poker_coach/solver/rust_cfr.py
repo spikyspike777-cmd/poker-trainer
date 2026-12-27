@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from threading import BoundedSemaphore, Lock
 from copy import copy
+from dataclasses import dataclass
 from array import array
 from itertools import combinations
 from functools import lru_cache
@@ -76,6 +77,10 @@ def _rank_vector(board, hand):
 
 
 def _flop_edges(board, ranges, gpu=False):
+    return _flop_data(board, ranges, gpu)[0]
+
+
+def _flop_data(board, ranges, gpu=False, turns=()):
     # Relabel suits consistently across public cards and both ranges. This
     # allows equivalent boards to reuse cached rank vectors without changing
     # the caller's ordering of hands or the original card-removal constraints.
@@ -100,13 +105,27 @@ def _flop_edges(board, ranges, gpu=False):
 
     left, right = map(ranks, ranges)
     requests.check()
+    edges = None
     if gpu:
         from .accelerate import cuda_edges
 
         edges = cuda_edges(left, right)
-        if edges is not None:
-            return edges
-    return solver_rs.flop_edges(left, right)
+    if edges is None:
+        edges = solver_rs.flop_edges(left, right)
+    if not turns:
+        return edges, None
+
+    # Reuse the 1,176 unordered boards, including both orders of each
+    # pair. Index the *same* suit permutation used for the cached ranks.
+    import numpy as np
+
+    indexes = {c: [] for c in deck if c not in public}
+    for i, (x, y, _) in enumerate(_runouts(public)):
+        indexes[x].append(i)
+        indexes[y].append(i)
+    cols = [i for t in turns for i in indexes[canonical([deck[t]])[0]]]
+    conditional = tuple(np.ascontiguousarray(np.asarray(side)[:, cols]) for side in (left, right))
+    return edges, conditional
 
 
 def _spread(cards, k: int, offset: int):
@@ -139,6 +158,22 @@ def hand_values(hands, villains, hero_reach, villain_reach, frequencies, values)
     return out
 
 
+@dataclass(frozen=True)
+class _FlopPlan:
+    turns: int
+    rivers: int
+    conditional: bool = False
+
+    def diagnostics(self):
+        return dict(
+            turns=self.turns,
+            rivers_per_turn=self.rivers,
+            ordered_draws=self.turns * self.rivers,
+            full_enumeration=self.turns == 49 and self.rivers == 48,
+            exact_turn_showdown=self.conditional or self.rivers == 48,
+        )
+
+
 class RustCFR:
     name = "свой солвер на Rust (CFR+)"
 
@@ -154,7 +189,7 @@ class RustCFR:
         self.flop_sizes, self.flop_turn_sizes, self.flop_river_sizes = flop_sizes, flop_turn_sizes, flop_river_sizes
         self.raise_mult = raise_mult
         self.iterations, self.turn_iterations, self.flop_iterations = iterations, turn_iterations, flop_iterations
-        self.flop_cards = flop_cards                     # сколько карт тёрна и ривера перебирать на флопе
+        self.flop_cards = flop_cards  # nominal square budget, redistributed for live flops
         self.solve_flop = solve_flop
         self.flop_sampling = flop_sampling               # как выбирать карты тёрна и ривера на флопе
         self.flop_seed = 0
@@ -168,6 +203,7 @@ class RustCFR:
         self.quadratic = None
         self.dcfr = False
         self.exact_flop = False
+        self.nested = True  # allow matched comparisons with the original square sampler
         self.max_raises = max_raises
         self.river_raises = None
         self._cache: dict = {}
@@ -221,7 +257,24 @@ class RustCFR:
 
     # ---------- раскладка продолжений борда ----------
 
-    def _layout(self, board, draws=None):
+    def _flop_plan(self, ranges):
+        draws = min(49, self.flop_cards)
+        if draws < 1:
+            raise ValueError("Нужна хотя бы одна карта продолжения")
+        if (self.calculation and self.calculation.mode == "maximum"
+                and not self.calculation.flop_texture and max(map(len, ranges)) <= 90):
+            draws = max(18, draws)
+        # Limit the two orientations of the signed 16-bit residual matrices
+        # to 64 MB in total. The public sample never uses actual hole cards.
+        if (7 <= draws < 49 and self._control(3) and self.nested
+                and self.flop_sampling == "balanced"
+                and (self.flop_turn_sizes or self.flop_river_sizes)
+                and getattr(solver_rs, "SOLVER_REVISION", 0) >= 15
+                and len(ranges[0]) * len(ranges[1]) * 49 <= 16_000_000):
+            return _FlopPlan(49, round(draws * draws / 49), True)
+        return _FlopPlan(draws, min(draws, 48))
+
+    def _layout(self, board, plan=None):
         """-> (полные борды для вскрытий, карты выходов, что дальше, веса, что после текущей улицы)."""
         deck = [c for c in eval7.Deck().cards if c not in board]
         if len(board) == 5:
@@ -233,7 +286,7 @@ class RustCFR:
         rng = random.Random(seed + (str(self.flop_seed) if self.flop_seed else ""))
         if self.flop_cards < 1:
             raise ValueError("Нужна хотя бы одна карта продолжения")
-        k = min(draws if draws is not None else self.flop_cards, len(deck))
+        k = plan.turns if plan else min(self.flop_cards, len(deck))
 
         def pick(cards, off, public):
             count = min(k, len(cards))
@@ -249,11 +302,20 @@ class RustCFR:
             if self.flop_sampling == "stratified":
                 return _spread(cards, count, off)
             return rng.sample(cards, count)
-        turns = pick(deck, 0, board)
+        scheduled = None
+        if plan and plan.conditional:
+            from .public_chance import river_cycles
+
+            turns, scheduled = river_cycles(deck, plan.rivers, rng)
+            k = len(turns)
+        else:
+            turns = pick(deck, 0, board)
         shows, cards, nexts, weights = [], [[_idx(c) for c in turns]], [[-(i + 2) for i in range(k)]], [49 / (k * 45)]
         for n, t in enumerate(turns):
-            rest = [c for c in deck if c != t]
-            rivers = pick(rest, n + 1, [*board,t])
+            if scheduled is None:
+                rivers = pick([c for c in deck if c != t], n + 1, [*board, t])
+            else:
+                rivers = scheduled[n]
             cards.append([_idx(c) for c in rivers])
             nexts.append([len(shows) + j for j in range(len(rivers))])
             weights.append(48 / (len(rivers) * 44))
@@ -271,7 +333,7 @@ class RustCFR:
     def _control(self, street):
         return (
             street == 3
-            and self.flop_cards < 48
+            and self.flop_cards < 49
             and hasattr(solver_rs, "flop_edges")
             and (self.exact_flop or (self.calculation and self.calculation.mode != "fast"))
         )
@@ -297,9 +359,32 @@ class RustCFR:
             return self.value_net
         return _bundled_turn_net() if cfg and cfg.turn_net else None
 
-    def _run(self, board, ranges, weights, pot, stack, extra, lead, hero_p, hero_i, path, want_reach=False,
-             want_expl=False, want_all=False, response_lock=None, requested_size=None, additions=(), alternatives=()):
+    def _run(self, board, ranges, *args, chance_info=None, **kwargs):
         board = list(board)
+        requested = self._flop_plan(ranges) if len(board) == 3 else None
+        plan = requested
+        # Only the native strategy budget is recoverable. A real allocator
+        # failure or cancellation must propagate. Keep every turn and action,
+        # taking a shorter prefix of the same public river schedule.
+        while True:
+            requests.check()
+            try:
+                result = self._run_plan(board, ranges, *args, plan=plan, **kwargs)
+            except getattr(solver_rs, "StrategyMemoryError", ()):
+                if not plan or not plan.conditional or plan.rivers == 1:
+                    raise
+                plan = _FlopPlan(plan.turns, (plan.rivers + 1) // 2, True)
+                continue
+            if chance_info is not None and plan:
+                chance_info.clear()
+                chance_info.update(plan.diagnostics())
+                if plan != requested:
+                    chance_info["requested_rivers"] = requested.rivers
+            return result
+
+    def _run_plan(self, board, ranges, weights, pot, stack, extra, lead, hero_p, hero_i, path, want_reach=False,
+                  want_expl=False, want_all=False, response_lock=None, requested_size=None, additions=(),
+                  alternatives=(), *, plan):
         n = len(board)
         if n == 5:
             raises = self.max_raises if self.river_raises is None else self.river_raises
@@ -346,8 +431,6 @@ class RustCFR:
                     deeper_sizes[0] = [0.33, 0.75]
         if additions:
             sizes = sorted(set(sizes).union(additions))
-        draws = (18 if n == 3 and settings and not settings.flop_texture and settings.mode == "maximum"
-                 and width <= 90 else self.flop_cards)
         warm = self._warm(n)
         native7 = getattr(solver_rs, "SOLVER_REVISION", 0) >= 7
         control = bool(self._control(n))
@@ -355,6 +438,7 @@ class RustCFR:
         adaptive = bool(native7 and settings and settings.adaptive and tolerance > 0)
         gpu = bool(control and settings and settings.gpu)
         tree_key = (
+            plan,
             settings.strategy_memory_mib if settings else 512,
             warm,
             dcfr,
@@ -370,7 +454,6 @@ class RustCFR:
             stack,
             lead,
             iters,
-            draws,
             self.flop_sampling,
             self.flop_seed,
             self.alternate,
@@ -420,7 +503,7 @@ class RustCFR:
             result = self._cache.get(key)
         if result is not None:
             return result
-        shows, cards, nexts, dweights, root_next = self._layout(board,draws)
+        shows, cards, nexts, dweights, root_next = self._layout(board, plan)
         base = set(board)
         strengths = [[], []]
         for full in shows:
@@ -433,9 +516,13 @@ class RustCFR:
             root_next = -1000
         opts = {}
         if native7:
-            opts = dict(
-                dcfr=dcfr, adaptive=adaptive, edges=_flop_edges(board, ranges, gpu) if control else None
-            )
+            opts = dict(dcfr=dcfr, adaptive=adaptive)
+            if control:
+                turns = cards[0] if plan.conditional else ()
+                edges, conditional = _flop_data(board, ranges, gpu, turns)
+                opts["edges"] = edges
+                if conditional is not None:
+                    opts["turn_ranks"] = conditional
         if reusable:
             opts["snapshot"] = solver_rs.Snapshot()
         if warm:
@@ -540,7 +627,7 @@ class RustCFR:
             checks=[replicate(self.flop_seed+i,draws) for i in (503,607,701)]
             data=evidence(primary,checks,spot.pot)
             sampled+=4*draws*min(draws,48)
-        primary.chance_diagnostics=dict(**data,ordered_draws=sampled,draws_per_street=draws)
+        primary.chance_diagnostics.update(**data, ordered_draws=sampled, draws_per_street=draws)
         return primary
 
     def _solve_once(self, spot: Spot) -> SolverResult:
@@ -557,6 +644,7 @@ class RustCFR:
         ranges[hero_p], ranges[1 - hero_p] = hero_range, list(spot.villain_range)
         weights[hero_p], weights[1 - hero_p] = hw, vw
         hero_i = next(i for i, c in enumerate(hero_range) if set(c) == set(spot.hero))
+        chance = {}
         if spot.path is not None:
             path = list(spot.path)
         elif hero_p == 1 and spot.facing_bet == 0:
@@ -593,6 +681,7 @@ class RustCFR:
                 requested_size=spot.requested_size,
                 additions=additions,
                 alternatives=alternatives,
+                chance_info=chance,
             )
 
         acts, equity, w, *_rest = evaluate()
@@ -607,8 +696,9 @@ class RustCFR:
             reach=min(1.,sum(current)/max(1e-12,sum(initial))) if path else 1.
             range_aggression=sum(sum(f*m for f,m in zip(row,current)) for act,row in zip(acts,_rest[3]) if act[0]>=3)/max(1e-12,sum(current))
             picks,sizing_events=plan(acts,path,spot.pot,spot.stack,len(spot.board),reach,
-                                     max(len(ranges[0]),len(ranges[1])),self.flop_cards,spot.requested_size,
-                                     range_aggression=range_aggression)
+                                     max(len(ranges[0]),len(ranges[1])),chance.get("turns", self.flop_cards),
+                                     spot.requested_size, range_aggression=range_aggression,
+                                     rivers_per_turn=chance.get("rivers_per_turn"))
             if picks and getattr(solver_rs,"SOLVER_REVISION",0)>=9:
                 first_pass=_rest[-1]
                 # One re-solve; all candidates and the baseline options share its strategy.
@@ -660,6 +750,16 @@ class RustCFR:
         result=SolverResult(actions, equity, ranges[1 - hero_p], list(w), name, _rest[-1],
                             gap if gap >= 0 else None, prof.tolerance * spot.pot if prof else None,
                             tuple(sorted(set(bet_sizes(spot.board, spot.pot, spot.stack, prof)).union(added))) if prof else (), by_hand)
+        if chance and path:
+            # Use final reaches after any size refinement. The event is the
+            # whole public line, integrated over both starting ranges.
+            from .sizing import joint_weights
+
+            initial = sum(joint_weights(*ranges, *weights))
+            reached = sum(joint_weights(*ranges, *_rest[:2]))
+            if initial > 0:
+                chance["line_probability"] = min(1.0, max(0.0, reached / initial))
+        result.chance_diagnostics = chance
         result.sizing_events=sizing_events
         return result
 

@@ -796,8 +796,18 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
     if memory_note:a.diagnostics+=' · '+memory_note
     a.chance_diagnostics = dict(getattr(res,"chance_diagnostics",{}))
     a.sizing_events=list(getattr(res,"sizing_events",[]))
-    if a.chance_diagnostics:
-        info=a.chance_diagnostics
+    info = a.chance_diagnostics
+    if "turns" in info:
+        coverage = "все выходы карт" if info["full_enumeration"] else "выборка для торговли"
+        a.diagnostics += f" · {coverage} {info['turns']} × {info['rivers_per_turn']} (тёрн × ривер)"
+        if "requested_rivers" in info:
+            a.diagnostics += f" · достигнут лимит памяти, запрошено риверов на тёрн — {info['requested_rivers']}"
+        if info["exact_turn_showdown"] and not info["full_enumeration"]:
+            a.diagnostics += " · точное вскрытие на каждом тёрне"
+    rare_line = info.get("line_probability", 1.0) < 0.01
+    if rare_line:
+        a.diagnostics += " · редкая линия флопа (<1%)"
+    if "leader" in info:
         kind,total=info["leader"]
         played=ACTION_RU[kind]+(f" до {total:g} BB" if kind in ("bet","raise","allin") else "")
         a.diagnostics += (f" · по EV ({played}): {info['status']}; "
@@ -874,6 +884,9 @@ def _solve(s: GameState, a: Analysis, hero, board, prior=None) -> None:
         margin = ranked[0] - ranked[1]
         if margin < 0.01 * pot0:
             r.insert(1, f"Два лучших хода близки по EV. Разница {margin:.3f} BB, меньше 1% банка.")
+    if rare_line:
+        r.insert(0, "При заданных диапазонах солвер доходит до этой линии флопа реже чем в 1% случаев. "
+                    "EV чувствителен к диапазону соперника. Проверьте историю и размер ставки.")
     a.reasons = r
     budget = " · лимит ×2" if s.calculation.extended else ""
     a.source = f"{res.name} · {s.calculation.profile.title}{budget} · {a.diagnostics} · диапазоны — " + (

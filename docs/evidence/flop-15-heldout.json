@@ -1,0 +1,1781 @@
+{
+  "revision": 15,
+  "split": "heldout",
+  "draws": 10,
+  "count": 40,
+  "comparable": 32,
+  "settings": {
+    "square": [
+      false,
+      32
+    ],
+    "cycles": [
+      true,
+      32
+    ],
+    "more_iterations": [
+      true,
+      64
+    ]
+  },
+  "summary": {
+    "square": {
+      "policy_ev_error": 4.195113,
+      "policy_ev_error_p95": 40.891493,
+      "action_ev_error": 5.640247,
+      "action_ev_error_p95": 24.789506,
+      "frequent_loss": 0.034094,
+      "frequent_loss_p95": 3.582045,
+      "nashconv_half_pct": 1.967309,
+      "nashconv_half_pct_p95": 4.156441
+    },
+    "cycles": {
+      "policy_ev_error": 3.694375,
+      "policy_ev_error_p95": 32.316435,
+      "action_ev_error": 4.96577,
+      "action_ev_error_p95": 32.863374,
+      "frequent_loss": 0.032022,
+      "frequent_loss_p95": 4.71554,
+      "nashconv_half_pct": 1.908318,
+      "nashconv_half_pct_p95": 4.263115
+    },
+    "more_iterations": {
+      "policy_ev_error": 2.249703,
+      "policy_ev_error_p95": 22.163813,
+      "action_ev_error": 3.894706,
+      "action_ev_error_p95": 17.193498,
+      "frequent_loss": 0.020965,
+      "frequent_loss_p95": 4.71554,
+      "nashconv_half_pct": 0.567031,
+      "nashconv_half_pct_p95": 1.667358
+    }
+  },
+  "rows": [
+    {
+      "id": "heldout-3-000",
+      "hash": "d6956989c3f25cad954ce5e045b1d5999bdb9fe7fc98b386a0ffb290fa8288b1",
+      "texture": "dry",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.281550086356764,
+        "policy_ev_error": 1.2635329692866886,
+        "frequent_loss": 0.15282488960069154,
+        "material_miss_n": 0,
+        "material_miss_d": 3,
+        "nashconv_half_pct": 0.7784422740775755,
+        "ref_nashconv_half_pct": 0.2936078856388728
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 0.5846082756312486,
+        "policy_ev_error": 0.5786886302340271,
+        "frequent_loss": 0.02585606092556348,
+        "material_miss_n": 0,
+        "material_miss_d": 3,
+        "nashconv_half_pct": 0.9022303913261757,
+        "ref_nashconv_half_pct": 0.2936078856388728
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 0.9419515472834307,
+        "policy_ev_error": 0.9863565161304021,
+        "frequent_loss": 0.02585606092556348,
+        "material_miss_n": 0,
+        "material_miss_d": 3,
+        "nashconv_half_pct": 0.2637539240622062,
+        "ref_nashconv_half_pct": 0.2936078856388728
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-001",
+      "hash": "b5ef21dc96a2b0074698e50eee0a4692baa4591c0cabfa2bf02423f3e0fc3ef5",
+      "texture": "connected",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 4.251672187608034,
+        "policy_ev_error": 4.088813227731582,
+        "frequent_loss": 0.01488829465181965,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 2.5708842102789253,
+        "ref_nashconv_half_pct": 0.17768811667338014
+      },
+      "cycles": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 4.404540689886217,
+        "policy_ev_error": 3.180581551850467,
+        "frequent_loss": 0.02767686120842517,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 2.096127738564789,
+        "ref_nashconv_half_pct": 0.17768811667338014
+      },
+      "more_iterations": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 4.247115718874313,
+        "policy_ev_error": 3.9961645937011645,
+        "frequent_loss": 0.019991403003660518,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 0.7288246998030692,
+        "ref_nashconv_half_pct": 0.17768811667338014
+      },
+      "reference_line_probability": 0.4562385588376608
+    },
+    {
+      "id": "heldout-3-002",
+      "hash": "49011cce3eff2428d192d22e5dcd4bd265fa3291a9527763e3ec926c8dc458c4",
+      "texture": "paired",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 24.7895063218955,
+        "policy_ev_error": 39.82710321478088,
+        "frequent_loss": 2.5861250296668574,
+        "material_miss_n": 3,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.8430123806033694,
+        "ref_nashconv_half_pct": 0.1662292517721653
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 35.27804237662089,
+        "policy_ev_error": 32.31643485006378,
+        "frequent_loss": 0.9264765354827307,
+        "material_miss_n": 2,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 2.0468957509576566,
+        "ref_nashconv_half_pct": 0.1662292517721653
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 34.137311377699326,
+        "policy_ev_error": 30.85692990268691,
+        "frequent_loss": 0.9264765354827307,
+        "material_miss_n": 2,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.36755517832781764,
+        "ref_nashconv_half_pct": 0.1662292517721653
+      },
+      "reference_line_probability": 0.0004281478469508547
+    },
+    {
+      "id": "heldout-3-003",
+      "hash": "0f8fdd6f595bd5437b95c8044b24e8ea2d9678a43995628226a84d2ec494e0bb",
+      "texture": "monotone",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ],
+        [
+          "allin",
+          18.0
+        ]
+      ],
+      "rake_pct": 5.0,
+      "spr": 1.5,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-004",
+      "hash": "41d1fe408c784e0c1336127456468871e65f5d711dcb739e4379d3c362a19c06",
+      "texture": "dry",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.457857280725499,
+        "policy_ev_error": 4.562057485683379,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 6,
+        "nashconv_half_pct": 3.3737687536196286,
+        "ref_nashconv_half_pct": 0.39521981962025166
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 3.5138959765175093,
+        "policy_ev_error": 2.954943691100014,
+        "frequent_loss": 0.1413759749020137,
+        "material_miss_n": 1,
+        "material_miss_d": 6,
+        "nashconv_half_pct": 4.222270744273563,
+        "ref_nashconv_half_pct": 0.39521981962025166
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.7022632646506466,
+        "policy_ev_error": 2.1302018011352137,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 6,
+        "nashconv_half_pct": 1.2167470664943854,
+        "ref_nashconv_half_pct": 0.39521981962025166
+      },
+      "reference_line_probability": 1.0000000156237603
+    },
+    {
+      "id": "heldout-3-005",
+      "hash": "09e78ed16859e74fd4ce8e4a765958349dcc1b106bb9c960c1d57a977ee69302",
+      "texture": "connected",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.442098166720374,
+        "policy_ev_error": 1.4079760179392111,
+        "frequent_loss": 0.033778486488748816,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.9390595928310892,
+        "ref_nashconv_half_pct": 0.1587136648595333
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.7180184467392445,
+        "policy_ev_error": 0.6998028761478422,
+        "frequent_loss": 0.03285663272618858,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.8840681786536789,
+        "ref_nashconv_half_pct": 0.1587136648595333
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.350941907712729,
+        "policy_ev_error": 0.4733427215914771,
+        "frequent_loss": 0.01366717515133371,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.3502010152474135,
+        "ref_nashconv_half_pct": 0.1587136648595333
+      },
+      "reference_line_probability": 0.6473011044193843
+    },
+    {
+      "id": "heldout-3-006",
+      "hash": "06bc5b02a9ecd28d482ce76c39a088e699f9bef0b4ebf5700605f7152f208139",
+      "texture": "paired",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ],
+        [
+          "raise",
+          18.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 2,
+        "hands_total": 24,
+        "action_ev_error": 5.856803416639071,
+        "policy_ev_error": 2.994867482526197,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 3.558378294272637,
+        "ref_nashconv_half_pct": 0.18157577142119408
+      },
+      "cycles": {
+        "hands_seen": 2,
+        "hands_total": 24,
+        "action_ev_error": 4.963867001164675,
+        "policy_ev_error": 2.6838046249174057,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 3.049279658877098,
+        "ref_nashconv_half_pct": 0.18157577142119408
+      },
+      "more_iterations": {
+        "hands_seen": 2,
+        "hands_total": 24,
+        "action_ev_error": 3.687808785590517,
+        "policy_ev_error": 0.841959330151393,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 1.1850546912497095,
+        "ref_nashconv_half_pct": 0.18157577142119408
+      },
+      "reference_line_probability": 1.0116277764991727e-05
+    },
+    {
+      "id": "heldout-3-007",
+      "hash": "e667232bdf89aaa56bce0f763798466a9e7b9f643eebaf699d59174b17b1f679",
+      "texture": "monotone",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 17.568545466365,
+        "policy_ev_error": 18.267418952456765,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.302839363684701,
+        "ref_nashconv_half_pct": 0.38977242074906826
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 8.541884842996266,
+        "policy_ev_error": 5.84400283360399,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.5757146039160321,
+        "ref_nashconv_half_pct": 0.38977242074906826
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 7.87132374223078,
+        "policy_ev_error": 4.5891382206935445,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.3654242638130345,
+        "ref_nashconv_half_pct": 0.38977242074906826
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-008",
+      "hash": "6ccb3cfe06b3c8e96f4cb72f6f13e177b4051a4affe4ab95147e96a10b7a068d",
+      "texture": "dry",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 6.710545773851273,
+        "policy_ev_error": 5.601916873463981,
+        "frequent_loss": 0.03440881316145256,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.9307970308518274,
+        "ref_nashconv_half_pct": 0.21336618810892108
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.7099291315331069,
+        "policy_ev_error": 0.9366088120634684,
+        "frequent_loss": 0.045927697117491846,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.769740659182741,
+        "ref_nashconv_half_pct": 0.21336618810892108
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.4950505147046926,
+        "policy_ev_error": 0.7192886287997465,
+        "frequent_loss": 0.033493530256620246,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.46037077856611275,
+        "ref_nashconv_half_pct": 0.21336618810892108
+      },
+      "reference_line_probability": 0.9999912980008082
+    },
+    {
+      "id": "heldout-3-009",
+      "hash": "92c707b782e9d73ac55c4c06ac7248ab8d52b20c2e3b06a443882a1114581620",
+      "texture": "connected",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ],
+        [
+          "raise",
+          18.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-010",
+      "hash": "50acf9145dbf58452044e9a459e2143668ffb2d9dd87a1d7869962edd72682a0",
+      "texture": "paired",
+      "probe": [],
+      "rake_pct": 5.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 7.4805584921859545,
+        "policy_ev_error": 1.6409446281574913,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.5497347120086653,
+        "ref_nashconv_half_pct": 0.1839599572122097
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.150709886855412,
+        "policy_ev_error": 0.5361744416017867,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.8586797611162073,
+        "ref_nashconv_half_pct": 0.1839599572122097
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.056156215270551,
+        "policy_ev_error": 0.31439120055637537,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.23399265195074592,
+        "ref_nashconv_half_pct": 0.1839599572122097
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-011",
+      "hash": "a5a1a1c70ba615bef0e8e3249685c3fd52a22ba548a58f13c00bef973a3155a5",
+      "texture": "monotone",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 14.664043389141115,
+        "policy_ev_error": 13.038814068738207,
+        "frequent_loss": 1.4867080994776591,
+        "material_miss_n": 16,
+        "material_miss_d": 19,
+        "nashconv_half_pct": 1.9595964287755434,
+        "ref_nashconv_half_pct": 0.23481242048243683
+      },
+      "cycles": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 19.169129043778963,
+        "policy_ev_error": 16.22364973140964,
+        "frequent_loss": 1.5175442853739907,
+        "material_miss_n": 15,
+        "material_miss_d": 19,
+        "nashconv_half_pct": 1.7333498366483524,
+        "ref_nashconv_half_pct": 0.23481242048243683
+      },
+      "more_iterations": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 13.623373423953465,
+        "policy_ev_error": 12.235632090292915,
+        "frequent_loss": 1.5175442853739907,
+        "material_miss_n": 15,
+        "material_miss_d": 19,
+        "nashconv_half_pct": 0.5979339099761641,
+        "ref_nashconv_half_pct": 0.23481242048243683
+      },
+      "reference_line_probability": 0.007706468420436369
+    },
+    {
+      "id": "heldout-3-012",
+      "hash": "b241fd99db0645d6c44ea8d7ca0e68d21b1a9377ac6e73977f7e9bc65ee32ead",
+      "texture": "dry",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ],
+        [
+          "allin",
+          18.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-013",
+      "hash": "757bf604c46de7202316197664dc8ce8756b892d6d23ff0550fce3dcc763a1e5",
+      "texture": "connected",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 3.6772247249199723,
+        "policy_ev_error": 3.672647448928638,
+        "frequent_loss": 0.08853461524324123,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 2.91628123610319,
+        "ref_nashconv_half_pct": 0.32404589001089334
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.6675565900653764,
+        "policy_ev_error": 1.74029759679705,
+        "frequent_loss": 0.0674552856560224,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 3.668511504517529,
+        "ref_nashconv_half_pct": 0.32404589001089334
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.9943772161348718,
+        "policy_ev_error": 1.8432576114732442,
+        "frequent_loss": 0.03892634820694621,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 1.667358447781266,
+        "ref_nashconv_half_pct": 0.32404589001089334
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-014",
+      "hash": "0de8d4add3f207a7deec49fafddc481be600ca664bffd9be3f6fc3d326bb58c4",
+      "texture": "paired",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 7.632799119293578,
+        "policy_ev_error": 8.41090084166185,
+        "frequent_loss": 0.018224349636832587,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 5.821420507718393,
+        "ref_nashconv_half_pct": 0.5707499260703723
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.3830703632979535,
+        "policy_ev_error": 2.5931781450343756,
+        "frequent_loss": 0.04378270024818747,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 3.553116991061207,
+        "ref_nashconv_half_pct": 0.5707499260703723
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.7392296560549054,
+        "policy_ev_error": 1.636234197894517,
+        "frequent_loss": 0.0055754638775899765,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 1.7440657988606925,
+        "ref_nashconv_half_pct": 0.5707499260703723
+      },
+      "reference_line_probability": 0.9936089162638012
+    },
+    {
+      "id": "heldout-3-015",
+      "hash": "8a82a1349243f2116e3fbc811a3b43176a0b06c418c3ab208709b2c5bfcc3406",
+      "texture": "monotone",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 21.82956827945401,
+        "policy_ev_error": 23.946138573270517,
+        "frequent_loss": 0.25368202759252795,
+        "material_miss_n": 1,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.0136107404661168,
+        "ref_nashconv_half_pct": 0.19799200817942622
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 15.770200443958084,
+        "policy_ev_error": 19.692487369413616,
+        "frequent_loss": 0.5457880350849478,
+        "material_miss_n": 2,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.0531735191037481,
+        "ref_nashconv_half_pct": 0.19799200817942622
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 17.193498243144845,
+        "policy_ev_error": 20.85606820747196,
+        "frequent_loss": 0.5457880350849478,
+        "material_miss_n": 2,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.2864249832013457,
+        "ref_nashconv_half_pct": 0.19799200817942622
+      },
+      "reference_line_probability": 0.0006490989196133893
+    },
+    {
+      "id": "heldout-3-016",
+      "hash": "2b318fbd3c79bcd079926b86fb8a66516bcd896ac32b24ded77ecfa4c94edaee",
+      "texture": "dry",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 2.8231296603613623,
+        "policy_ev_error": 2.3542070336035,
+        "frequent_loss": 0.2650663298045559,
+        "material_miss_n": 2,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 3.1370883479494878,
+        "ref_nashconv_half_pct": 0.32872515730559826
+      },
+      "cycles": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 4.195606982187901,
+        "policy_ev_error": 3.6380339768383028,
+        "frequent_loss": 0.046063298811938595,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 3.382746917696805,
+        "ref_nashconv_half_pct": 0.32872515730559826
+      },
+      "more_iterations": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 2.532857459441092,
+        "policy_ev_error": 2.478798436523847,
+        "frequent_loss": 0.026638728539311526,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 1.3882834060526499,
+        "ref_nashconv_half_pct": 0.32872515730559826
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-017",
+      "hash": "dea49cda8f294734a260a8d76eb633d6006e3cd96ec06d4f3b8d19a3d9b0ec10",
+      "texture": "connected",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 5.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 7.257182195831232,
+        "policy_ev_error": 6.1245369839433,
+        "frequent_loss": 0.06153147463226442,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.7451216157488102,
+        "ref_nashconv_half_pct": 0.20036442826191586
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 17.66731504314115,
+        "policy_ev_error": 14.759375899956874,
+        "frequent_loss": 0.06153147463226442,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.7354032890330027,
+        "ref_nashconv_half_pct": 0.20036442826191586
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.1965779012235322,
+        "policy_ev_error": 2.1495812191819117,
+        "frequent_loss": 0.06153147463226442,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.2872701182947888,
+        "ref_nashconv_half_pct": 0.20036442826191586
+      },
+      "reference_line_probability": 0.06681098071705298
+    },
+    {
+      "id": "heldout-3-018",
+      "hash": "531280f40b960c93096d4b3d91fc592481215d216ea8ac7e5e7ce62ad2c85237",
+      "texture": "paired",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 5.240505887636716,
+        "policy_ev_error": 2.96851055926231,
+        "frequent_loss": 0.06064345561088664,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 2.6317561570019055,
+        "ref_nashconv_half_pct": 0.36306508506337803
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 6.721357425681698,
+        "policy_ev_error": 3.7507152980815968,
+        "frequent_loss": 0.053570687730381726,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 2.150436246272928,
+        "ref_nashconv_half_pct": 0.36306508506337803
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 5.202153507750396,
+        "policy_ev_error": 1.9539121166911686,
+        "frequent_loss": 0.053570687730381726,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.8090875831255279,
+        "ref_nashconv_half_pct": 0.36306508506337803
+      },
+      "reference_line_probability": 0.8445819072157634
+    },
+    {
+      "id": "heldout-3-019",
+      "hash": "48e2963f5e736b9ddf05ce2ecff11f21e6d127700ccbe402aa4f2638e865f416",
+      "texture": "monotone",
+      "probe": [
+        [
+          "bet",
+          16.0
+        ],
+        [
+          "raise",
+          48.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 1,
+        "hands_total": 8,
+        "action_ev_error": 3.140555923149782,
+        "policy_ev_error": 6.851379136553927,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 2.5392156770925314,
+        "ref_nashconv_half_pct": 0.33682631328701973
+      },
+      "cycles": {
+        "hands_seen": 1,
+        "hands_total": 8,
+        "action_ev_error": 17.619447766384493,
+        "policy_ev_error": 23.99236927589361,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 4.263115160689805,
+        "ref_nashconv_half_pct": 0.33682631328701973
+      },
+      "more_iterations": {
+        "hands_seen": 1,
+        "hands_total": 8,
+        "action_ev_error": 4.275661705471107,
+        "policy_ev_error": 8.42479072838026,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 0.9792152035938475,
+        "ref_nashconv_half_pct": 0.33682631328701973
+      },
+      "reference_line_probability": 1.490405598788252e-05
+    },
+    {
+      "id": "heldout-3-020",
+      "hash": "4c25507f32b7ad478d87903f3dcd977bf43a41fa75ea2cf4571424af431008f1",
+      "texture": "dry",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-021",
+      "hash": "c25162a8badb9da8ad7a773aecff6c7309718100af3d2ce7c7daab304fa96a87",
+      "texture": "connected",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 24
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 24
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 24
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-022",
+      "hash": "166787424f6c37b9cff17c4c40205a6ce57806055406d22605cda88f9694db4f",
+      "texture": "paired",
+      "probe": [
+        [
+          "bet",
+          16.0
+        ],
+        [
+          "allin",
+          48.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 2,
+        "hands_total": 8,
+        "action_ev_error": 20.41688449416791,
+        "policy_ev_error": 40.89149347025622,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 0.8911745024107779,
+        "ref_nashconv_half_pct": 0.17164420569315553
+      },
+      "cycles": {
+        "hands_seen": 2,
+        "hands_total": 8,
+        "action_ev_error": 5.653736745920147,
+        "policy_ev_error": 12.44561025599772,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 0.607257479659487,
+        "ref_nashconv_half_pct": 0.17164420569315553
+      },
+      "more_iterations": {
+        "hands_seen": 2,
+        "hands_total": 8,
+        "action_ev_error": 6.7733526242278,
+        "policy_ev_error": 13.916739618483437,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 2,
+        "nashconv_half_pct": 0.22016413056283268,
+        "ref_nashconv_half_pct": 0.17164420569315553
+      },
+      "reference_line_probability": 9.019770698620687e-06
+    },
+    {
+      "id": "heldout-3-023",
+      "hash": "d0c7c8c8368ded3ae3b99964b7f45032d2e06034505db10f13220437fe83ad39",
+      "texture": "monotone",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 3.3696317313895596,
+        "policy_ev_error": 3.3854542314747476,
+        "frequent_loss": 0.1589340853463385,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 3.3707918405832817,
+        "ref_nashconv_half_pct": 0.7488911971449852
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 7.103443373726641,
+        "policy_ev_error": 7.2331461970389945,
+        "frequent_loss": 0.1589340853463385,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 2.9933477260628054,
+        "ref_nashconv_half_pct": 0.7488911971449852
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 3.234458046776724,
+        "policy_ev_error": 3.6322887616031907,
+        "frequent_loss": 0.1589340853463385,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 1.1139035646206923,
+        "ref_nashconv_half_pct": 0.7488911971449852
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-024",
+      "hash": "13ffd969f63c26138cca7bda228892a972bcb59bd404c1170c1e181c3763b030",
+      "texture": "dry",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ]
+      ],
+      "rake_pct": 5.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 37.162428302977595,
+        "policy_ev_error": 52.94932831151441,
+        "frequent_loss": 27.51593963610862,
+        "material_miss_n": 7,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.7883928104201925,
+        "ref_nashconv_half_pct": 0.18238448537886143
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 32.863374476668184,
+        "policy_ev_error": 47.725117088595354,
+        "frequent_loss": 27.51593963610862,
+        "material_miss_n": 7,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.4196518656201121,
+        "ref_nashconv_half_pct": 0.18238448537886143
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 15.630865466466119,
+        "policy_ev_error": 22.16381267591321,
+        "frequent_loss": 27.51593963610862,
+        "material_miss_n": 7,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.10737180187418735,
+        "ref_nashconv_half_pct": 0.18238448537886143
+      },
+      "reference_line_probability": 2.983955412381817e-07
+    },
+    {
+      "id": "heldout-3-025",
+      "hash": "4aeff257e6f753d03665934eb171f758aa1b811839bd32a5765bfba1cd9abb05",
+      "texture": "connected",
+      "probe": [
+        [
+          "bet",
+          16.0
+        ],
+        [
+          "raise",
+          48.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-026",
+      "hash": "ed4bfaeb0e55ef4de741c129e5c3d9d73191afbaa2a49c135fadffb38b908de9",
+      "texture": "paired",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 5.976586321605337,
+        "policy_ev_error": 3.2780937171050595,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 16,
+        "nashconv_half_pct": 2.8856422471339997,
+        "ref_nashconv_half_pct": 0.2724571153521538
+      },
+      "cycles": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 4.779239667792487,
+        "policy_ev_error": 3.4310971466805014,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 16,
+        "nashconv_half_pct": 2.996775151142428,
+        "ref_nashconv_half_pct": 0.2724571153521538
+      },
+      "more_iterations": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 4.015364803645765,
+        "policy_ev_error": 2.349825472684016,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 16,
+        "nashconv_half_pct": 1.028375300162756,
+        "ref_nashconv_half_pct": 0.2724571153521538
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-027",
+      "hash": "369b62215497aad3c91841ccd0fc09d9d6720bef09fc117c57f61db646e0dbc0",
+      "texture": "monotone",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 3.7829311237349517,
+        "policy_ev_error": 1.8544070722099482,
+        "frequent_loss": 0.3962273915688639,
+        "material_miss_n": 3,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.8440301321204633,
+        "ref_nashconv_half_pct": 0.14728419482707977
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.696254211519414,
+        "policy_ev_error": 0.28991264561106994,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.39089988616827614,
+        "ref_nashconv_half_pct": 0.14728419482707977
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.584123965525955,
+        "policy_ev_error": 0.11342363813044297,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.11298952665603185,
+        "ref_nashconv_half_pct": 0.14728419482707977
+      },
+      "reference_line_probability": 0.9999999854267372
+    },
+    {
+      "id": "heldout-3-028",
+      "hash": "a5e11b57c373dc3c4388f03445e36b34fc95fa20250b950ac933e4c094a636ab",
+      "texture": "dry",
+      "probe": [
+        [
+          "bet",
+          16.0
+        ],
+        [
+          "raise",
+          48.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-029",
+      "hash": "04d7674376af6aa22e494bbee74e4106f2e1267346d3a2802a554d2383c865e2",
+      "texture": "connected",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 6.4817034175842405,
+        "policy_ev_error": 3.43903857266088,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 1.359560841917481,
+        "ref_nashconv_half_pct": 0.1859893867125114
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 5.8159645450626245,
+        "policy_ev_error": 2.2161110305888942,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.9527039334575083,
+        "ref_nashconv_half_pct": 0.1859893867125114
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.753441861820616,
+        "policy_ev_error": 1.0569764141968085,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.2878928992311397,
+        "ref_nashconv_half_pct": 0.1859893867125114
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-030",
+      "hash": "2deabd9680ef679666a9cdfd2cc3c216c0680d945e90c1082d8ba7ca9b400605",
+      "texture": "paired",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 5.42368978200398,
+        "policy_ev_error": 4.301413470323811,
+        "frequent_loss": 0.013349316035173564,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 2.817706036342948,
+        "ref_nashconv_half_pct": 0.29113388930757844
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 8.780206689302343,
+        "policy_ev_error": 7.82911081768297,
+        "frequent_loss": 0.021939392806968498,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 2.4173904639230113,
+        "ref_nashconv_half_pct": 0.29113388930757844
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.939894692521327,
+        "policy_ev_error": 3.996543794448812,
+        "frequent_loss": 0.021939392806968498,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 0.5361271406738771,
+        "ref_nashconv_half_pct": 0.29113388930757844
+      },
+      "reference_line_probability": 0.9999967119855648
+    },
+    {
+      "id": "heldout-3-031",
+      "hash": "cc8c81defa5bcfde3957a98afc3c7d43956b8ad5d51053a79bc1518d1b3fb6a0",
+      "texture": "monotone",
+      "probe": [
+        [
+          "bet",
+          16.0
+        ]
+      ],
+      "rake_pct": 5.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 11.083291470490687,
+        "policy_ev_error": 12.63934788006908,
+        "frequent_loss": 3.5820449186737315,
+        "material_miss_n": 8,
+        "material_miss_d": 23,
+        "nashconv_half_pct": 3.4420520766275846,
+        "ref_nashconv_half_pct": 0.25622081011533737
+      },
+      "cycles": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 10.653097533888106,
+        "policy_ev_error": 13.029079196601792,
+        "frequent_loss": 4.715539942808594,
+        "material_miss_n": 9,
+        "material_miss_d": 23,
+        "nashconv_half_pct": 3.311424998504684,
+        "ref_nashconv_half_pct": 0.25622081011533737
+      },
+      "more_iterations": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 10.872524229488567,
+        "policy_ev_error": 13.199529642674845,
+        "frequent_loss": 4.715539942808594,
+        "material_miss_n": 9,
+        "material_miss_d": 23,
+        "nashconv_half_pct": 1.0461442453320664,
+        "ref_nashconv_half_pct": 0.25622081011533737
+      },
+      "reference_line_probability": 0.00014884164146008232
+    },
+    {
+      "id": "heldout-3-032",
+      "hash": "ebc8c1301a30a596100110a1e59eac398f312e59dc58c36a874be601d2256bc8",
+      "texture": "dry",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 3.295004677585577,
+        "policy_ev_error": 3.513275768608518,
+        "frequent_loss": 0.0038816056677632924,
+        "material_miss_n": 0,
+        "material_miss_d": 0,
+        "nashconv_half_pct": 3.2964490510045237,
+        "ref_nashconv_half_pct": 0.3840758154789607
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 7.218593276962472,
+        "policy_ev_error": 6.492907408032578,
+        "frequent_loss": 0.0038816056677632924,
+        "material_miss_n": 0,
+        "material_miss_d": 0,
+        "nashconv_half_pct": 2.839642713748962,
+        "ref_nashconv_half_pct": 0.3840758154789607
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.669712711431629,
+        "policy_ev_error": 1.8254912380038957,
+        "frequent_loss": 0.01017605832803117,
+        "material_miss_n": 0,
+        "material_miss_d": 0,
+        "nashconv_half_pct": 1.0881281441846224,
+        "ref_nashconv_half_pct": 0.3840758154789607
+      },
+      "reference_line_probability": 1.0
+    },
+    {
+      "id": "heldout-3-033",
+      "hash": "c71d64ef35468b0d1a85ed964117b066c12638f477a098368764bc0aeb720c6f",
+      "texture": "connected",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.941180741282311,
+        "policy_ev_error": 4.861103260611889,
+        "frequent_loss": 0.09950153271860869,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 3.3194929989604702,
+        "ref_nashconv_half_pct": 0.5544688552618027
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 4.9676735789149475,
+        "policy_ev_error": 4.367040612542603,
+        "frequent_loss": 0.09950153271860869,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 3.7796431718914962,
+        "ref_nashconv_half_pct": 0.5544688552618027
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 3.7740469711700286,
+        "policy_ev_error": 3.898567082355315,
+        "frequent_loss": 0.08661497645204332,
+        "material_miss_n": 0,
+        "material_miss_d": 1,
+        "nashconv_half_pct": 1.410697169883314,
+        "ref_nashconv_half_pct": 0.5544688552618027
+      },
+      "reference_line_probability": 0.794838413463057
+    },
+    {
+      "id": "heldout-3-034",
+      "hash": "88a59796f2fd149c835c0b69f6ebdc767c14df46c6e27041c03364d65143c26a",
+      "texture": "paired",
+      "probe": [
+        [
+          "bet",
+          16.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "cycles": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "more_iterations": {
+        "skip": "zero joint reach at probe",
+        "hands_seen": 0,
+        "hands_total": 8
+      },
+      "reference_line_probability": 0.0
+    },
+    {
+      "id": "heldout-3-035",
+      "hash": "88b14c4917d98360f9d8e0ad4f668325ad3c678dee2dd4ced0c56cbe3403c2cb",
+      "texture": "monotone",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ],
+        [
+          "raise",
+          18.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 8.301861010189375,
+        "policy_ev_error": 16.600747440582463,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.9496654814766915,
+        "ref_nashconv_half_pct": 0.1206041934589545
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 1.797869269295439,
+        "policy_ev_error": 3.5730910799750015,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.9430053657273674,
+        "ref_nashconv_half_pct": 0.1206041934589545
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 0.24012250768747884,
+        "policy_ev_error": 0.478886252749427,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.2803670020930821,
+        "ref_nashconv_half_pct": 0.1206041934589545
+      },
+      "reference_line_probability": 0.4008537576276927
+    },
+    {
+      "id": "heldout-3-036",
+      "hash": "6f1bf3d66d9a3a6e711199a9c4c4d25fa3208b1b7519270789ce15ade7c0e52a",
+      "texture": "dry",
+      "probe": [
+        [
+          "check",
+          0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 3.6218003866506328,
+        "policy_ev_error": 2.116603352767824,
+        "frequent_loss": 0.027494868316557775,
+        "material_miss_n": 0,
+        "material_miss_d": 22,
+        "nashconv_half_pct": 1.0565880064120812,
+        "ref_nashconv_half_pct": 0.18753353506326675
+      },
+      "cycles": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 3.9799284657838503,
+        "policy_ev_error": 3.2945353218590143,
+        "frequent_loss": 0.023559755775146077,
+        "material_miss_n": 0,
+        "material_miss_d": 22,
+        "nashconv_half_pct": 0.8356121545195849,
+        "ref_nashconv_half_pct": 0.18753353506326675
+      },
+      "more_iterations": {
+        "hands_seen": 24,
+        "hands_total": 24,
+        "action_ev_error": 3.4584196386608217,
+        "policy_ev_error": 2.8211914285402244,
+        "frequent_loss": 0.013959897443495682,
+        "material_miss_n": 0,
+        "material_miss_d": 22,
+        "nashconv_half_pct": 0.2518799061775918,
+        "ref_nashconv_half_pct": 0.18753353506326675
+      },
+      "reference_line_probability": 0.8372854829541548
+    },
+    {
+      "id": "heldout-3-037",
+      "hash": "0940cba822c58b211f45f36ff544194a091ddd25d9808269ddedeb9d31a17929",
+      "texture": "connected",
+      "probe": [
+        [
+          "bet",
+          16.0
+        ]
+      ],
+      "rake_pct": 0.0,
+      "spr": 3.0,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 7.956219328440049,
+        "policy_ev_error": 0.5573650987347625,
+        "frequent_loss": 0.04144187949797862,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 1.975021438316331,
+        "ref_nashconv_half_pct": 0.5485086236149073
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 6.974722316733518,
+        "policy_ev_error": 4.109930020492826,
+        "frequent_loss": 0.031188049652349933,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 1.5997920108044645,
+        "ref_nashconv_half_pct": 0.5485086236149073
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 5.037010235017849,
+        "policy_ev_error": 1.928130472810727,
+        "frequent_loss": 0.031188049652349933,
+        "material_miss_n": 0,
+        "material_miss_d": 7,
+        "nashconv_half_pct": 0.6724625728376057,
+        "ref_nashconv_half_pct": 0.5485086236149073
+      },
+      "reference_line_probability": 0.8645771416468133
+    },
+    {
+      "id": "heldout-3-038",
+      "hash": "d0686ce6c7f94f7f0260537b090912c7a9782994956c543e9dd8dfdaa16941e3",
+      "texture": "paired",
+      "probe": [
+        [
+          "bet",
+          6.0
+        ],
+        [
+          "raise",
+          18.0
+        ]
+      ],
+      "rake_pct": 5.0,
+      "spr": 6.0,
+      "square": {
+        "hands_seen": 7,
+        "hands_total": 8,
+        "action_ev_error": 3.5295616672224774,
+        "policy_ev_error": 5.871683943512031,
+        "frequent_loss": 0.656219299938725,
+        "material_miss_n": 1,
+        "material_miss_d": 5,
+        "nashconv_half_pct": 4.156441311451431,
+        "ref_nashconv_half_pct": 0.5498593673110008
+      },
+      "cycles": {
+        "hands_seen": 7,
+        "hands_total": 8,
+        "action_ev_error": 2.153289787807047,
+        "policy_ev_error": 3.820811227000718,
+        "frequent_loss": 0.656219299938725,
+        "material_miss_n": 1,
+        "material_miss_d": 5,
+        "nashconv_half_pct": 4.314802647691237,
+        "ref_nashconv_half_pct": 0.5498593673110008
+      },
+      "more_iterations": {
+        "hands_seen": 7,
+        "hands_total": 8,
+        "action_ev_error": 2.5199774893830806,
+        "policy_ev_error": 3.6192850019756766,
+        "frequent_loss": 0.6991985510090365,
+        "material_miss_n": 1,
+        "material_miss_d": 5,
+        "nashconv_half_pct": 1.3981484588478499,
+        "ref_nashconv_half_pct": 0.5498593673110008
+      },
+      "reference_line_probability": 0.0004482641065953871
+    },
+    {
+      "id": "heldout-3-039",
+      "hash": "e91287332d9de424a741c7c8f4188f4117e56ac3df47b25552e6c7805f3e4ba4",
+      "texture": "monotone",
+      "probe": [],
+      "rake_pct": 0.0,
+      "spr": 1.5,
+      "square": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.1036282226854213,
+        "policy_ev_error": 1.2869390479617087,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.1554797687656804,
+        "ref_nashconv_half_pct": 0.18728955959280333
+      },
+      "cycles": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.9842425484117765,
+        "policy_ev_error": 0.9492910861237099,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 1.0144871968200415,
+        "ref_nashconv_half_pct": 0.18728955959280333
+      },
+      "more_iterations": {
+        "hands_seen": 8,
+        "hands_total": 8,
+        "action_ev_error": 2.906738966081677,
+        "policy_ev_error": 0.6342630266071548,
+        "frequent_loss": 0.0,
+        "material_miss_n": 0,
+        "material_miss_d": 8,
+        "nashconv_half_pct": 0.24292073651994175,
+        "ref_nashconv_half_pct": 0.18728955959280333
+      },
+      "reference_line_probability": 1.0
+    }
+  ]
+}

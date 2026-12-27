@@ -7,6 +7,8 @@ on:
       - "solver_rs/**"
       - "tools/ref_compare/**"
       - "tools/solver_suite.py"
+      - "tools/flop_continuations.py"
+      - "tests/test_flop_continuations.py"
       - "tools/baselines/**"
       - ".github/workflows/solver-check.yml"
   workflow_dispatch:
@@ -38,7 +40,7 @@ jobs:
           python -m pip install --no-index --find-links wheels solver_rs
           cargo build --release --locked --manifest-path tools/ref_compare/Cargo.toml
       - name: Тесты движка
-        run: python -m pytest -q tests/test_solver_revision7.py tests/test_solver_next.py tests/test_calculation.py tests/test_solver.py tests/test_contest.py
+        run: python -m pytest -q tests/test_solver_revision7.py tests/test_flop_continuations.py tests/test_solver_next.py tests/test_calculation.py tests/test_solver.py tests/test_contest.py
       - name: Сверка на 3000 позициях
         run: python tools/solver_suite.py --cache "$RUNNER_TEMP/reference" --baseline tools/baselines/fixed.json --report fixed.json
       - name: Сверка флопов с продолжением торговли

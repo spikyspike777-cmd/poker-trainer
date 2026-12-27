@@ -56,3 +56,20 @@ def evidence(pilot, validation, pot):
     else:
         status="не хватает выборки"
     return dict(info,status=status,gap=worst["mean"],bound=worst["half"])
+
+
+def river_cycles(deck, count, rng):
+    """Cover every public card equally in both roles without using hole cards.
+
+    On a randomly permuted 49-card ring, each nonzero offset is a bijection
+    from turns to rivers. Choose only one orientation of each distance until
+    all unordered runouts have appeared. Every ordered pair has the same
+    inclusion probability count / 48, even for an odd number of rivers.
+    """
+    if len(deck) != 49 or not 1 <= count <= 48:
+        raise ValueError("Нужны 49 карт после флопа и от 1 до 48 риверов")
+    turns = list(deck)
+    rng.shuffle(turns)
+    offsets = [rng.choice((d, 49 - d)) for d in rng.sample(range(1, 25), 24)]
+    offsets += [49 - d for d in offsets]
+    return turns, [[turns[(i + d) % 49] for d in offsets[:count]] for i in range(49)]

@@ -12,7 +12,7 @@ Mode = Literal["fast", "standard", "accurate", "maximum"]
 class Profile:
     title: str
     iterations: tuple[int, int, int]  # flop, turn, river ceilings
-    draws: int  # sampled cards per future street from flop
+    draws: int  # nominal square budget, before distributing runouts over all 49 turns
     tolerance: float  # half NashConv / pot
     breadth: tuple[int, int, int]
     raises: tuple[float, ...]
@@ -20,9 +20,9 @@ class Profile:
 
 PROFILES = {
     "fast": Profile("Быстрый", (12, 24, 80), 4, 0.025, (2, 2, 2), (3.0,)),
-    "standard": Profile("Стандартный", (32, 60, 200), 7, 0.01, (3, 3, 4), (3.0,)),
-    "accurate": Profile("Точный", (48, 80, 300), 12, 0.005, (4, 4, 5), (2.2, 3.0)),
-    "maximum": Profile("Максимальный", (80, 160, 600), 15, 0.002, (6, 5, 6), (2.2, 3.0, 4.0)),
+    "standard": Profile("Стандартный", (64, 60, 200), 10, 0.01, (3, 3, 4), (3.0,)),
+    "accurate": Profile("Точный", (80, 80, 300), 12, 0.005, (4, 4, 5), (2.2, 3.0)),
+    "maximum": Profile("Максимальный", (120, 160, 600), 15, 0.002, (6, 5, 6), (2.2, 3.0, 4.0)),
 }
 
 

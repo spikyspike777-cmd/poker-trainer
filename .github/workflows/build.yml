@@ -64,7 +64,7 @@ jobs:
           python -m pytest -q --disable-warnings \
             tests/test_betting_rules.py tests/test_ev_contract.py tests/test_vision_fields.py \
             tests/test_quality_review.py tests/test_input_fixes.py tests/test_import_fixes.py \
-            tests/test_payout_fixes.py tests/test_engine.py::test_multiway_public_ledger_survives_transition_to_flop
+            tests/test_flop_continuations.py tests/test_payout_fixes.py tests/test_engine.py::test_multiway_public_ledger_survives_transition_to_flop
 
       - name: Сборка программы
         run: python build_exe.py

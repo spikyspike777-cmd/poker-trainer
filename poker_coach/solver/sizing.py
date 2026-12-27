@@ -12,7 +12,7 @@ def joint_weights(hands, opponents, own, other):
 
 
 def plan(acts, path, pot, stack, street, reach, width, draws, requested=None,
-         node_budget=24000, byte_budget=96*1024**2,range_aggression=0.):
+         node_budget=24000, byte_budget=96*1024**2,range_aggression=0.,rivers_per_turn=None):
     amounts=[v for k,v in path if k>=3]
     high=amounts[-1] if amounts else 0.
     previous=amounts[-2] if len(amounts)>1 else 0.
@@ -43,7 +43,8 @@ def plan(acts, path, pot, stack, street, reach, width, draws, requested=None,
     # Cost estimate for the added subtrees only; the engine's original profile still governs the base tree.
     futures=5-street
     first_draws=48 if street==4 else max(1,draws)
-    estimate=8*(1+first_draws*5 if futures else 1)*(1+min(48,max(1,draws))*4 if futures==2 else 1)
+    rivers = rivers_per_turn if rivers_per_turn is not None else min(48, max(1, draws))
+    estimate=8*(1+first_draws*5 if futures else 1)*(1+rivers*4 if futures==2 else 1)
     estimate_bytes=estimate*(max(2,width)*32+192)
     for value,source in suggestions:
         value=min(stack,max(minimum,round(value,2)))

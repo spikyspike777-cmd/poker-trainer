@@ -93,7 +93,8 @@ def app_decision(job,result, hero, refnode, deck):
     values=[row[h] for row in refnode["ev"]]
     return dict(**metadata,app_loss=100*(max(values)-values[labels.index(key)])/job["pot"])
 
-def measure(job,draws=8,with_app=True,memory_mb=320, *, sampling="balanced",seed=0,reference=None):
+def measure(job,draws=8,with_app=True,memory_mb=320, *, sampling="balanced",seed=0,reference=None,
+            nested=True,flop_iterations=32):
     validate_job(job)
     gate=difference(native_tree(job),ref(dict(job,tree_only=True))["tree"])
     if gate:return dict(skip="tree mismatch",first_branch=gate)
@@ -109,8 +110,9 @@ def measure(job,draws=8,with_app=True,memory_mb=320, *, sampling="balanced",seed
     player=len(path)%2; hero=("oop","ip")[player]
     solver=RustCFR(bet_sizes=(.5,),turn_sizes=(.5,),flop_sizes=(.5,),max_raises=1,
                    turn_river_sizes=(.5,),flop_turn_sizes=(.5,),flop_river_sizes=(.5,),turn_river_raises=0,
-                   iterations=96,turn_iterations=48,flop_iterations=32,flop_cards=draws,flop_sampling=sampling)
+                   iterations=96,turn_iterations=48,flop_iterations=flop_iterations,flop_cards=draws,flop_sampling=sampling)
     solver.flop_seed=seed
+    solver.nested=nested
     solver.alternate=True;solver.exact_flop=True;solver.audit_rake=(job["rake_pct"]/100,job["cap_bb"])
     args=(cards(job["board"]),*hs,job["w_oop"],job["w_ip"],job["pot"],job["stack"])
     start=time.monotonic()

@@ -60,7 +60,7 @@ def summary(rows,methods,draws,seed_count):
 def engine_hash():
     import hashlib
     root=Path(__file__).resolve().parents[1]
-    return hashlib.sha256(b"".join((root/k).read_bytes() for k in ("poker_coach/solver/public_chance.py","poker_coach/solver/rust_cfr.py","tools/quality_measure.py","tools/ref_compare/src/main.rs","tools/ref_compare/Cargo.lock","solver_rs/src/lib.rs"))).hexdigest()
+    return hashlib.sha256(b"".join((root/k).read_bytes() for k in ("poker_coach/solver/public_chance.py","poker_coach/solver/rust_cfr.py","tools/quality_measure.py","tools/ref_compare/src/main.rs","tools/ref_compare/Cargo.lock","solver_rs/src/lib.rs","solver_rs/src/flop.rs"))).hexdigest()
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
