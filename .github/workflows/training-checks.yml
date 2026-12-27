@@ -1,0 +1,54 @@
+name: Проверка отчёта и тренировок
+on:
+  push:
+    branches: ['work/poker-trainer-analytics-*']
+    paths:
+      - 'poker_coach/**'
+      - 'tests/**'
+      - 'tools/capture_training_demo.py'
+      - '.github/workflows/training-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  training:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      QT_QPA_PLATFORM: offscreen
+      RAYON_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Подготовка Qt
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          python -m pip install -r requirements.txt pillow pytest maturin
+      - name: Проверка отчёта, очередей и интерфейса
+        run: |
+          python -m pytest -q --disable-warnings tests/test_training*.py tests/test_range_readonly.py tests/test_drills15.py tests/test_loss_groups.py
+      - name: Снимки виджетов Qt
+        run: |
+          for theme in light dark; do
+            python tools/capture_training_demo.py "$theme"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: training-demo
+          path: docs/training-demo/*.png
+          retention-days: 7
+      - name: Проверка интеграции с движком
+        run: |
+          maturin build --release --locked -m solver_rs/Cargo.toml -o wheels -i python
+          python -m pip install --no-index --find-links wheels solver_rs
+          python -m pytest -q --disable-warnings tests/test_ev_contract.py tests/test_import_fixes.py tests/test_betting_rules.py tests/test_payout_fixes.py tests/test_session_revisions.py
+          python run_app.py --selftest
