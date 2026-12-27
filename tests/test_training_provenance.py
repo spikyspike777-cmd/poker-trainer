@@ -56,3 +56,11 @@ def test_bad_old_report_does_not_block_adjacent_frames():
             return [{'id':2*h,'report':json.dumps(raw)},{'id':2*h+1,'caption':'Сделан ход'}]
     rows=journal(Saved(),0)
     assert [r.measured for r in rows]==[None,1.]
+
+
+def test_bad_old_amounts_and_unit_remain_inspectable():
+    packed=Decision('Журнал','1',0,None,'turn','call',2).packed()
+    packed.update(total='broken',effective_total=True,unit=[],frequency_scope={})
+    row=Decision.unpack(packed)
+    assert row.total is None and row.effective_total is None
+    assert row.frequency_scope=='unknown' and row.unit=='единица неизвестна'

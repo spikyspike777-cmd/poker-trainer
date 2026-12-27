@@ -26,6 +26,16 @@ class Decision:
     origin:str='отсчёт не указан'
     effective_total:float|None=None
     def __post_init__(self):
+        for name in ('total','effective_total'):
+            x=getattr(self,name)
+            if x is not None and (type(x) not in (int,float) or not isfinite(x) or x<0):
+                setattr(self,name,None)
+        if not isinstance(self.unit,str) or not self.unit:
+            self.unit='единица неизвестна'
+        if not isinstance(self.origin,str): self.origin='отсчёт не указан'
+        if not isinstance(self.valuation_source,str): self.valuation_source=''
+        if self.frequency_scope not in ('exact','abstract','unknown','none'):
+            self.frequency_scope='unknown'
         # Corrupt saves must not poison an entire group's statistics.
         if self.measured is not None and not (
             type(self.measured) in (float, int) and isfinite(self.measured) and self.measured >= 0
