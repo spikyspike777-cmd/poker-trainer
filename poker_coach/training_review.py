@@ -21,6 +21,10 @@ class Decision:
     measured:float|None=None
     reason:str=''
     locator:tuple=()
+    frequency_scope:str='unknown'  # exact, abstract, none or unknown
+    valuation_source:str=''
+    origin:str='отсчёт не указан'
+    effective_total:float|None=None
     def __post_init__(self):
         # Corrupt saves must not poison an entire group's statistics.
         if self.measured is not None and not (
@@ -59,12 +63,59 @@ class Decision:
                   (kind not in ('bet','raise','call') or abs(t-target) <= 1e-9)]
         return round(max(v for _,_,v in actions) - max(prices), 8) if prices else None
     def packed(self):
-        return dict(source=self.source,hand_id=self.hand_id,step=self.step,state=self.state.model_dump(mode='json') if self.state else None,street=self.street,kind=self.kind,total=self.total,alternatives=self.alternatives,unit=self.unit,measured=self.measured,reason=self.reason)
+        return dict(source=self.source,hand_id=self.hand_id,step=self.step,state=self.state.model_dump(mode='json') if self.state else None,street=self.street,kind=self.kind,total=self.total,alternatives=self.alternatives,unit=self.unit,measured=self.measured,reason=self.reason,frequency_scope=self.frequency_scope,valuation_source=self.valuation_source,origin=self.origin,effective_total=self.effective_total)
     @classmethod
     def unpack(cls,row):return cls(**{**row,'state':GameState.model_validate(row['state']) if row.get('state') else None})
 
+def frequency_scope(source, confirmed):
+    if not confirmed or not isinstance(source, str) or not source.strip():
+        return 'none' if confirmed is False else 'unknown'
+    low = source.casefold()
+    if any(x in low for x in ('эвристик', 'heuristic')):
+        return 'none'
+    if any(x in low for x in ('mccfr', 'групп похож', 'кластер', 'абстракт', 'чарт', 'префлоп-таблица')):
+        return 'abstract'
+    return 'exact'
+
+
+def analysis_metadata(a):
+    if a is None:
+        return {}
+    try:
+        confirmed = a.has_frequencies
+    except (TypeError, ValueError):
+        confirmed = False
+    return dict(frequency_scope=frequency_scope(a.source, confirmed),
+                valuation_source=a.source, origin=a.ev_origin)
+
+
+def journal_metadata(report, actions):
+    """Metadata and the independently stored action array must describe the same solve."""
+    a = report.get('analysis') or {}
+    if not isinstance(a, dict):
+        return {}
+    source = a.get('source') or ''
+    values = a.get('action_values') or []
+    confirmed = (a.get('modeled') is False and bool(actions) and isinstance(values, list)
+                 and len(values) == len(actions) and all(isinstance(v, dict) for v in values))
+    if confirmed:
+        try:
+            expected = sorted((v['kind'], v['total'], v['frequency'], v['ev']) for v in values)
+            confirmed = expected == sorted(tuple(x) for x in actions)
+        except (KeyError, TypeError, ValueError):
+            confirmed = False
+    scope = frequency_scope(source, True) if confirmed else ('none' if a.get('modeled') is True else 'unknown')
+    return dict(frequency_scope=scope, valuation_source=source,
+                origin=a.get('ev_origin') or 'старый отчёт: отсчёт не указан')
+
+
 def imported(hands):
-    return [Decision('PokerStars',h.hand_id,i,d.state,d.street,'bet' if d.actual.startswith('бет ') else d.kind,d.played_total,tuple(d.advice.all_actions if d.advice else ()),d.ev_unit or 'BB',d.ev_loss,d.loss_reason or d.note,(h.hand_id,i)) for h in hands for i,d in enumerate(h.decisions)]
+    return [Decision('PokerStars', h.hand_id, i, d.state, d.street,
+                     'bet' if d.actual.startswith('бет ') else d.kind, d.played_total,
+                     tuple(d.advice.all_actions if d.advice else ()), d.ev_unit or 'BB',
+                     d.ev_loss, d.loss_reason or d.note, (h.hand_id,i),
+                     effective_total=getattr(d, 'effective_total', None), **analysis_metadata(d.advice))
+            for h in hands for i,d in enumerate(h.decisions)]
 
 def journal(store,game):
     from . import session
@@ -86,7 +137,7 @@ def journal(store,game):
             alts=tuple(rec.get('actions',()));loss=session_profile.loss(alts,e)
             if loss is None:reason=reason or rec.get('ev_review',{}).get('reason') or 'сыгранный ход не оценён'
             unit=rec.get('analysis',{}).get('ev_unit') or ('единицы призовых выплат' if rec.get('unit')=='приз.' else 'турнирные BB' if old.get('tournament') else 'BB')
-            out.append(Decision('Журнал',str(h['id']),left['id'],s,e['street'],e['kind'],e.get('to'),alts,unit,loss,reason,(j,idx)))
+            out.append(Decision('Журнал',str(h['id']),left['id'],s,e['street'],e['kind'],e.get('to'),alts,unit,loss,reason,(j,idx),**journal_metadata(rec,alts)))
     return out
 
 def select(rows,filters=(),repeated=False):

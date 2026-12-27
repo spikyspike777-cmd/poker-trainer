@@ -32,6 +32,7 @@ class DecisionReview:
     ev_loss: float | None = None
     loss_reason: str = ""
     ev_unit: str = ""
+    effective_total: float | None = None  # confirmed callable part of a covering HH raise
 
 
 @dataclass
@@ -379,7 +380,7 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             # tree the corresponding action stops at the callable amount.
             effective_to = round(inv[hero] + stack, 8)
             if d.played_total > effective_to + betting.EPS:
-                move["to"] = effective_to
+                d.effective_total = move["to"] = effective_to
                 d.note = (d.note + f" В EV учтена уравниваемая часть до {effective_to:g} BB.").strip()
         d.advice, d.ev_loss, d.loss_reason = session_profile.assess_move(d.state, move, analyze(d.state), analyze)
         if d.note:
