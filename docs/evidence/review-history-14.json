@@ -1,0 +1,262 @@
+{
+  "command": "PYTHONPATH=. python tools/history_audit.py samples/pokerstars_sample.txt --mode fast --limit 3 --out /tmp/history.json",
+  "before_commit": "55811c1",
+  "before": {
+    "decisions": 2,
+    "mode": "fast",
+    "rows": [
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "префлоп",
+        "range_tv": 0.08709571272554102,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "одна ставка",
+        "range_tv": 0.5156610107527204,
+        "advice_regret_bb": 0.007072,
+        "skip": "",
+        "scenarios": 1
+      },
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "улица",
+        "range_tv": 0.4509847713935499,
+        "advice_regret_bb": 0.007072,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "всё до решения",
+        "range_tv": 0.5141847417132548,
+        "advice_regret_bb": 0.007072,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "префлоп",
+        "range_tv": 0.12812184870784882,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "одна ставка",
+        "range_tv": 0.6099461586771957,
+        "advice_regret_bb": 3.090677,
+        "skip": "",
+        "scenarios": 1
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "улица",
+        "range_tv": 0.5960540861966372,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 1
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "всё до решения",
+        "range_tv": 0.5471759665780841,
+        "advice_regret_bb": 3.090677,
+        "skip": "",
+        "scenarios": 3
+      }
+    ],
+    "groups": {
+      "всё до решения": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.5306803541456695
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 1.5488745
+        }
+      },
+      "одна ставка": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.5628035847149581
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 1.5488745
+        }
+      },
+      "префлоп": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.10760878071669491
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.0
+        }
+      },
+      "улица": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.5235194287950936
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.003536
+        }
+      }
+    },
+    "warning": "Сравнение с полным разбором того же решения, а не с оптимальной игрой. Вскрытия в расчёт не передаются. Чужие активные столы не читаются."
+  },
+  "after": {
+    "decisions": 2,
+    "mode": "fast",
+    "rows": [
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "префлоп",
+        "range_tv": 0.09542937653199507,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "одна ставка",
+        "range_tv": 0.0,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 1
+      },
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "улица",
+        "range_tv": 0.4530046605440061,
+        "advice_regret_bb": 0.014351,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "turn",
+        "mask": "всё до решения",
+        "range_tv": 0.5154132588699634,
+        "advice_regret_bb": 0.014351,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "префлоп",
+        "range_tv": 0.13930940792590288,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 3
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "одна ставка",
+        "range_tv": 0.0,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 1
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "улица",
+        "range_tv": 0.5965658511632723,
+        "advice_regret_bb": 0.0,
+        "skip": "",
+        "scenarios": 1
+      },
+      {
+        "hand": "250000000001",
+        "street": "river",
+        "mask": "всё до решения",
+        "range_tv": 0.5488270125847482,
+        "advice_regret_bb": 3.002908,
+        "skip": "",
+        "scenarios": 3
+      }
+    ],
+    "groups": {
+      "всё до решения": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.5321201357273557
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 1.5086295
+        }
+      },
+      "одна ставка": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.0
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.0
+        }
+      },
+      "префлоп": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.11736939222894897
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.0
+        }
+      },
+      "улица": {
+        "range_tv": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.5247852558536392
+        },
+        "advice_regret_bb": {
+          "n": 2,
+          "denominator": 2,
+          "median": 0.0071755
+        }
+      }
+    },
+    "warning": "Сравнение с полным разбором того же решения, а не с оптимальной игрой. Вскрытия в расчёт не передаются. Чужие активные столы не читаются."
+  }
+}

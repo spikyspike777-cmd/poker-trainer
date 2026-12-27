@@ -164,6 +164,58 @@ def apply(state,row):
                              history=[*(tuple(e) for e in row["events"]),*[k for k,v in current]],history_amounts=[*row["amounts"],*[v for k,v in current]]))
 
 
+def recover_single_bet(state):
+    """Fill just one missing bet before a recorded call, without changing the saved facts."""
+    if (state.scenario_selected or state.infer_line or state.flop_start_pot is None
+            or len(state.board) < 4 or state.contest or state.extra_villains or not state.villain_pos
+            or len(state.history) != len(state.history_amounts)):
+        return None
+
+    oop, ip = ("villain", "hero") if state.in_position else ("hero", "villain")
+    gap = None
+    paid = 0.
+    for street in STREETS[:len(state.board) - 3]:
+        rows = records(state, street)
+        if closed(rows, oop):
+            paid += max([0., *[v for _, k, v in rows if k in ("bet", "raise")]])
+            continue
+        tokens = [(actor, kind) for actor, kind, _ in rows]
+        if gap or tokens not in ([(ip, "call")], [(oop, "check"), (oop, "call")]):
+            return None
+        gap = street
+    if not gap:
+        return None
+
+    # In a closed HU street that continued to the next card both players
+    # matched the same amount. Require an independent known starting pot.
+    end = state.pot - state.to_call - 2 * state.hero_invested
+    size = round((end - state.flop_start_pot) / 2 - paid, 6)
+    if size < 1 - 1e-6:
+        return None
+    note = reconstruct(state)
+    if (len(note["scenarios"]) != 1 or note["other"]
+            or note["reasons"].get("лимит гипотез")):
+        return None
+    row = note["scenarios"][0]
+    call = next(i for i, (st, _, kind) in enumerate(state.history) if st == gap and kind == "call")
+    actor = ip if state.history[call][1] == oop else oop
+    events = list(state.history)
+    amounts = list(state.history_amounts)
+    events.insert(call, (gap, actor, "bet"))
+    amounts.insert(call, size)
+    if (row["approximate_range"] or call >= len(row["events"])
+            or row["events"] != events[:len(row["events"])]
+            or any(e[0] != state.street for e in events[len(row["events"]):])
+            or abs(row["amounts"][call] - size) > 1e-4):
+        return None
+    corrected = state.model_copy(update=dict(history=events, history_amounts=amounts, scenario_selected=True))
+    who = "героя" if actor == "hero" else "соперника"
+    note["status"] = (f"Предположение по банку и коллу · ставка {who} {size:g} BB "
+                      f"({NAMES[gap]}). Проверьте восстановленный ход.")
+    note["question"] = "Подтвердите ставку перед коллом."
+    return corrected, note
+
+
 def mixture(branches):
     """Choose one publicly available action after conditioning on the known private hand once."""
     if len(branches)<2:return [],[]
@@ -182,7 +234,8 @@ def explain(state,base,can_solve,solve,legal):
     from copy import copy
     note=reconstruct(state);base.history_scenarios=note
     note["question"]="Уточните прошлую улицу и итоговый размер ставки: это меняет диапазоны."
-    note["status"]="Стандартный режим: совместимые гипотезы показаны, EV между ними не усреднялся."
+    note["status"] = ("Показаны возможные линии. Их EV по отдельности не рассчитывался."
+                      if note["scenarios"] else "Подходящих линий нет. Проверьте банк и историю.")
     if not can_solve or state.calculation.mode not in ("accurate","maximum") or not note["scenarios"]:return base
     if len(note["scenarios"])==1 and note.get("other",0.)<=1e-10:
         row=note["scenarios"][0]

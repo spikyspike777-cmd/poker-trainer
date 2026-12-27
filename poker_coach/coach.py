@@ -218,6 +218,10 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
                                       unaccounted=max(0.,state.pot-sum(p.bet+p.prior for p in seats)),scenarios=[])
         return a
     state = betting.effective_hu(state)
+    from .solver import scenarios
+    recovery = scenarios.recover_single_bet(state)
+    if recovery:
+        state, recovery_note = recovery
     hero, board = to_eval7(state.hero_cards), to_eval7(state.board)
     missing_pre=bool(state.board and state.infer_line and state.preflop_actions is None and not state.extra_villains)
     prior=ranges.flop_ranges(state) if missing_pre else None  # villain_range applies the full observed history once
@@ -253,8 +257,11 @@ def analyze(state: GameState, use_table: bool = True, fast: bool = False, *, heu
             a.source += " · " + state.calculation.rake_label
             if not a.all_actions:
                 a.source += " (только шансы банка)"
+    if recovery:
+        a.history_scenarios = recovery_note
+        a.reasons.insert(0, recovery_note["status"])
+        a.source += " · восстановленная ставка"
     a=_legal_advice(state,a)
-    from .solver import scenarios
     if scenarios.needed(state):
         a=scenarios.explain(state,a,not heuristic and not ranges.fast_mode.get(),analyze,_legal_advice)
     return a

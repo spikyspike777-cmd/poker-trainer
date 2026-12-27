@@ -367,7 +367,7 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             preflop_actions=pre_line or ("" if pre else None),
             flop_start_pot=flop_pot,preflop_hero_paid=preflop_hero_paid,
             history=[(st, actors[w], k) for (st, w, k), _a in history if w in actors],
-            history_amounts=[a for _h, a in history if _h[1] in actors],
+            history_amounts=[round(a, 6) for _h, a in history if _h[1] in actors],
             villain_adj=profiles[villain].adjust() if villain in profiles else None,
         )
         d.state = betting.effective_hu(d.state)

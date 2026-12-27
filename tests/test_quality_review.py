@@ -115,6 +115,7 @@ def test_two_seat_screenshot_uses_both_contributions_and_opponent_allin(form):
     assert {k for k, *_ in a.all_actions} == {"call", "fold"}
     assert a.best_ev_action["ev"] == pytest.approx(8, abs=1e-4)
     from poker_coach.solver.sensitivity import variants
+
     assert all(not label.startswith(("Стек", "Колл")) for label, _ in variants(st))
     form.blind.setValue(40)
     st = form.state()
@@ -396,3 +397,63 @@ def test_review_import_is_cancellable_and_recalculates_without_reopening(
     assert rates == [0, 3, 5] and tab.hands[0].decisions[0].ev_loss == 5
     assert len(tab.archive.texts) == 1 and not tab.archive.duplicates
     tab.close()
+
+
+def test_recover_one_missing_bet_before_solving_in_fast_mode(monkeypatch):
+    from poker_coach import hh
+    from poker_coach.solver.scenarios import recover_single_bet
+    from tools.history_audit import masks
+
+    hand = hh.parse_hand(
+        hh.split_hands(ui.SessionTab.SAMPLE.read_text(encoding="utf-8"))[0],
+        calculation=Calculation(mode="fast"),
+        state_only=True,
+    )
+    full = hand.decisions[-1].state
+    partial = dict(masks(full))["одна ставка"]
+    original = partial.model_dump()
+    calls = []
+
+    def spy(state, analysis, *_):
+        calls.append(state)
+
+    monkeypatch.setattr(coach, "_solve", spy)
+    report = coach.analyze(partial)
+    assert len(calls) == 1
+    assert calls[0].history == full.history
+    assert calls[0].history_amounts == full.history_amounts
+    assert partial.model_dump() == original
+    assert [row[:3] for row in report.history_scenarios["facts"]] == partial.history
+    assert "3 BB" in report.history_scenarios["status"]
+    assert "Предположение" in report.reasons[0]
+    assert recover_single_bet(full) is None
+    assert recover_single_bet(dict(masks(full))["всё до решения"]) is None
+    for changes in (
+        dict(flop_start_pot=None),
+        dict(infer_line=True),
+        dict(history_amounts=[]),
+        dict(pot=12),
+    ):
+        assert recover_single_bet(partial.model_copy(update=changes)) is None
+
+
+def test_recovery_rejects_multiple_compatible_betting_lines():
+    from poker_coach.solver.scenarios import recover_single_bet, reconstruct
+
+    # Hero calls in position. Both bet/call and check/bet/raise/call can
+    # explain the same five-chip investment on a six-chip starting pot.
+    s = river(
+        board="Qs 9d 3d 8s",
+        hero_pos="BTN",
+        villain_pos="BB",
+        preflop_line="hero_open_villain_call",
+        history=[("flop", "hero", "call")],
+        history_amounts=[0.0],
+        flop_start_pot=6,
+        hero_invested=0,
+        to_call=0,
+        stack=40,
+        pot=16,
+    )
+    assert len(reconstruct(s)["scenarios"]) > 1
+    assert recover_single_bet(s) is None
