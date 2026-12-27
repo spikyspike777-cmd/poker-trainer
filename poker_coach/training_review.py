@@ -87,3 +87,44 @@ def summary(rows):
     for r in rows:
         if r.measured is not None:by[r.unit].append(r.measured)
     return dict(total=len(rows),rated=sum(map(len,by.values())),loss={u:sum(v) for u,v in by.items()})
+
+# Saved reports have no currency or common payout-scale identifier. Never
+# invent comparability from identical payout numbers in different tournaments.
+def aggregate_unit(r):
+    if r.unit == 'BB' and r.state and r.state.contest and r.state.contest.tournament:
+        return 'турнирные BB'
+    return r.unit or 'единица неизвестна'
+
+
+@dataclass(frozen=True)
+class LossGroup:
+    name: str
+    unit: str
+    decisions: tuple
+    rated: int
+    loss: float | None
+    average: float | None
+
+
+def loss_groups(rows, dimension=None, by_average=False):
+    """Row membership, coverage and statistics come from the same unique keys."""
+    buckets = defaultdict(list)
+    for r in select(rows):
+        name = r.filters()[dimension] if dimension is not None else 'Все'
+        buckets[name, aggregate_unit(r)].append(r)
+    result = []
+    for (name, unit), members in buckets.items():
+        values = [r.measured for r in members if r.measured is not None]
+        total = sum(values) if values and unit in ('BB', 'турнирные BB') else None
+        result.append(LossGroup(name, unit, tuple(members), len(values), total,
+                                total / len(values) if total is not None else None))
+    # A prize value and chip loss are not commensurate, even for sorting.
+    def order(g):
+        v = g.average if by_average else g.loss
+        return g.unit, v is None, -(v or 0.), g.name
+    return sorted(result, key=order)
+
+
+def missing_reasons(rows):
+    return Counter(r.reason or 'нет сохранённой оценки' for r in select(rows)
+                   if r.measured is None)

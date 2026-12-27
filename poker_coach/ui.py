@@ -2251,7 +2251,7 @@ class SessionTab(QWidget):
             self.only_errors.setChecked(False)
             for i,(h,d) in enumerate(self.items):
                 if h.hand_id==r.hand_id and h.decisions[r.step] is d:self.list.setCurrentRow(i);break
-        Report(self,imported(self.hands),visit).exec()
+        Report(self,imported(self.hands),visit,source='PokerStars').exec()
 
     def fill(self) -> None:
         pal = current()

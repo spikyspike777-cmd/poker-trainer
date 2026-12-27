@@ -1300,7 +1300,7 @@ class LiveSession(QWidget):
             from .training_ui import Report
             def jump(r):
                 d.accept();j,step=r.locator;self.hands.setCurrentIndex(j);self.steps.setCurrentRow(step)
-            Report(d,journal(self.store,self.gid),jump).exec()
+            Report(d,journal(self.store,self.gid),jump,source='Журнал').exec()
         l.addWidget(button('Фильтры и личные упражнения',exercises,'plain'))
         pending = []
         report.setOpenLinks(False)
