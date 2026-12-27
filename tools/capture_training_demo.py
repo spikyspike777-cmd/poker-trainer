@@ -4,6 +4,7 @@ QT_QPA_PLATFORM=offscreen python tools/capture_training_demo.py [light|dark]
 """
 from pathlib import Path
 import sys
+import os
 import tempfile
 from dataclasses import replace
 from unittest.mock import patch
@@ -50,6 +51,8 @@ def main(mode):
         assert w.width() <= screen.width() and w.height() <= screen.height(), (name,w.size(),screen)
         image = w.grab()
         assert image.save(str(out/f'{mode}-{name}.png'))
+        if os.environ.get('GITHUB_ACTIONS') and name.startswith('strategy-'):
+            assert image.save(str(out/f'{mode}-{screen.width()}x{screen.height()}-{name}.png'))
         print(mode, screen.size().toTuple(), name, w.size().toTuple())
     with tempfile.TemporaryDirectory() as tmp:
         later = Later(QSettings(str(Path(tmp)/'demo.ini'), QSettings.Format.IniFormat))

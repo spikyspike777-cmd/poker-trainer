@@ -445,8 +445,12 @@ class LiveSession(QWidget):
                 )
             if "analysis" in report:
                 details = ["Сохранённый расчёт · " + tag, *report.get("info", [])]
+                try:
+                    snapshot=GameState.model_validate(report['solve_state']) if report.get('solve_state') else None
+                except (ValueError,TypeError):
+                    snapshot=None
                 self.coach.show_analysis(
-                    model.restore_analysis(report), extra="<br>".join(map(escape, details))
+                    model.restore_analysis(report), extra="<br>".join(map(escape, details)),state=snapshot
                 )
             else:
                 self.coach.show_message(
@@ -1147,7 +1151,7 @@ class LiveSession(QWidget):
                 ]
             ):
                 return
-            self.coach.show_analysis(report)
+            self.coach.show_analysis(report,state=target)
             self.coach.pill.show_status("Уточняю EV…", "accent")
             self.sync_overlay()
 

@@ -164,6 +164,8 @@ def leaks(rows,average=False,restricted=False):
 
 
 def cohort_entry(r):
+    if aggregate_unit(r) not in ADDITIVE_UNITS:
+        return 'не подтверждена общая шкала выплат'
     if not r.state:
         return 'нет состояния'
     if r.frequency_scope!='exact':

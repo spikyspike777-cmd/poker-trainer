@@ -73,6 +73,8 @@ class CompareActions(QWidget):
         elif hand:
             label('Действия исходной руки: '+hand)
         scope={'abstract':'частоты абстрактной группы, не точной руки','exact':'частоты расчёта руки'}.get(r.frequency_scope,'без подтверждённых частот')
+        if not self.rows or self.rows[0].frequency is None:
+            scope='без подтверждённого полного распределения'
         label(f'EV: {self.unit}, {r.origin}. Источник: {r.valuation_source or "не указан"} · {scope}.')
         if r.kind:
             label('Сыграно: '+name(r.kind)+(f' до {fmt(r.total)} BB' if r.total is not None else '')+
@@ -241,7 +243,7 @@ class LossMap(QWidget):
                 continue
             title=f'{p} · {STREET_RU.get(st,st)} · {sit}'
             status=('ограниченная выборка' if restricted else 'повтор: '+', '.join(map(name,pattern.repeat)) if pattern.repeat
-                    else 'разовый случай' if pattern.rated_hands==1 else 'повтор не подтверждён')
+                    else 'разовый случай' if len({(r.source,r.hand_id) for r in pattern.cell.rows if r.measured is not None and r.measured>ERROR})==1 else 'повтор не подтверждён')
             parts='; '.join(f'{name(k)}: {fmt(c.total)} {unit}, потери в {n} разд.' for k,c,n in pattern.actions if n and c.total is not None)
             text=f'{title} · {_celltext(pattern.cell,average,unit)} · {status}'+(' · '+parts if parts else '')
             # Directly selecting a recommendation is a single navigation level.

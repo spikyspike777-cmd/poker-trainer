@@ -39,3 +39,20 @@ def test_no_nearby_or_invalid_price():
     assert reconcile(r).measured==.5
     r.alternatives+=(('raise',31,'bad',None),)
     assert all(x.frequency is None for x in actions(r))
+
+def test_bad_old_report_does_not_block_adjacent_frames():
+    import json
+    from poker_coach import session
+    from poker_coach.training_review import journal
+    t=session.fresh(2);t['cards']=['As','Kd']
+    session.action(t,0,'blind',.5);session.action(t,1,'blind',1)
+    import copy
+    nxt=copy.deepcopy(t);session.action(nxt,0,'call')
+    class Saved:
+        def hands(self,_): return [{'id':0},{'id':1}]
+        def get(self,i): return nxt if i%2 else t
+        def frames(self,h):
+            raw={'analysis':None,'ev_review':'legacy','actions':[None]} if h==0 else {'actions':[['fold',0,0,1.],['call',1,0,0.]]}
+            return [{'id':2*h,'report':json.dumps(raw)},{'id':2*h+1,'caption':'Сделан ход'}]
+    rows=journal(Saved(),0)
+    assert [r.measured for r in rows]==[None,1.]

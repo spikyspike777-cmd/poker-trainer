@@ -32,6 +32,6 @@ def test_strategy_cohort_on_matched_decisions_and_same_weight():
     assert (len(c.members),c.total,c.player['call'],c.model['call'])==(4,5,.75,.5)
     assert c.model['raise']==.5
     assert len(c.examples['call'])==3
-    for extra in [replace(xs[0],frequency_scope='abstract'),replace(xs[0],alternatives=xs[0].alternatives[:-1]),
+    for extra in [replace(xs[0],unit='призовые'),replace(xs[0],frequency_scope='abstract'),replace(xs[0],alternatives=xs[0].alternatives[:-1]),
                   replace(xs[0],alternatives=(('fold',5.5,float('nan'),0),)+xs[0].alternatives[1:])]:
         assert not comparisons([extra])[0]

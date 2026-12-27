@@ -124,7 +124,9 @@ def reconcile(r):
         xs = actions(r)
         actual = next((x for x in xs if matches(x, played(r))), None)
         r.measured = round(max(x.ev for x in xs) - actual.ev, 8) if actual else None
-        if actual is None:
+        if actual is not None:
+            r.reason=''
+        else:
             r.reason = r.reason or 'сыгранный размер не оценён'
     return r
 
@@ -152,7 +154,9 @@ def journal(store,game):
             try:s=GameState.model_validate(rec['solve_state']) if rec.get('solve_state') else session.state(old)
             except (ValueError,TypeError,KeyError) as err:s=None;reason=str(err)
             raw=rec.get('actions');alts=tuple(raw) if isinstance(raw,(list,tuple)) else ();loss=None
-            if loss is None:reason=reason or (rec.get('ev_review') or {}).get('reason') or 'сыгранный ход не оценён'
+            review=rec.get('ev_review')
+            explanation=review.get('reason') if isinstance(review,dict) else None
+            reason=reason or (explanation if isinstance(explanation,str) and explanation else 'сыгранный ход не оценён')
             unit=(rec['analysis'].get('ev_unit') if isinstance(rec.get('analysis'),dict) else None) or ('единицы призовых выплат' if rec.get('unit')=='приз.' else 'турнирные BB' if old.get('tournament') else 'BB')
             out.append(reconcile(Decision('Журнал',str(h['id']),left['id'],s,e['street'],e['kind'],e.get('to'),alts,unit,loss,reason,(j,idx),**journal_metadata(rec,alts))))
     return out
