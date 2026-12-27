@@ -9,6 +9,7 @@ from .training_review import loss_groups, aggregate_unit, missing_reasons
 from PySide6.QtCore import QEvent
 from PySide6.QtWidgets import QGridLayout, QTextBrowser, QButtonGroup, QWidget
 from .training_series import legal_kinds, rated_actions, build_queue, Series
+from .training_progress import Progress, progress_stats
 from .ui_theme import current
 from .ui_widgets import label
 import json
@@ -229,6 +230,7 @@ class Report(QDialog):
         self.rows = select(rows)
         self.source = source or ', '.join(sorted({r.source for r in self.rows})) or 'нет данных'
         self.visit, self.later = visit, later or Later()
+        self.progress = Progress(self.later.s)
         self.drill = None
         self.v = v = QVBoxLayout(self)
         self.source_label = label('', 'headline')
@@ -289,6 +291,8 @@ class Report(QDialog):
         self.buttons = buttons
         self.list.itemDoubleClicked.connect(lambda _: self.practice())
         v.addWidget(label('Потеря EV сравнивает оценённые ходы одного расчёта. Это не фактический проигрыш. Малые выборки не описывают стиль игры.', 'caption', wrap=True))
+        self.progress_button = button(v, '', self.show_progress)
+        self.refresh_progress()
         self.resize(930, 620)
         self.fill()
 
@@ -372,6 +376,41 @@ class Report(QDialog):
         r = self.selected()
         if r and r.state: self.masked_exercise([r])
         elif r: self.stat.setText(r.reason or 'Отсутствует состояние до хода.')
+
+    def record_attempt(self, attempt):
+        self.progress.add(attempt)
+
+    def refresh_progress(self):
+        rows = [x for x in self.progress.items() if x['source'] in self.source.split(', ')]
+        tasks, count, pairs = progress_stats(rows)
+        self.progress_button.setText(f'Мои повторы · задач {tasks}, попыток {count}')
+        return tasks, count, pairs
+
+    def show_progress(self):
+        tasks, count, pairs = self.refresh_progress()
+        d = QDialog(self)
+        d.setWindowTitle('Мои повторы')
+        v = QVBoxLayout(d)
+        v.addWidget(label(f'{self.source} · уникальных задач: {tasks} · попыток: {count}', 'headline'))
+        if not pairs:
+            v.addWidget(QLabel('Для сравнения нужны две оценённые попытки одной задачи с неизменной шкалой BB и оценкой.'))
+        for unit, (n, first, last) in pairs.items():
+            v.addWidget(QLabel(f'{unit} · одни и те же задачи: {n}'))
+            for title, val in [('Первая попытка', first), ('Последняя попытка', last)]:
+                bar = QProgressBar()
+                bar.setRange(0,1000)
+                peak = max(first,last)
+                bar.setValue(round(val/peak*1000) if peak else 0)
+                bar.setFormat(f'{title}: {number(val)} {unit}')
+                v.addWidget(bar)
+        def clear():
+            if QMessageBox.question(d, 'Сброс прогресса', 'Удалить только историю тренировок для всех источников? Раздачи и «На потом» останутся.') == QMessageBox.StandardButton.Yes:
+                self.progress.clear()
+                self.refresh_progress()
+                d.accept()
+        button(v, 'Сбросить весь прогресс…', clear)
+        button(v, 'Закрыть', d.accept)
+        d.exec()
 
     def masked_exercise(self, rows):
         # Do not hide a modal QDialog itself: hide() ends its nested exec().
