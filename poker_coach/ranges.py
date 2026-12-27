@@ -244,7 +244,7 @@ def villain_range(state: GameState, prior=None) -> VillainRange | None:
     return vr
 
 
-def matrix(vr: VillainRange | None) -> dict[str, float]:
+def matrix(vr: VillainRange | None, *, threshold: float = 0.02) -> dict[str, float]:
     """Для сетки 13×13: 'AKs' -> доля комбинаций этой руки в диапазоне (0..1)."""
     if vr is None:
         return {}
@@ -255,7 +255,7 @@ def matrix(vr: VillainRange | None) -> dict[str, float]:
         k = charts.hand_key([str(a), str(b)])
         cnt[k] = cnt.get(k, 0.0) + w / top
     full = lambda k: 6 if len(k) == 2 else (4 if k[2] == "s" else 12)
-    return {k: min(1.0, n / full(k)) for k, n in cnt.items() if n / full(k) > 0.02}
+    return {k: min(1.0, n / full(k)) for k, n in cnt.items() if n / full(k) > threshold}
 
 
 def solved_ranges(state: GameState, solver):

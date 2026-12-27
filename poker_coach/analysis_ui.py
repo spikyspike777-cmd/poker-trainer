@@ -39,11 +39,14 @@ def inspect(parent, a, initial_key=None):
     row.setSpacing(16)
     layout.addLayout(row)
     data = a.opponents or ([("Соперник", a.villain)] if a.villain else [])
-    if data or a.hand_ev:
+    has_hero = any(w > 0 for w, _ in a.hand_ev.values())
+    if data or has_hero:
         left, col = panel()
         row.addWidget(left)
         who = QComboBox()
-        who.addItems([name for name, _ in data] + ['Мой диапазон · EV в BB'])
+        who.addItems([name for name, _ in data])
+        if has_hero:
+            who.addItem('Мой диапазон · EV в BB')
         col.addWidget(who)
         subset = QComboBox()
         subset.addItems(['Все', 'Пары', 'Одномастные', 'Разномастные'])
@@ -81,20 +84,27 @@ def inspect(parent, a, initial_key=None):
                     groups[key].append((h, w, ev))
             mass = sum(w for items in groups.values() for _, w, _ in items)
             n = sum(map(len, groups.values()))
+            group_ev = ''
             if hero:
                 means = {k: sum(w * ev for _,w,ev in xs)/sum(w for _,w,_ in xs) for k,xs in groups.items()}
+                if mass:
+                    average = sum(w * ev for xs in groups.values() for _, w, ev in xs) / mass
+                    group_ev = f' · EV группы {average:+.2f} BB'
                 matrix.set_ev(means, a.hero_key if a.hero_key in means else None)
                 for k, xs in groups.items():
                     details[k] = f'{k} · среднее EV {means[k]:+.2f} BB\n' + '   '.join(f'{h} {ev:+.2f}' for h,w,ev in xs)
-                explanation = 'Среднее EV по весам: зелёный — плюс, красный — минус. Частоты справа относятся только к реальной руке.'
+                explanation = 'EV с учётом весов. Зелёный — плюс, красный — минус. Справа — ваша рука.'
             else:
-                matrix.set_data({k:w for k,w in ranges.matrix(vr).items() if k in groups}, None)
+                weights = ranges.matrix(vr, threshold=0.)
+                # The general overview suppresses very small weights. Here
+                # every hand included in the legend must also be selectable.
+                matrix.set_data({k: weights[k] for k in groups if k in weights}, None)
                 for k, xs in groups.items():
                     details[k] = (f'{k} · {len(xs)} комбинаций · {sum(w for _,w,_ in xs)/full:.2%} диапазона\n'
                                   + '   '.join(f'{h} {w/full:.2%}' for h,w,_ in xs))
                 explanation = 'Цвет показывает относительную интенсивность, не вероятность действия.'
-            legend.setText(f'{subset.currentText()}: {n} комбинаций с весом > 0 · ' +
-                           (f'{mass/full:.2%} полного веса. ' if full else 'полного веса нет. ') + explanation)
+            share = f'{mass/full:.2%} веса' if full else 'нет веса'
+            legend.setText(f'{subset.currentText()} · комбинаций {n} · {share}{group_ev}\n{explanation}')
             note.setText('Выберите ячейку для разбивки по мастям.' if groups else 'В этой группе нет данных с положительным весом.')
 
         who.currentIndexChanged.connect(refresh)
@@ -122,9 +132,16 @@ def inspect(parent, a, initial_key=None):
             if not x:
                 return "не измерено"
             return ACTION_RU.get(x["kind"], x["kind"]) + (f" до {x['total']:g}" if x["kind"] in ("bet","raise","allin") else "")
-        col.addWidget(label(f"EV: {a.ev_unit}, {a.ev_origin}. Лучший по EV: {label_for(a.best_ev_action)}. "
-                            f"Чаще всего: {label_for(a.most_frequent_action)}."
-                            + (" Ходы близки (разница ≤ 1% банка): редкий ход с таким EV тоже допустим." if a.close_decision else ""), "caption", wrap=True))
+        def as_action(row):
+            return {'kind': row[0], 'total': row[1]}
+        best = a.best_ev_action or as_action(rows[0])
+        summary = f"EV в {a.ev_unit}, {a.ev_origin}. Лучший по EV — {label_for(best)}."
+        if a.has_frequencies:
+            frequent = a.most_frequent_action or as_action(max(rows, key=lambda x: x[2]))
+            summary += f" Чаще всего — {label_for(frequent)}."
+        if a.close_decision:
+            summary += " Ходы близки (разница ≤ 1% банка)."
+        col.addWidget(label(summary, "caption", wrap=True))
     grid = QGridLayout()
     grid.setVerticalSpacing(12)
     grid.setHorizontalSpacing(12)
@@ -184,7 +201,7 @@ def inspect(parent, a, initial_key=None):
             )
             + (
                 " Справа показана ваша рука. Карта слева усредняет EV стратегии по мастям с учётом весов. На флопе используется выборка выходов."
-                if a.hand_ev
+                if has_hero
                 else ""
             )
             + (

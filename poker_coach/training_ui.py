@@ -334,7 +334,11 @@ def button(layout, text, slot):
 
 
 def number(value):
-    return 'нет оценки' if value is None else f'{value:.3f}'.rstrip('0').rstrip('.').replace('.', ',')
+    if value is None:
+        return 'нет оценки'
+    if 0 < value < .0005:
+        return '<0,001'
+    return f'{value:.3f}'.rstrip('0').rstrip('.').replace('.', ',')
 
 
 class LossBar(QStyledItemDelegate):
@@ -502,6 +506,7 @@ class Report(QDialog):
         for group in self.group_rows:
             peaks[group.unit] = max(peaks.get(group.unit, 0), group.metric(by_average) or 0)
         self.visible = self.filtered
+        active = None
         for i, g in enumerate(self.group_rows):
             cells = (STREET_RU.get(g.name, g.name), g.unit, f'{g.rated}/{len(g.decisions)}', number(g.loss), number(g.average))
             for j, txt in enumerate(cells):
@@ -521,20 +526,21 @@ class Report(QDialog):
             if self.drill == (g.name, g.unit):
                 self.visible = list(g.decisions)
                 self.groups.selectRow(i)
-        if self.drill and self.visible is self.filtered:
-            self.drill = None
+                active = self.drill
+        self.drill = active
         self.back.setVisible(self.drill is not None)
         self.breadcrumb.setText('Выбрано: ' + ' · '.join(STREET_RU.get(x,x) for x in self.drill) if self.drill else 'Все группы текущего отбора')
         self.list.clear()
         totals = loss_groups(self.visible)
         n, rated = len(self.visible), sum(g.rated for g in totals)
-        self.stat.setText('\n'.join(
+        coverage = f'Оценено во всех группах {rated}/{n}\n' if len(totals) > 1 else ''
+        self.stat.setText(coverage + ('\n'.join(
             f'{g.unit}   ·   оценено {g.rated}/{len(g.decisions)}   ·   ' +
             (f'потеря EV {number(g.loss)}   ·   в среднем {number(g.average)} за решение'
              if g.loss is not None else ('индивидуальные оценки без общей шкалы' if g.rated else 'нет оценки'))
-            for g in totals) or 'Нет решений в выбранной группе')
+            for g in totals) or 'Нет решений в выбранной группе'))
         self.coverage.setText(f'Оценено {rated} из {n}')
-        self.coverage.setToolTip('Почему для части решений нет оценки EV')
+        self.coverage.setToolTip('Почему для части решений нет оценки EV' if rated < n else 'Все решения оценены')
         self.coverage.setEnabled(rated < n)
         self.train_button.setEnabled(bool(n))
         for r in self.visible:
@@ -583,11 +589,12 @@ class Report(QDialog):
         d = QDialog(self)
         d.setWindowTitle('Мои повторы')
         v = QVBoxLayout(d)
-        v.addWidget(label(f'{self.source} · уникальных задач: {tasks} · попыток: {count}', 'headline'))
+        v.addWidget(label('Мои повторы', 'headline'))
+        v.addWidget(label(f'{self.source}   ·   задач {tasks}   ·   попыток {count}', 'section'))
         if not pairs:
-            v.addWidget(QLabel('Для сравнения нужны две оценённые попытки одной задачи с неизменной шкалой BB и оценкой.'))
+            v.addWidget(label('Для сравнения пройдите одну и ту же задачу дважды. Учитываются оценённые ответы в BB при неизменном расчёте.', 'caption', wrap=True))
         for unit, (n, first, last) in pairs.items():
-            v.addWidget(QLabel(f'{unit} · одни и те же задачи: {n}'))
+            v.addWidget(label(f'Средняя потеря EV   ·   {unit}   ·   сопоставимых задач {n}', 'section'))
             for title, val in [('Первая попытка', first), ('Последняя попытка', last)]:
                 bar = QProgressBar()
                 bar.setRange(0,1000)
@@ -599,13 +606,24 @@ class Report(QDialog):
                 pal = current()
                 bar.setStyleSheet(f'QProgressBar {{background:{pal.fill}; border:0;}} QProgressBar::chunk {{background:{pal.accent};}}')
                 v.addWidget(bar)
+            delta = last - first
+            change = 'Без изменений' if not delta else ('Потеря снизилась' if delta < 0 else 'Потеря выросла') + f' на {number(abs(delta))} {unit}'
+            v.addWidget(label(change, 'section'))
         def clear():
-            if QMessageBox.question(d, 'Сброс прогресса', 'Удалить только историю тренировок для всех источников? Раздачи и «На потом» останутся.') == QMessageBox.StandardButton.Yes:
-                self.progress.clear()
+            message = (f'Удалить попытки из источника «{self.source}»? '
+                       'Раздачи, отложенные задачи и другие источники сохранятся.')
+            if QMessageBox.question(d, 'Сброс прогресса', message,
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                    QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+                self.progress.clear(self.sources)
                 self.refresh_progress()
                 d.accept()
-        button(v, 'Сбросить весь прогресс…', clear)
-        button(v, 'Закрыть', d.accept)
+        bottom = QHBoxLayout()
+        v.addLayout(bottom)
+        button(bottom, 'Сбросить прогресс…', clear).setEnabled(bool(count))
+        bottom.addStretch()
+        button(bottom, 'Закрыть', d.accept).setObjectName('primary')
+        d.resize(500, d.sizeHint().height())
         d.exec()
 
     def masked_exercise(self, rows):

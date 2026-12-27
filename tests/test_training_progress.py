@@ -29,3 +29,12 @@ def test_local_history_restart_pairing_and_reset(tmp_path):
         assert not history.items()
     history.add(Attempt(a,'fold',None,1.))
     assert len(history.items())==1
+
+
+def test_scoped_reset_does_not_remove_other_sources(tmp_path):
+    history = Progress(QSettings(str(tmp_path/'prefs.ini'), QSettings.Format.IniFormat))
+    r = demo_rows()[0]
+    for source in ('Журнал', 'PokerStars'):
+        history.add(Attempt(replace(r, source=source), 'call', None, 0.))
+    history.clear({'PokerStars'})
+    assert [x['source'] for x in history.items()] == ['Журнал']

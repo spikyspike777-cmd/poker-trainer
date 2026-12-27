@@ -45,9 +45,25 @@ def test_hero_only_weighted_subset(monkeypatch):
         subset.setCurrentIndex(2)
         dialog.findChild(RangeMatrix).selected.emit('AKs')
         texts = ' '.join(x.text() for x in dialog.findChildren(QLabel))
-        assert '50.00%' in texts and '-0.25 BB' in texts
+        assert '50.00%' in texts and 'EV группы -0.25 BB' in texts
         subset.setCurrentIndex(3)
         texts = ' '.join(x.text() for x in dialog.findChildren(QLabel))
         assert 'положительным весом' in texts and '-0.25 BB' not in texts
+    monkeypatch.setattr(QDialog, 'exec', interact)
+    inspect(None, analysis)
+
+
+def test_no_phantom_hero_or_unmeasured_action_summary(monkeypatch):
+    analysis = Analysis('call', villain=VillainRange([('As','Ks'), ('Ah','Ad')], 'тест', 1,
+                        weights=[.0001, 1.]), hand_ev={'AsKs': (0., 20.)},
+                        all_actions=[('fold', 0., .7, 0.), ('call', 1., .3, 1.)])
+    def interact(dialog):
+        assert dialog.findChild(QComboBox).count() == 1
+        matrix = dialog.findChild(RangeMatrix)
+        assert matrix.weights['AKs'] > 0
+        matrix.selected.emit('AKs')
+        texts = ' '.join(x.text() for x in dialog.findChildren(QLabel))
+        assert 'AsKs' in texts and 'Лучший по EV — Колл' in texts
+        assert 'Чаще всего — Фолд' in texts
     monkeypatch.setattr(QDialog, 'exec', interact)
     inspect(None, analysis)

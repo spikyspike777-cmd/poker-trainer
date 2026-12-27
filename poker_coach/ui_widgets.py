@@ -455,7 +455,9 @@ class RangeMatrix(QWidget):
                 p.setPen(Qt.PenStyle.NoPen)
                 if wgt > 0:
                     col = QColor(
-                        pal.accent if not self.heat else pal.red if self.heat[key] < 0 else pal.green
+                        pal.accent if not self.heat else
+                        pal.secondary if self.heat[key] == 0 else
+                        pal.red if self.heat[key] < 0 else pal.green
                     )
                     col.setAlphaF(min(1.0, 0.25 + 0.75 * wgt))
                     p.setBrush(col)

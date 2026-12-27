@@ -55,8 +55,12 @@ class Progress:
         self.s.setValue(self.KEY, json.dumps(rows[-self.LIMIT:], ensure_ascii=False))
         self.s.sync()
 
-    def clear(self):
-        self.s.remove(self.KEY)
+    def clear(self, sources=None):
+        keep = [x for x in self.items() if x['source'] not in sources] if sources is not None else []
+        if keep:
+            self.s.setValue(self.KEY, json.dumps(keep, ensure_ascii=False))
+        else:
+            self.s.remove(self.KEY)
         self.s.sync()
 
 
