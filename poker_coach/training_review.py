@@ -34,18 +34,18 @@ class Decision:
     def filters(self):
         s=self.state
         if s is None:return ('?',self.street,'?','?','?')
-        bounds = from_state(s)
-        depth = bounds.stack + bounds.paid
+        # Depth is the recorded stack at this decision, including street chips.
+        depth = s.stack + (s.hero_invested or 0)
         return (s.hero_pos, self.street,
-                '≤20' if depth <= 20 else '20–60' if depth <= 60 else '>60',
+                '≤20' if depth <= 20 else '21–60' if depth <= 60 else '>60',
                 '≤10' if s.pot <= 10 else '10–40' if s.pot <= 40 else '>40',
                 'несколько соперников' if s.extra_villains else
-                'ответ на ставку' if bounds.due else 'без ставки')
+                'ответ на ставку' if s.to_call else 'без ставки')
     def prompt(self):
         if self.state is None:raise ValueError('Нет проверенного состояния перед ходом.')
         s=self.state
         b = from_state(s)
-        return dict(hand=self.hand_id,step=self.step+1,street=self.street,position=s.hero_pos,hero=list(s.hero_cards),board=list(s.board),pot=s.pot,stack=b.stack,to_call=b.due,history=list(s.history),amounts=list(s.history_amounts),preflop=s.preflop_actions)
+        return dict(hand=self.hand_id,step=self.step+1,street=self.street,position=s.hero_pos,hero=list(s.hero_cards),board=list(s.board),pot=s.pot,stack=s.stack,to_call=b.due,history=list(s.history),amounts=list(s.history_amounts),preflop=s.preflop_actions)
     def grade(self,kind,to=None):
         b=from_state(self.state)
         if kind in ('bet','raise'):

@@ -1,31 +1,57 @@
 """Отчёт, решение вслепую и локальная очередь повторов. Исходная сессия только читается."""
-from PySide6.QtCore import QSettings,Qt
-from PySide6.QtWidgets import QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,QComboBox,QListWidget,QDoubleSpinBox,QCheckBox
-from .training_review import Decision,select,summary
+import json
+
+from PySide6.QtCore import QEvent, QSettings, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QAbstractItemView, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QGridLayout,
+    QHBoxLayout, QHeaderView, QLabel, QListWidget, QMessageBox, QProgressBar, QPushButton,
+    QScrollArea, QStyledItemDelegate, QTableWidget, QTableWidgetItem, QTextBrowser,
+    QVBoxLayout, QWidget,
+)
+
 from .betting import from_state
 from .coach import ACTION_RU
 from .engine import STREET_RU
-from PySide6.QtWidgets import QStyledItemDelegate, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QMessageBox
-from .training_review import loss_groups, aggregate_unit, missing_reasons
-from PySide6.QtCore import QEvent
-from PySide6.QtWidgets import QGridLayout, QTextBrowser, QButtonGroup, QWidget
-from .training_series import legal_kinds, rated_actions, build_queue, Series
 from .training_progress import Progress, progress_stats
-from PySide6.QtGui import QColor
+from .training_review import Decision, aggregate_unit, loss_groups, missing_reasons, select
+from .training_series import Series, build_queue, legal_kinds, rated_actions
 from .ui_theme import current
-from .ui_widgets import label
-import json
+from .ui_widgets import CardRow, label, panel
+
 
 class Later:
-    def __init__(self,settings=None):self.s=settings or QSettings('PokerCoach','DecisionPractice')
+    def __init__(self, settings=None):
+        self.s = settings or QSettings('PokerCoach', 'DecisionPractice')
+
     def items(self):
-        try:return [Decision.unpack(d) for d in json.loads(self.s.value('v1','[]'))]
-        except (ValueError,TypeError,KeyError):return []
-    def put(self,r,remove=False):
-        rows={x.key:x for x in self.items()}
-        if remove:rows.pop(r.key,None)
-        else:rows[r.key]=r
-        self.s.setValue('v1',json.dumps([x.packed() for x in list(rows.values())[-250:]],ensure_ascii=False));self.s.sync()
+        try:
+            raw = json.loads(self.s.value('v1', '[]'))
+        except (ValueError, TypeError):
+            return []
+        rows = []
+        if not isinstance(raw, list):
+            return rows
+        for record in raw[-250:]:
+            if not isinstance(record, dict):
+                continue
+            try:
+                r = Decision.unpack(record)
+            except (ValueError, TypeError, KeyError):
+                continue
+            if (isinstance(r.step, int) and isinstance(r.alternatives, (list, tuple))
+                    and all(isinstance(s, str) for s in (r.source, r.hand_id, r.kind, r.street, r.unit, r.reason))):
+                rows.append(r)
+        return rows
+
+    def put(self, r, remove=False):
+        rows = {x.key: x for x in self.items()}
+        rows.pop(r.key, None)
+        if not remove:
+            rows[r.key] = r
+        self.s.setValue('v1', json.dumps([x.packed() for x in list(rows.values())[-250:]], ensure_ascii=False))
+        self.s.sync()
+
 
 def bb(value):
     """Match the precision of the manual target field; never alias nearby sizes."""
@@ -54,19 +80,29 @@ class Exercise(QDialog):
         self.setWindowTitle('Тренировка вслепую')
         self.series = Series([r] if isinstance(r, Decision) else r)
         self.later, self.on_attempt = later, on_attempt
-        self.outer = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        outer.addWidget(self.scroll)
         self.page = None
-        self.resize(690, 480)
+        self.resize(710, 540)
         self.question_page()
 
     def new_page(self):
         if self.page is not None:
-            self.outer.removeWidget(self.page)
             self.page.hide()
+            self.scroll.takeWidget()
             self.page.deleteLater()
         self.page = QWidget()
-        self.outer.addWidget(self.page)
-        return QVBoxLayout(self.page)
+        self.page.setObjectName('scrollBody')
+        layout = QVBoxLayout(self.page)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(10)
+        self.scroll.setWidget(self.page)
+        self.scroll.verticalScrollBar().setValue(0)
+        return layout
 
     def question_page(self):
         self.r = r = self.series.current
@@ -75,28 +111,56 @@ class Exercise(QDialog):
         v = self.new_page()
         top = QHBoxLayout()
         v.addLayout(top)
-        top.addWidget(label(f'{self.series.index+1} из {len(self.series.rows)}', 'headline'), 1)
+        street = STREET_RU.get(p['street'], p['street'])
+        self.question = label(f"{street} · {p['position']}", 'headline')
+        self.question.setTextFormat(Qt.TextFormat.PlainText)
+        top.addWidget(self.question)
+        top.addWidget(label(f'Задача {self.series.index + 1} из {len(self.series.rows)}', 'caption'), 1)
         self.skip_button = button(top, 'Пропустить', self.skip)
         button(top, 'Завершить', self.finish)
-        self.question = QLabel(f"№{p['hand']} · {p['position']} · {STREET_RU.get(p['street'], p['street'])}\nРука: {' '.join(p['hero'])}   Стол: {' '.join(p['board']) or 'до флопа'}\nБанк {p['pot']:g} BB · стек {p['stack']:g} BB · доплатить {p['to_call']:g} BB")
-        self.question.setTextFormat(Qt.TextFormat.PlainText)
-        v.addWidget(self.question)
-        hist = [p['preflop']] if p['preflop'] else []
+        frame, table = panel(margins=13, spacing=8)
+        v.addWidget(frame)
+        cards = QHBoxLayout()
+        table.addLayout(cards)
+        for title, key, slots in [('Ваша рука', 'hero', 2), ('Борд', 'board', 5)]:
+            column = QVBoxLayout()
+            column.addWidget(label(title, 'caption'))
+            row = CardRow(64, slots)
+            row.set_cards(p[key])
+            row.setAccessibleName(title + ' ' + ' '.join(p[key]))
+            column.addWidget(row)
+            cards.addLayout(column)
+            cards.addSpacing(14)
+        cards.addStretch()
+        amounts = QGridLayout()
+        cards.addLayout(amounts)
+        for i, (name, value) in enumerate([('Банк', p['pot']), ('Стек', p['stack']), ('Доплатить', p['to_call'])]):
+            amounts.addWidget(label(name, 'caption'), i, 0)
+            amounts.addWidget(label(f'{bb(value)} BB', 'section'), i, 1, Qt.AlignmentFlag.AlignRight)
+        hist = []
+        if p['preflop']:
+            tokens = p['preflop'].split('/')
+            if not len(tokens) % 2:
+                moves = [f'{seat} {ACTION_RU.get(move, move.replace("bb", " BB"))}'
+                         for seat, move in zip(tokens[::2], tokens[1::2])]
+                hist.append('Префлоп · ' + ' → '.join(moves))
+            else:
+                hist.append(p['preflop'])
         for i, (st, actor, action) in enumerate(p['history']):
             amount = p['amounts'][i] if i < len(p['amounts']) else None
-            size = f' {amount:g}' if amount else (' (размер неизвестен)' if amount is None and action in ('bet', 'raise', 'allin') else '')
+            size = f' {bb(amount)} BB' if amount else (' (размер неизвестен)' if amount is None and action in ('bet', 'raise', 'allin') else '')
             role = {'hero':'герой', 'villain':'соперник'}.get(actor, actor)
             hist.append(f'{STREET_RU.get(st, st)}: {role} {ACTION_RU.get(action, action)}{size}')
-        line = QLabel('До хода: ' + (' · '.join(x for x in hist if x) or 'линия не записана'))
-        line.setWordWrap(True)
+        line = label(' · '.join(x for x in hist if x) or 'История до хода не записана', 'caption', wrap=True)
         line.setTextFormat(Qt.TextFormat.PlainText)
-        v.addWidget(line)
+        table.addWidget(line)
         self.actions = QHBoxLayout()
         v.addLayout(self.actions)
         self.action_group = QButtonGroup(self.page)
         self.action_buttons = {}
-        self.kind = legal_kinds(r)[0]
-        for kind in legal_kinds(r):
+        available = legal_kinds(r)
+        self.kind = available[0]
+        for kind in available:
             w = button(self.actions, ACTION_RU[kind], lambda checked, k=kind: self.choose(k))
             w.setCheckable(True)
             pal = current()
@@ -108,6 +172,7 @@ class Exercise(QDialog):
         v.addWidget(self.selection)
         self.sizes = QWidget()
         sizes = QVBoxLayout(self.sizes)
+        sizes.setContentsMargins(0, 0, 0, 0)
         v.addWidget(self.sizes)
         quick = QHBoxLayout()
         sizes.addLayout(quick)
@@ -116,31 +181,52 @@ class Exercise(QDialog):
         self.amount.setRange(b.minimum, b.maximum)
         self.amount.setPrefix('до ')
         self.amount.setSuffix(' BB')
-        self.delta = QLabel()
-        self.amount.valueChanged.connect(lambda val: self.delta.setText(f'добавить {bb(val-b.paid)} BB'))
-        sizes.addWidget(self.amount)
-        sizes.addWidget(self.delta)
-        self.delta.setText(f'добавить {bb(self.amount.value()-b.paid)} BB')
+        self.delta = label('', 'section')
+        self.exact_target = None
+        def manual(val):
+            self.exact_target = None
+            self.delta.setText(f'Добавить {bb(val-b.paid)} BB')
+        self.amount.valueChanged.connect(manual)
+        manual(self.amount.value())
+        edits = QHBoxLayout()
+        edits.addWidget(self.amount, 1)
+        edits.addWidget(self.delta, 1)
+        sizes.addLayout(edits)
         targets = sorted({t for k,t,ev in rated_actions(r) if k in ('bet','raise')})
         # Wrapping grid avoids an arbitrarily wide dialog for a many-size tree.
         grid = QGridLayout()
         quick.addLayout(grid)
+        def set_target(value):
+            self.amount.setValue(value)
+            # QDoubleSpinBox rounds to its displayed precision. A button refers
+            # to the exact saved price, even for recurring fractions of a BB.
+            self.exact_target = value
         for i, t in enumerate(targets):
             w = QPushButton(f'до {bb(t)} BB')
-            w.clicked.connect(lambda _, val=t: self.amount.setValue(val))
-            grid.addWidget(w, i//5, i%5)
+            w.setObjectName('preset')
+            w.setAutoDefault(False)
+            w.clicked.connect(lambda _, val=t: set_target(val))
+            grid.addWidget(w, i//4, i%4)
         self.choose(self.kind)
-        self.submit = button(v, 'Ответить', self.answer)
-        self.feedback = QLabel('')
-        self.feedback.setWordWrap(True)
+        self.result_panel, result = panel(margins=12, spacing=6)
+        self.result_panel.hide()
+        v.addWidget(self.result_panel)
+        self.feedback = label('', 'section', wrap=True)
         self.feedback.setTextFormat(Qt.TextFormat.PlainText)
-        v.addWidget(self.feedback)
+        result.addWidget(self.feedback)
+        v.addStretch()
         bottom = QHBoxLayout()
         v.addLayout(bottom)
         self.save = button(bottom, 'На потом', self.defer)
+        bottom.addStretch()
+        self.submit = button(bottom, 'Ответить', self.answer)
+        self.submit.setMinimumWidth(170)
+        self.submit.setObjectName('primary')
         self.theory = button(bottom, 'Освежить тему', self.open_theory)
         self.theory.hide()
-        self.next_button = button(bottom, 'Дальше', self.advance)
+        last = self.series.index == len(self.series.rows) - 1
+        self.next_button = button(bottom, 'К итогам' if last else 'Дальше', self.advance)
+        self.next_button.setObjectName('primary')
         self.next_button.hide()
 
     def choose(self, kind):
@@ -157,8 +243,10 @@ class Exercise(QDialog):
         if self.series.index in self.series.attempts:
             return
         try:
-            a = self.series.answer(self.kind, self.amount.value())
+            target = self.exact_target if self.exact_target is not None else self.amount.value()
+            a = self.series.answer(self.kind, target)
         except ValueError as exc:
+            self.result_panel.show()
             self.feedback.setText(str(exc))
             return
         if self.on_attempt: self.on_attempt(a)
@@ -168,17 +256,28 @@ class Exercise(QDialog):
         xs = rated_actions(r)
         best = max(xs, key=lambda x:x[2]) if xs else None
         unit = aggregate_unit(r)
+        original = move(r.kind, r.total)
+        played = f'{bb(r.measured)} {unit}' if r.measured is not None else 'нет оценки'
+        loss = f'Потеря EV {bb(a.loss)} {unit}' if a.loss is not None else 'EV выбранного хода не измерено.'
+        prices = '   ·   '.join(f'{move(k, t)} {bb(ev)}' for k, t, ev in sorted(xs, key=lambda x: -x[2]))
         self.feedback.setText('\n'.join([
-            'Ваш ход: ' + move(a.kind, a.to) + ' · исходный ход: ' + move(r.kind, r.total),
-            ('Потеря вашего решения: ' + f'{a.loss:g} {unit}') if a.loss is not None else 'EV выбранного хода не измерено.',
-            'Лучший из оценённых: ' + (move(best[0],best[1]) if best else 'нет оценки'),
-            ' · '.join(f'{move(k,t)}: {ev:+.3g} {unit}' for k,t,ev in xs)]))
-        for w in self.action_buttons.values(): w.setEnabled(False)
-        self.sizes.setEnabled(False)
+            f'Ваш ход — {move(a.kind, a.to)}   ·   {loss}',
+            f'Раздача №{r.hand_id}   ·   исходный ход — {original}   ·   потеря EV {played}',
+            'Лучший из оценённых — ' + (move(best[0], best[1]) if best else 'нет оценки'),
+            f'EV в {unit}   ·   {prices}' if prices else (r.reason or 'Нет сохранённых альтернатив'),
+        ]))
+        self.result_panel.show()
+        for w in self.action_buttons.values():
+            w.hide()
+        self.selection.hide()
+        self.sizes.hide()
         self.submit.setEnabled(False)
+        self.submit.hide()
         self.skip_button.setEnabled(False)
+        self.skip_button.hide()
         self.theory.show()
         self.next_button.show()
+        self.scroll.verticalScrollBar().setValue(0)
 
     def open_theory(self):
         from . import theory
@@ -211,7 +310,8 @@ class Exercise(QDialog):
         v = self.new_page()
         answers, skips, rated, means = self.series.statistics()
         v.addWidget(label('Серия завершена', 'headline'))
-        v.addWidget(QLabel(f'Ответов: {answers} · пропусков: {skips} · оценено: {rated}'))
+        remaining = len(self.series.rows) - answers - skips
+        v.addWidget(QLabel(f'Ответов {answers}   ·   оценено {rated}   ·   пропущено {skips}   ·   осталось {remaining}'))
         v.addWidget(QLabel('Средняя потеря: ' + (', '.join(f'{number(x)} {u}' for u,x in means.items()) or 'нет сопоставимых оценок')))
         errors = self.series.mistakes()
         def retry():
@@ -227,6 +327,7 @@ GROUPS = ('Позиция', 'Улица', 'Стек, BB', 'Банк, BB', 'Си�
 
 def button(layout, text, slot):
     w = QPushButton(text)
+    w.setAutoDefault(False)
     layout.addWidget(w)
     w.clicked.connect(slot)
     return w
@@ -256,30 +357,39 @@ class Report(QDialog):
         self.setWindowTitle('Решения и упражнения')
         self.rows = select(rows)
         self.source = source or ', '.join(sorted({r.source for r in self.rows})) or 'нет данных'
+        self.sources = {source} if source else {r.source for r in self.rows}
         self.visit, self.later = visit, later or Later()
         self.progress = Progress(self.later.s)
         self.drill = None
         self.v = v = QVBoxLayout(self)
+        v.setContentsMargins(16, 14, 16, 14)
+        v.setSpacing(9)
+        heading = QHBoxLayout()
+        v.addLayout(heading)
         self.source_label = label('', 'headline')
-        v.addWidget(self.source_label)
+        heading.addWidget(self.source_label, 1)
+        self.progress_button = button(heading, '', self.show_progress)
+        self.refresh_progress()
         bar = QHBoxLayout()
         v.addLayout(bar)
         self.controls = []
-        for i, name in enumerate(GROUPS):
+        for name in GROUPS:
             box = QComboBox()
+            box.setAccessibleName(name)
             box.addItem(name, None)
-            for x in sorted({r.filters()[i] for r in self.rows}):
-                box.addItem(STREET_RU.get(x,x), x)
             bar.addWidget(box)
             self.controls.append(box)
         self.mode = QComboBox()
         self.mode.addItems(['Все решения', 'Повторяющиеся ошибки', 'На потом'])
         bar.addWidget(self.mode)
-        for control in [*self.controls, self.mode]:
+        for control in self.controls:
             control.currentIndexChanged.connect(self.change_filters)
-        self.stat = QLabel()
-        self.stat.setWordWrap(True)
-        v.addWidget(self.stat)
+        self.mode.currentIndexChanged.connect(self.reload_pool)
+        stats, summary_layout = panel(margins=10, spacing=4)
+        self.stat = label('', 'section', wrap=True)
+        self.stat.setTextFormat(Qt.TextFormat.PlainText)
+        summary_layout.addWidget(self.stat)
+        v.addWidget(stats)
         line = QHBoxLayout()
         v.addLayout(line)
         self.coverage = button(line, '', self.show_reasons)
@@ -298,6 +408,9 @@ class Report(QDialog):
         pal = current()
         self.groups.setStyleSheet(f'QTableWidget {{ background:{pal.panel}; color:{pal.text}; gridline-color:{pal.separator}; selection-background-color:{pal.selection}; selection-color:{pal.text}; }} QHeaderView::section {{background:{pal.field}; color:{pal.text}; padding:3px; border:1px solid {pal.separator};}}')
         self.groups.setItemDelegateForColumn(5, LossBar(self.groups))
+        self.groups.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.groups.setShowGrid(False)
+        self.groups.verticalHeader().setDefaultSectionSize(32)
         self.groups.verticalHeader().hide()
         self.groups.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.groups.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -314,17 +427,46 @@ class Report(QDialog):
         v.addWidget(self.list)
         buttons = QHBoxLayout()
         v.addLayout(buttons)
-        button(buttons, 'Открыть момент', self.locate)
-        button(buttons, 'Повторить вслепую', self.practice)
+        self.open_button = button(buttons, 'Открыть момент', self.locate)
+        self.practice_button = button(buttons, 'Повторить вслепую', self.practice)
         self.remove_button = button(buttons, 'Убрать из «На потом»', self.remove)
-        button(buttons, 'Тренировать выборку', self.train_selection)
+        buttons.addStretch()
+        self.train_button = button(buttons, 'Тренировать выборку', self.train_selection)
+        self.train_button.setObjectName('primary')
+        self.list.currentRowChanged.connect(self.update_buttons)
         self.buttons = buttons
         self.list.itemDoubleClicked.connect(lambda _: self.practice())
         v.addWidget(label('Потеря EV сравнивает оценённые ходы одного расчёта. Это не фактический проигрыш. Малые выборки не описывают стиль игры.', 'caption', wrap=True))
-        self.progress_button = button(v, '', self.show_progress)
-        self.refresh_progress()
-        self.resize(930, 620)
-        self.fill()
+        self.resize(950, 640)
+        self.reload_pool()
+
+    def reload_pool(self, *_):
+        # The saved queue can contain streets/positions absent from this import.
+        self.pool = ([r for r in self.later.items() if r.source in self.sources]
+                     if self.mode.currentIndex() == 2 else self.rows)
+        choices = [set() for _ in GROUPS]
+        for r in self.pool:
+            for values, value in zip(choices, r.filters()):
+                values.add(value)
+        for box, name, values in zip(self.controls, GROUPS, choices):
+            selected = box.currentData()
+            previous = box.blockSignals(True)
+            box.clear()
+            box.addItem(name, None)
+            for x in sorted(values):
+                box.addItem(STREET_RU.get(x, x), x)
+            if selected in values:
+                box.setCurrentIndex(box.findData(selected))
+            box.blockSignals(previous)
+        self.change_filters()
+
+    def update_buttons(self, *_):
+        r = self.selected()
+        self.practice_button.setEnabled(bool(r and r.state))
+        self.practice_button.setToolTip('' if not r or r.state else r.reason or 'Нет состояния до хода')
+        self.remove_button.setEnabled(bool(r and self.mode.currentIndex() == 2))
+        self.open_button.setEnabled(bool(self.visit and r and (
+            r.locator or any(x.key == r.key and x.locator for x in self.rows))))
 
     def change_filters(self, *args):
         self.drill = None
@@ -335,7 +477,7 @@ class Report(QDialog):
             box.blockSignals(True)
             box.setCurrentIndex(0)
             box.blockSignals(False)
-        self.change_filters()
+        self.reload_pool()
 
     def pick(self, row, column):
         if 0 <= row < len(self.group_rows):
@@ -346,40 +488,55 @@ class Report(QDialog):
     def fill(self, *args):
         saved = self.selected() if hasattr(self, 'visible') else None
         mode = self.mode.currentIndex()
-        self.remove_button.setEnabled(mode == 2)
-        pool = self.later.items() if mode == 2 else self.rows
-        if mode == 2:
-            pool = [r for r in pool if r.source in self.source.split(', ')]
-        self.source_label.setText('Источник: ' + self.source + (' · На потом' if mode == 2 else ''))
-        self.filtered = select(pool, [b.currentData() for b in self.controls], mode == 1)
-        self.group_rows = loss_groups(self.filtered, self.dimension.currentIndex(), bool(self.sort.currentIndex()))
+        self.remove_button.setVisible(mode == 2)
+        self.source_label.setText(('На потом' if mode == 2 else 'Разбор решений') + ' · ' + self.source)
+        self.filtered = select(self.pool, [b.currentData() for b in self.controls], mode == 1)
+        by_average = bool(self.sort.currentIndex())
+        self.group_rows = loss_groups(self.filtered, self.dimension.currentIndex(), by_average)
+        self.groups.clearSelection()
+        self.groups.setCurrentCell(-1, -1)
         self.groups.setRowCount(len(self.group_rows))
-        peaks = {g.unit: max((x.loss or 0 for x in self.group_rows if x.unit == g.unit), default=0) for g in self.group_rows}
-        self.visible = [] if self.drill else self.filtered
+        self.groups.horizontalHeaderItem(5).setText('К макс. средней' if by_average else 'К макс. сумме')
+        self.groups.horizontalHeaderItem(5).setToolTip('Относительно максимума в тех же единицах')
+        peaks = {}
+        for group in self.group_rows:
+            peaks[group.unit] = max(peaks.get(group.unit, 0), group.metric(by_average) or 0)
+        self.visible = self.filtered
         for i, g in enumerate(self.group_rows):
             cells = (STREET_RU.get(g.name, g.name), g.unit, f'{g.rated}/{len(g.decisions)}', number(g.loss), number(g.average))
             for j, txt in enumerate(cells):
                 cell = QTableWidgetItem(txt)
+                cell.setToolTip(txt)
                 if j >= 2:
                     cell.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.groups.setItem(i, j, cell)
-            pct = round(100 * (g.loss or 0) / peaks[g.unit]) if peaks[g.unit] else 0
-            indicator = QTableWidgetItem(f'{pct}%' if g.loss is not None else '—')
-            if g.loss is not None:
+            value = g.metric(by_average)
+            pct = round(100 * (value or 0) / peaks[g.unit]) if peaks[g.unit] else 0
+            indicator = QTableWidgetItem(f'{pct}%' if value is not None else '—')
+            indicator.setToolTip('Доля от максимума среди групп в тех же единицах')
+            if value is not None:
                 indicator.setData(Qt.ItemDataRole.UserRole, pct)
             indicator.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.groups.setItem(i, 5, indicator)
             if self.drill == (g.name, g.unit):
                 self.visible = list(g.decisions)
                 self.groups.selectRow(i)
+        if self.drill and self.visible is self.filtered:
+            self.drill = None
         self.back.setVisible(self.drill is not None)
         self.breadcrumb.setText('Выбрано: ' + ' · '.join(STREET_RU.get(x,x) for x in self.drill) if self.drill else 'Все группы текущего отбора')
         self.list.clear()
         totals = loss_groups(self.visible)
         n, rated = len(self.visible), sum(g.rated for g in totals)
-        self.stat.setText(f'Уникальных решений: {n} · покрытие {rated}/{n}\n' + '\n'.join(
-            f'{g.unit}: {g.rated}/{len(g.decisions)} · ' + (f'сумма {number(g.loss)}, среднее {number(g.average)}' if g.loss is not None else ('только индивидуальные значения: шкала не подтверждена' if g.rated else 'нет оценки')) for g in totals))
+        self.stat.setText('\n'.join(
+            f'{g.unit}   ·   оценено {g.rated}/{len(g.decisions)}   ·   ' +
+            (f'потеря EV {number(g.loss)}   ·   в среднем {number(g.average)} за решение'
+             if g.loss is not None else ('индивидуальные оценки без общей шкалы' if g.rated else 'нет оценки'))
+            for g in totals) or 'Нет решений в выбранной группе')
         self.coverage.setText(f'Оценено {rated} из {n}')
+        self.coverage.setToolTip('Почему для части решений нет оценки EV')
+        self.coverage.setEnabled(rated < n)
+        self.train_button.setEnabled(bool(n))
         for r in self.visible:
             self.list.addItem(f'№{r.hand_id} · момент {r.step+1} · {STREET_RU.get(r.street,r.street)} · {r.filters()[0]} · ' +
                               (f'{number(r.measured)} {aggregate_unit(r)}' if r.measured is not None else 'пропуск: ' + (r.reason or 'нет EV')))
@@ -387,6 +544,7 @@ class Report(QDialog):
             self.list.setCurrentRow(next((i for i, r in enumerate(self.visible) if saved and r.key == saved.key), 0))
         else:
             self.breadcrumb.setText('Нет решений для этих фильтров или режима. Сбросьте фильтры.')
+        self.update_buttons()
 
     def show_reasons(self):
         reasons = missing_reasons(self.visible)
@@ -415,7 +573,7 @@ class Report(QDialog):
         self.progress.add(attempt)
 
     def refresh_progress(self):
-        rows = [x for x in self.progress.items() if x['source'] in self.source.split(', ')]
+        rows = [x for x in self.progress.items() if x['source'] in self.sources]
         tasks, count, pairs = progress_stats(rows)
         self.progress_button.setText(f'Мои повторы · задач {tasks}, попыток {count}')
         return tasks, count, pairs
@@ -505,4 +663,4 @@ class Report(QDialog):
         r = self.selected()
         if r:
             self.later.put(r, True)
-            self.fill()
+            self.reload_pool()
