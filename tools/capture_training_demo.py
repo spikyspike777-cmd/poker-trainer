@@ -89,19 +89,21 @@ def main(mode):
                                   hand_ev={'AsKs':(1.,2.),'AhKh':(3.,-1.),'AcAd':(4.,1.)},
                                   all_actions=list(known),source='Демонстрационные оценки'))
         # Distinct known frequencies and EV leaders; explicit synthetic provenance.
-        from poker_coach.strategy_ui import CompareActions, StrategyDialog
-        from PySide6.QtWidgets import QVBoxLayout
+        from poker_coach.strategy_ui import CompareActions, StrategyDialog, show_compare
         demo=[]
         for i in range(12):
             f=(.2,.4,.6,.8)[i%4]
             actual='call' if i<3 else 'raise'
             loss=(.7,.3,.2)[i] if i<3 else 0
             alts=(('fold',5.5,.1,0.),('call',16.5,f,1.-loss),('raise',30,1.-f-.1,1.))
-            demo.append(replace(original,hand_id=f'Карта {i+1}',kind=actual,
+            # Use the same hand and prices from the cohort through the blind retry.
+            if i == 0:
+                alts = (('fold',5.5,.1,0.), ('call',16.5,.2,.3), ('raise',30,.2,1.), ('raise',44,.5,.5))
+            demo.append(replace(original,hand_id=str(i+1),kind=actual,
                                 total=16.5 if actual=='call' else 30.,measured=loss if i<10 else None,
                                 alternatives=alts if i<10 else (),frequency_scope='exact' if i<9 else 'unknown',
                                 valuation_source='Демонстрационный расчёт',origin='текущее решение'))
-        demo.append(rows[-1])
+        demo.append(replace(rows[-1],hand_id='13'))
         strategy=Report(None,demo,later=later)
         strategy.map_mode.setCurrentIndex(1)
         snap(strategy,'strategy-map')
@@ -113,14 +115,27 @@ def main(mode):
         snap(strategy,'strategy-pattern')
         group=StrategyDialog(strategy,strategy.visible)
         snap(group,'strategy-cohort');group.close()
-        comparison=replace(demo[0],alternatives=(('fold',5.5,.1,0.),('call',16.5,.3,1.),('raise',30.,.6,.5)),measured=0)
+        comparison = demo[0]
+        def comparison_dialog(dlg):
+            widget = dlg.findChild(CompareActions)
+            widget.table.selectRow(3)
+            snap(dlg, tag)
+            assert widget.table.horizontalScrollBar().maximum() == 0
+            dlg.close()
         for tag,item in [('strategy-decision',comparison),('strategy-without-frequencies',replace(comparison,frequency_scope='unknown'))]:
-            cmp=QDialog();cmp.setWindowTitle('Сравнить действия')
-            body=QVBoxLayout(cmp);widget=CompareActions(item);body.addWidget(widget)
-            widget.table.selectRow(2);cmp.resize(740,480)
-            snap(cmp,tag);cmp.close()
+            with patch.object(QDialog, 'exec', comparison_dialog):
+                show_compare(strategy, item)
+        def inspect_hand(dlg):
+            snap(dlg,'strategy-inspector')
+            widget=dlg.findChild(CompareActions)
+            assert widget.table.horizontalScrollBar().maximum() == 0
+            dlg.close()
+        with patch.object(QDialog, 'exec', inspect_hand):
+            inspect(None,Analysis("raise",amount=30,source="свой солвер на Rust (CFR+) · демонстрационные значения",
+                                  hero_key='JJ', hand_ev={'JsJd':(1.,.51)}, all_actions=list(comparison.alternatives)),
+                    state=comparison.state)
         blind=Exercise(strategy,[comparison],later);snap(blind,'strategy-before')
-        blind.action_buttons['raise'].click();blind.amount.setValue(30);blind.answer()
+        blind.action_buttons['raise'].click();blind.amount.setValue(44);blind.answer()
         snap(blind,'strategy-after');blind.close();strategy.close()
         exercise.close()
         report.close()

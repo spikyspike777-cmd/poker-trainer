@@ -1,65 +1,24 @@
 """Queues for local, blind exercises. No Qt, session mutations or solving."""
 from collections import Counter
 from dataclasses import dataclass
-from math import isfinite
 from random import Random
 
+from .action_prices import available, validated_prices
 from .betting import from_state
 from .training_review import select, aggregate_unit
 
 ERROR = 1e-6
 
 
-def _kinds(b):
-    return (['fold', 'call'] if b.due else ['check']) + (
-        ['raise' if b.high else 'bet'] if b.can_raise else [])
-
-
 def legal_kinds(r):
-    return _kinds(from_state(r.state))
+    return available(from_state(r.state))
 
 
 def rated_actions(r):
-    """Return one price per legal action. Discard conflicting copies."""
     if r.state is None:
         return []
-    b = from_state(r.state)
-    kinds = _kinds(b)
-    prices = {}
-    targets = {}
-    for entry in r.alternatives or ():
-        if not isinstance(entry, (tuple, list)) or len(entry) != 4:
-            continue
-        kind, to, _, ev = entry
-        if type(ev) not in (float, int) or not isfinite(ev):
-            continue
-        original = to
-        if kind in ('fold', 'check'):
-            # These moves never add chips, even in old saves that used 0
-            # instead of the total already invested on this street.
-            to = b.paid
-        elif type(to) not in (float, int) or not isfinite(to):
-            continue
-        if kind == 'allin' and abs(to - b.maximum) <= 1e-8:
-            if b.can_raise:
-                kind = 'raise' if b.high else 'bet'
-            elif b.due and abs(to - (b.paid + b.due)) <= 1e-8:
-                kind = 'call'
-        if kind not in kinds or kind in ('bet', 'raise') and not b.legal(to):
-            continue
-        if kind == 'call':
-            if abs(to - (b.paid + b.due)) > 1e-8:
-                continue
-            to = b.paid + b.due
-        key = kind, to
-        # Keep valid original totals for existing saved exercise fingerprints.
-        targets.setdefault(key, original if kind in ('fold', 'check') and
-                           type(original) in (float, int) and isfinite(original) else to)
-        if key in prices and prices[key] != ev:
-            prices[key] = None
-        else:
-            prices[key] = ev
-    return [(key[0], targets[key], ev) for key, ev in prices.items() if ev is not None]
+    return [(x.kind, x.saved_total, x.ev)
+            for x in validated_prices(r.alternatives, from_state(r.state))]
 
 
 def build_queue(rows, limit=10, errors=False, seed=None):

@@ -10,13 +10,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .strategy_ui import show_compare, LossMap, StrategyDialog
+from .strategy_ui import show_compare, LossMap, StrategyDialog, move as describe_move
 from .betting import from_state
 from .coach import ACTION_RU
 from .engine import STREET_RU
 from .training_progress import Progress, progress_stats
-from .training_review import Decision, aggregate_unit, loss_groups, missing_reasons, select
-from .training_series import Series, build_queue, legal_kinds, rated_actions
+from .training_review import Decision, aggregate_unit, loss_groups, missing_reasons, reconcile, select
+from .training_series import ERROR, Series, build_queue, legal_kinds, rated_actions
 from .ui_theme import current
 from .ui_widgets import CardRow, label, panel
 
@@ -42,7 +42,7 @@ class Later:
                 continue
             if (isinstance(r.step, int) and isinstance(r.alternatives, (list, tuple))
                     and all(isinstance(s, str) for s in (r.source, r.hand_id, r.kind, r.street, r.unit, r.reason))):
-                rows.append(r)
+                rows.append(reconcile(r))
         return rows
 
     def put(self, r, remove=False):
@@ -406,7 +406,8 @@ class Report(QDialog):
             bar.addWidget(box)
             self.controls.append(box)
         self.mode = QComboBox()
-        self.mode.addItems(['Все решения', 'Повторяющиеся ошибки', 'На потом'])
+        self.mode.addItems(['Все решения', 'Потери в 2+ раздачах', 'На потом'])
+        self.mode.setItemData(1, 'Одинаковое действие с потерей EV в двух или более разных раздачах в отборе.', Qt.ItemDataRole.ToolTipRole)
         bar.addWidget(self.mode)
         for control in self.controls:
             control.currentIndexChanged.connect(self.change_filters)
@@ -422,7 +423,8 @@ class Report(QDialog):
         self.map_mode.addItems(['Группы','Карта потерь'])
         line.addWidget(self.map_mode)
         self.coverage = button(line, '', self.show_reasons)
-        line.addWidget(QLabel('Группировать:'))
+        self.group_label = QLabel('Группировать')
+        line.addWidget(self.group_label)
         self.dimension = QComboBox()
         self.dimension.addItems(GROUPS)
         line.addWidget(self.dimension)
@@ -452,6 +454,7 @@ class Report(QDialog):
         l = QHBoxLayout()
         v.addLayout(l)
         self.breadcrumb = QLabel()
+        self.breadcrumb.setWordWrap(True)
         l.addWidget(self.breadcrumb, 1)
         self.back = button(l, 'Назад к группам', self.back_level)
         button(l, 'Сбросить фильтры', self.reset)
@@ -532,6 +535,60 @@ class Report(QDialog):
         self.source_label.setText(('На потом' if mode == 2 else 'Разбор решений') + ' · ' + self.source)
         self.filtered = select(self.pool, [b.currentData() for b in self.controls], mode == 1)
         by_average = bool(self.sort.currentIndex())
+        mapping = bool(self.map_mode.currentIndex())
+        self.groups.setVisible(not mapping)
+        self.map.setVisible(mapping)
+        self.dimension.setVisible(not mapping)
+        self.group_label.setVisible(not mapping)
+        self.errors_button.setVisible(mapping)
+        self.train_button.setText('Тренировать группу' if mapping else 'Тренировать выборку')
+        if mapping:
+            self.visible=self.map.render(self.filtered,by_average,mode!=0)
+            trail = []
+            for level,title,_ in self.map.path:
+                if trail and level == 'group':
+                    trail.pop()  # The group name already includes position and street.
+                trail.append(title)
+            self.breadcrumb.setText(' → '.join(trail) if trail else 'Все решения · ' + self.map.unit.currentText())
+            self.back.setText('Назад');self.back.setVisible(bool(self.map.path))
+        else:
+            self.back.setText('Назад к группам')
+            self.render_groups(by_average)
+        self.list.clear()
+        totals = loss_groups(self.visible)
+        n, rated = len(self.visible), sum(g.rated for g in totals)
+        coverage = f'Оценено во всех группах {rated}/{n}\n' if len(totals) > 1 else ''
+        self.stat.setText(coverage + ('\n'.join(
+            f'{g.unit}   ·   оценено {g.rated}/{len(g.decisions)}   ·   ' +
+            (f'потеря EV {number(g.loss)}   ·   в среднем {number(g.average)} за решение'
+             if g.loss is not None else ('индивидуальные оценки без общей шкалы' if g.rated else 'нет оценки'))
+            for g in totals) or 'Нет решений в выбранной группе'))
+        self.coverage.setText(f'Оценено {rated} из {n}')
+        self.coverage.setToolTip('Почему для части решений нет оценки EV' if rated < n else 'Все решения оценены' if n else '')
+        self.coverage.setEnabled(rated < n)
+        self.train_button.setEnabled(bool(n))
+        self.errors_button.setEnabled(any(r.measured is not None and r.measured > ERROR for r in self.visible))
+        self.strategy_button.setEnabled(bool(n))
+        self.train_button.setToolTip(f'По текущему отбору · решений {n}')
+        for r in self.visible:
+            # Journal keys use a database frame id, not a local move number.
+            moment = f'момент {r.step+1}'
+            if r.source == 'Журнал':
+                moment = f'шаг {r.locator[1]+1}' if r.locator else f'кадр №{r.step}'
+            context = f'{STREET_RU.get(r.street,r.street)} · {r.filters()[0]}'
+            cards = ' '.join(r.state.hero_cards) if r.state else ''
+            price = (f'{number(r.measured)} {aggregate_unit(r)}' if r.measured is not None
+                     else 'пропуск · ' + (r.reason or 'нет EV'))
+            parts = (f'№{r.hand_id}', moment, context, cards, describe_move(r.kind,r.total), price)
+            self.list.addItem('   ·   '.join(x for x in parts if x))
+        if self.visible:
+            self.list.setCurrentRow(next((i for i, r in enumerate(self.visible) if saved and r.key == saved.key), 0))
+        else:
+            self.breadcrumb.setText('Сохраните упражнение кнопкой «На потом».' if mode == 2 and not self.pool
+                                    else 'Нет решений для этих фильтров или режима. Сбросьте фильтры.')
+        self.update_buttons()
+
+    def render_groups(self, by_average):
         self.group_rows = loss_groups(self.filtered, self.dimension.currentIndex(), by_average)
         self.groups.clearSelection()
         self.groups.setCurrentCell(-1, -1)
@@ -566,40 +623,6 @@ class Report(QDialog):
         self.drill = active
         self.back.setVisible(self.drill is not None)
         self.breadcrumb.setText('Выбрано: ' + ' · '.join(STREET_RU.get(x,x) for x in self.drill) if self.drill else 'Все группы текущего отбора')
-        mapping=bool(self.map_mode.currentIndex())
-        self.groups.setVisible(not mapping);self.map.setVisible(mapping)
-        self.dimension.setEnabled(not mapping)
-        self.errors_button.setVisible(mapping)
-        self.train_button.setText('Тренировать группу' if mapping else 'Тренировать выборку')
-        if mapping:
-            self.visible=self.map.render(self.filtered,by_average,mode!=0)
-            self.breadcrumb.setText(' → '.join([self.map.unit.currentText(),*[p[1] for p in self.map.path]]))
-            self.back.setText('Назад');self.back.setVisible(bool(self.map.path))
-        else:
-            self.back.setText('Назад к группам')
-        self.list.clear()
-        totals = loss_groups(self.visible)
-        n, rated = len(self.visible), sum(g.rated for g in totals)
-        coverage = f'Оценено во всех группах {rated}/{n}\n' if len(totals) > 1 else ''
-        self.stat.setText(coverage + ('\n'.join(
-            f'{g.unit}   ·   оценено {g.rated}/{len(g.decisions)}   ·   ' +
-            (f'потеря EV {number(g.loss)}   ·   в среднем {number(g.average)} за решение'
-             if g.loss is not None else ('индивидуальные оценки без общей шкалы' if g.rated else 'нет оценки'))
-            for g in totals) or 'Нет решений в выбранной группе'))
-        self.coverage.setText(f'Оценено {rated} из {n}')
-        self.coverage.setToolTip('Почему для части решений нет оценки EV' if rated < n else 'Все решения оценены' if n else '')
-        self.coverage.setEnabled(rated < n)
-        self.train_button.setEnabled(bool(n))
-        self.errors_button.setEnabled(bool(n))
-        for r in self.visible:
-            self.list.addItem(f'№{r.hand_id} · момент {r.step+1} · {STREET_RU.get(r.street,r.street)} · {r.filters()[0]} · ' +
-                              (f'{number(r.measured)} {aggregate_unit(r)}' if r.measured is not None else 'пропуск: ' + (r.reason or 'нет EV')))
-        if self.visible:
-            self.list.setCurrentRow(next((i for i, r in enumerate(self.visible) if saved and r.key == saved.key), 0))
-        else:
-            self.breadcrumb.setText('Сохраните упражнение кнопкой «На потом».' if mode == 2 and not self.pool
-                                    else 'Нет решений для этих фильтров или режима. Сбросьте фильтры.')
-        self.update_buttons()
 
     def show_reasons(self):
         reasons = missing_reasons(self.visible)
@@ -733,10 +756,15 @@ class Report(QDialog):
 
     def remove(self):
         r = self.selected()
-        if r:
+        if r and self.mode.currentIndex()==2:
             active = self.drill
+            path = list(self.map.path)
             self.later.put(r, True)
             self.reload_pool()
+            if path:
+                remaining = {row.key for row in self.visible}
+                self.map.path = [(kind, title, keys & remaining) for kind, title, keys in path if keys & remaining]
+                self.fill()
             if active and any((g.name, g.unit) == active for g in self.group_rows):
                 self.drill = active
                 self.fill()

@@ -219,22 +219,26 @@ def adjustment(previous, manual, street, bet, pot, position, neural=False):
 AGGRESSIVE = ("bet", "raise", "allin")
 
 
-def loss(actions, move):
-    """Difference within ONE complete tree, never across solves or missing sizes."""
+def loss(actions, move, state=None):
+    """Price a saved move with the same legal nodes and precision as the trainer."""
+    from .action_prices import normalize, price_loss, validated_prices
+    from .betting import from_state
+    bounds = from_state(state) if state is not None else None
     kind, target = move.get("kind"), move.get("to")
-    if kind in AGGRESSIVE and (target is None or not np.isfinite(target)):
-        return None
-    candidates = [ev for k, total, _, ev in actions
-                  if (k == kind or kind in AGGRESSIVE and k in AGGRESSIVE and "allin" in (k, kind))
-                  and (k not in AGGRESSIVE + ("call",) or target is None or abs(total - target) < .0001)]
-    return round(max(a[3] for a in actions) - max(candidates), 6) if candidates else None
+    rows = validated_prices(actions, bounds)
+    if bounds is None and (kind in ("fold", "check") or kind == "call" and target is None):
+        candidates = [x.total for x in rows if x.kind == kind]
+        if len(candidates) != 1:
+            return None
+        target = candidates[0]
+    return price_loss(rows, normalize(kind, target, bounds))
 
 
 def assess_move(state, move, analysis, solve):
     """Price a played size in its own tree, preserving the original state/settings."""
     from .betting import from_state
     from .requests import Cancelled
-    value = loss(analysis.all_actions, move)
+    value = loss(analysis.all_actions, move, state)
     if value is not None:
         return analysis, value, ""
     if move.get("kind") not in AGGRESSIVE:
@@ -252,5 +256,5 @@ def assess_move(state, move, analysis, solve):
         raise
     except (ValueError, RuntimeError) as exc:
         return analysis, None, f"пересчёт размера недоступен: {exc}"
-    value = loss(extra.all_actions, move)
+    value = loss(extra.all_actions, move, state)
     return (extra, value, "") if value is not None else (analysis, None, "размер не поддерживается деревом после пересчёта")

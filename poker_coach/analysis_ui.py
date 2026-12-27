@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
-    QProgressBar,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -24,7 +23,6 @@ from PySide6.QtWidgets import (
 from . import charts, ranges
 from .coach import ACTION_RU
 from .state import Contest, TablePlayer
-from .ui_theme import current
 from .ui_widgets import RangeMatrix, label, panel
 
 
@@ -118,7 +116,13 @@ def inspect(parent, a, initial_key=None, state=None):
     right, col = panel("Ожидание действий")
     right.setMinimumWidth(390)
     scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumWidth(420)
-    scroll.setWidget(right);row.addWidget(scroll)
+    scroll.setWidget(right)
+    row.addWidget(scroll, 1)
+    # Keep both the frequency and label columns in view beside the matrix.
+    # Smaller screens can still scroll each long action table independently.
+    screen = d.screen().availableGeometry()
+    width = 1210 if data or has_hero else 930
+    d.resize(min(width, screen.width() - 32), min(690, screen.height() - 56))
     payout_details=a.tournament_values
     if payout_details:
         msg=['Ход · фишки BB · за место · баунти сразу · будущие баунти (оценка)']
@@ -156,8 +160,9 @@ def inspect(parent, a, initial_key=None, state=None):
             (
                 "ICM · разница ожидаемых выплат. Ставки в BB."
                 if a.unit != "BB"
-                else "Ставки в BB. Полоса показывает частоты; столбец «От лучшего» — разницу в EV."
+                else "Ставки и EV в BB. Потеря EV равна разнице с лучшим ходом в этом расчёте."
             )
+            + (" Два лучших хода отличаются не более чем на 1% банка." if a.close_decision and a.unit == "BB" else "")
             + (
                 " Справа показана ваша рука. Карта слева усредняет EV стратегии по мастям с учётом весов. На флопе используется выборка выходов."
                 if has_hero

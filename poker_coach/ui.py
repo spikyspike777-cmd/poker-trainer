@@ -1806,7 +1806,7 @@ class GameTab(QWidget):
         def done(a) -> None:
             self._hint = a
             self.coach.pill.show_status("Подсказка", "accent")
-            self.coach.show_analysis(a)
+            self.coach.show_analysis(a, state=self.game.state(H))
             self.update_overlay()
 
         if self._hint is not None:
@@ -1816,6 +1816,7 @@ class GameTab(QWidget):
 
     def act(self, opt) -> None:
         g = self.game
+        before = g.state(H)
 
         def done(_r) -> None:
             self._hint = None
@@ -1823,10 +1824,10 @@ class GameTab(QWidget):
             street = STREET_RU[d.street]
             if d.matched:
                 self.coach.pill.show_status(f"{street}: верно", "good")
-                self.coach.show_analysis(d.advice, f"{d.chosen} — как у тренера")
+                self.coach.show_analysis(d.advice, f"{d.chosen} — как у тренера", state=before)
             else:
                 self.coach.pill.show_status(f"{street}: вы — {d.chosen}", "bad")
-                self.coach.show_analysis(d.advice, f"Тренер: {d.advice.headline}",state=getattr(d,"state",None))
+                self.coach.show_analysis(d.advice, f"Тренер: {d.advice.headline}", state=before)
             self.refresh()
 
         self._run(lambda: g.hero_act(opt), done, "Соперники думают…")

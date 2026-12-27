@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 from . import analysis_ui, table_text, vision
 from . import session as model
 from . import session_profile as profile
+from .training_review import aggregate_unit, analysis_for_display, journal_entries, loss_groups, read_report
 from .coach import analyze, intermediate
 from .calculation import Calculation
 from .state import GameState, LINE_LABELS, PREFLOP_DECISIONS
@@ -436,28 +437,32 @@ class LiveSession(QWidget):
             tip = "Просмотр истории. Для изменений повторите с этого шага или выберите последний шаг последней раздачи."
         self.tip.setText(tip)
         if self.rows[j]["report"]:
-            report = json.loads(self.rows[j]["report"])
-            tag = ["База", "Адаптивный", "Эксплойт"][report["options"][0]]
-            if len(report["options"]) > 6:
-                previous = Calculation(**report["options"][6])
-                tag += f" · {previous.profile.title} · " + (
-                    "Турнир" if t.get("tournament") else previous.rake_label
-                )
-            if "analysis" in report:
-                details = ["Сохранённый расчёт · " + tag, *report.get("info", [])]
-                try:
-                    snapshot=GameState.model_validate(report['solve_state']) if report.get('solve_state') else None
-                except (ValueError,TypeError):
-                    snapshot=None
-                self.coach.show_analysis(
-                    model.restore_analysis(report), extra="<br>".join(map(escape, details)),state=snapshot
-                )
-            else:
-                self.coach.show_message(
-                    report["headline"], "Сохранённый расчёт · " + tag + "\n" + report["text"]
-                )
-
+            report = read_report(self.rows[j]["report"])
+            try:
+                self.show_stored_report(report)
+            except (KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError):
+                self.coach.show_message("Сохранённый расчёт повреждён", "Выберите другой шаг или пересчитайте этот ход.")
         self.sync_overlay()
+
+    def show_stored_report(self, report):
+        options = report.get("options") or []
+        tag = ["База", "Адаптивный", "Эксплойт"][options[0]] if options else "старый отчёт"
+        if len(options) > 6:
+            previous = Calculation(**options[6])
+            tag += f" · {previous.profile.title} · " + (
+                "Турнир" if self.t.get("tournament") else previous.rake_label
+            )
+        if "analysis" in report:
+            details = ["Сохранённый расчёт · " + tag, *report.get("info", [])]
+            try:
+                snapshot = GameState.model_validate(report['solve_state']) if report.get('solve_state') else None
+            except (ValueError,TypeError):
+                snapshot = None
+            self.coach.show_analysis(
+                analysis_for_display(report, snapshot), extra="<br>".join(map(escape, details)), state=snapshot
+            )
+        else:
+            self.coach.show_message(report["headline"], "Сохранённый расчёт · " + tag + "\n" + report["text"])
 
     def warn(self, message):
         QMessageBox.warning(self, "Проверьте данные", str(message)[:500])
@@ -1247,7 +1252,7 @@ class LiveSession(QWidget):
             fid, move = entry if isinstance(entry, tuple) else (entry, None)
             t = self.store.get(fid)
             old = self.store.db.execute("SELECT report FROM frames WHERE id=?", (fid,)).fetchone()[0]
-            previous = json.loads(old or "{}")
+            previous = read_report(old)
             progress.setLabelText(f"Базовый разбор · {j + 1} из {len(pending)}")
 
             def work():
@@ -1299,12 +1304,17 @@ class LiveSession(QWidget):
         d.resize(750, 530)
         report = QTextBrowser()
         l.addWidget(report)
+        decisions = []
+        by_hand = {}
+        for row, move, saved in journal_entries(self.store, self.gid):
+            decisions.append(row)
+            by_hand.setdefault(row.locator[0], []).append((row, move, saved))
+
         def exercises():
-            from .training_review import journal
             from .training_ui import Report
             def jump(r):
                 d.accept();j,step=r.locator;self.hands.setCurrentIndex(j);self.steps.setCurrentRow(step)
-            Report(d,journal(self.store,self.gid),jump,source='Журнал').exec()
+            Report(d,decisions,jump,source='Журнал').exec()
         l.addWidget(button('Фильтры и личные упражнения',exercises,'plain'))
         pending = []
         report.setOpenLinks(False)
@@ -1319,9 +1329,8 @@ class LiveSession(QWidget):
         lines = []
         net = 0
         points = [0.0]
-        losses = []
-        measured = total = 0
-        errors = {}
+        measured = sum(row.measured is not None for row in decisions)
+        total = len(decisions)
         for j, hand in enumerate(self.store.hands(self.gid)):
             if hand["result"] is not None:
                 net += hand["result"]
@@ -1331,41 +1340,20 @@ class LiveSession(QWidget):
                 + (f"{hand['result']:+g} BB" if hand["result"] is not None else "без результата")
                 + "</h3>"
             )
-            rows = self.store.frames(hand["id"])
-            for step, (before, after) in enumerate(zip(rows, rows[1:])):
-                t = self.store.get(after["id"])
-                if len(t["events"]) != 1 + len(self.store.get(before["id"])["events"]):
-                    continue
-                e = t["events"][-1]
-                if (
-                    e["i"] != t["hero"]
-                    or e.get("backfill")
-                    or e["kind"] in ("blind", "refund")
-                    or after["caption"].startswith("История ·")
-                ):
-                    continue
-                rec = json.loads(before["report"] or "{}")
-                total += 1
-                loss = profile.loss(rec.get("actions", []), e)
-                measured += loss is not None
-                attempt = rec.get("ev_review", {})
-                repeat = attempt.get("kind") == e["kind"] and attempt.get("to") == e.get("to")
-                off_tree = bool(rec.get("actions")) and e["kind"] in profile.AGGRESSIVE
+            for row, e, rec in by_hand.get(j, ()):
+                step = row.locator[1]
+                attempt = rec.get("ev_review")
+                repeat = (isinstance(attempt, dict) and attempt.get("kind") == e["kind"]
+                          and attempt.get("to") == e.get("to"))
+                off_tree = bool(row.alternatives) and e["kind"] in profile.AGGRESSIVE
+                loss, unit = row.measured, aggregate_unit(row)
                 if not rec or (loss is None and off_tree and rec.get("solve_state") and not repeat):
-                    pending.append((before["id"], e))
-                reason = (attempt.get("reason") if repeat else "") or (
-                    "нет расчёта" if not rec else "нет EV у источника" if not rec.get("actions")
-                    else "для старого отчёта настройки неизвестны" if not rec.get("solve_state")
-                    else "размер отсутствует в дереве")
-                if loss is not None and rec.get("unit","BB")=="BB":
-                    losses.append(loss)
-                    if loss > 0.01:
-                        key = STREET[e["street"]] + " · " + model.MOVES[e["kind"]]
-                        errors[key] = errors.get(key, 0) + 1
+                    pending.append((row.step, e))
+                title = STREET[e["street"]] + " · " + model.MOVES[e["kind"]]
+                result = f"{loss:.5g} {unit}" if loss is not None else "пропуск: " + row.reason
                 lines.append(
-                    f"<p><a href='{j}-{step}'>{STREET[e['street']]} · {model.MOVES[e['kind']]}</a> · совет {escape(rec.get('headline', '—'))} · потеря EV "
-                    + (f"{loss:.2f} {rec.get('unit','BB')}" if loss is not None else "пропуск: " + escape(reason))
-                    + "</p>"
+                    f"<p><a href='{j}-{step}'>{title}</a> · совет {escape(str(rec.get('headline', '—')))}"
+                    f" · потеря EV {escape(result)}</p>"
                 )
         if pending and self.run.isEnabled():
 
@@ -1396,11 +1384,19 @@ class LiveSession(QWidget):
             graph = QLabel()
             graph.setPixmap(pic)
             l.insertWidget(0, graph)
-        repeated = ", ".join(f"{key} ×{count}" for key, count in errors.items() if count > 1)
+        from .strategy_review import leaks
+
+        repeated = ", ".join(
+            f"{escape(group.key[0])} · {STREET[group.key[1]]} · {escape(group.key[2])} · "
+            f"{model.MOVES[kind]} ({escape(group.key[3])})"
+            for group in leaks(decisions) for kind in group.repeat
+        )
         if repeated:
             lines.insert(0, "<p>Повторные потери EV · " + repeated + "</p>")
+        amounts = " · ".join(f"{g.loss:.5g} {escape(g.unit)}" for g in loss_groups(decisions)
+                             if g.loss is not None) or "нет сопоставимых оценок"
         report.setHtml(
-            f"<h2>Итог {net:+g} BB · {len(points) - 1} раздач с результатом</h2><p>Покрытие EV: {measured}/{total}. Потеря EV по {len(losses)} сопоставимым решениям · {sum(losses):.2f} BB</p><p>Для оценки выберите шаг перед действием героя и нажмите «Рассчитать ход». Неизвестный размер не считается нулевой потерей.</p>"
+            f"<h2>Итог {net:+g} BB · {len(points) - 1} раздач с результатом</h2><p>Покрытие EV: {measured}/{total}. Потеря EV · {amounts}</p><p>Для оценки выберите шаг перед действием героя и нажмите «Рассчитать ход». Неизвестный размер не считается нулевой потерей.</p>"
             + "".join(lines)
         )
         d.exec()
