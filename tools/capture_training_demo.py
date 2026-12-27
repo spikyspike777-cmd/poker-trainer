@@ -32,12 +32,18 @@ def main(mode):
     cases = imported(hh.ReviewImport().add((ROOT/'samples/pokerstars_sample.txt').read_text(), state_only=True))
     original = next(r for r in cases if r.street=='flop' and r.kind=='fold')
     known = (('fold',5.5,.1,0.), ('call',16.5,.8,1.), ('raise',30.,.1,.5))
-    rows = [replace(original, hand_id=f'Демо {i+1}', measured=(i%3)*.5 if i<8 else None,
-                    alternatives=known if i<8 else (), reason='' if i<8 else 'нет сохранённых альтернатив')
-            for i in range(12)]
+    rows = []
+    for i in range(12):
+        # The demonstrated historical loss must match the revealed action,
+        # even when the trainee chooses a different move.
+        kind, total, _, _ = known[i % 3]
+        row = replace(original, hand_id=f'Демо {i+1}', kind=kind, total=total,
+                      alternatives=known if i < 8 else (), reason='' if i < 8 else 'нет сохранённых альтернатив')
+        rows.append(replace(row, measured=row.grade(kind, total)))
     # A single costly BTN spot, versus repeated smaller losses from HJ.
     btn = next(r for r in cases if r.street=='flop' and r.filters()[0]=='BTN')
-    rows.append(replace(btn, hand_id='Демо 13', alternatives=(('check',0,.5,2.),('bet',3,.5,0.)), measured=2.))
+    btn = replace(btn, hand_id='Демо 13', alternatives=(('check',0,.5,2.),('bet',3,.5,0.)))
+    rows.append(replace(btn, measured=btn.grade(btn.kind, btn.total)))
     def snap(w, name):
         w.show()
         app.processEvents()
@@ -51,11 +57,19 @@ def main(mode):
         report.controls[1].setCurrentIndex(report.controls[1].findData('flop'))
         report.pick(0,0)
         snap(report, 'report')
+        report.sort.setCurrentIndex(1)
+        assert report.group_rows[0].name == 'BTN'
+        snap(report, 'average')
         exercise = Exercise(None,rows[:8],later)
         snap(exercise,'before')
+        exercise.action_buttons['raise'].click()
+        exercise.amount.setValue(30)
+        snap(exercise, 'raise')
         exercise.action_buttons['fold'].click()
         exercise.answer()
         snap(exercise,'after')
+        exercise.advance()
+        assert exercise.result_panel.isHidden() and not exercise.feedback.text()
         for r in rows[:3]:
             report.record_attempt(Attempt(r,'fold',None,1.))
             report.record_attempt(Attempt(r,'call',None,0.))

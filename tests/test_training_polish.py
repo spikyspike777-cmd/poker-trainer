@@ -74,3 +74,41 @@ def test_practice_keeps_live_cards_and_price_precision(later):
     dialog.amount.setValue(30.000001)
     dialog.answer()
     assert dialog.series.attempts[1].loss is None
+
+
+@pytest.mark.parametrize('decimal', [',', '.'])
+def test_typed_size_on_russian_keyboard(later, decimal):
+    from PySide6.QtTest import QTest
+    dialog = Exercise(None, demo_rows()[:1], later)
+    dialog.action_buttons['raise'].click()
+    editor = dialog.amount
+    editor.setValue(30)
+    assert editor.text() == 'до 30 BB'
+    editor.selectAll()
+    QTest.keyClicks(editor, '30' + decimal + '125')
+    editor.interpretText()
+    assert editor.value() == 30.125
+    dialog.answer()
+    assert dialog.series.attempts[0].loss is None
+
+
+def test_blind_practice_covers_and_restores_ancestors(later, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+    from poker_coach.training_ui import BlindCover
+    parent = QDialog()
+    report = Report(parent, demo_rows(), later=later)
+    parent.show()
+    report.show()
+    def enter(exercise):
+        assert not exercise.feedback.text()
+        for window in (report, parent):
+            assert window.findChild(BlindCover).isVisible()
+        exercise.answer()
+        exercise.answer()
+        return 0
+    monkeypatch.setattr(Exercise, 'exec', enter)
+    report.practice()
+    assert len(report.progress.items()) == 1
+    assert all(not c.isVisible() for c in parent.findChildren(BlindCover))
+    report.close()
+    parent.close()

@@ -1,7 +1,7 @@
 """Отчёт, решение вслепую и локальная очередь повторов. Исходная сессия только читается."""
 import json
 
-from PySide6.QtCore import QEvent, QSettings, Qt
+from PySide6.QtCore import QEvent, QLocale, QSettings, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QGridLayout,
@@ -56,6 +56,25 @@ class Later:
 def bb(value):
     """Match the precision of the manual target field; never alias nearby sizes."""
     return f'{value:.8f}'.rstrip('0').rstrip('.').replace('.', ',')
+
+
+class TargetAmount(QDoubleSpinBox):
+    """Keep up to eight significant decimal places without padding whole BB."""
+    def __init__(self):
+        super().__init__()
+        self.setLocale(QLocale(QLocale.Language.Russian))
+        self.setDecimals(8)
+        self.setPrefix('до ')
+        self.setSuffix(' BB')
+
+    def textFromValue(self, value):
+        return bb(value)
+
+    def validate(self, text, pos):
+        return super().validate(text.replace('.', ','), pos)
+
+    def valueFromText(self, text):
+        return super().valueFromText(text.replace('.', ','))
 
 
 class BlindCover(QWidget):
@@ -176,17 +195,15 @@ class Exercise(QDialog):
         v.addWidget(self.sizes)
         quick = QHBoxLayout()
         sizes.addLayout(quick)
-        self.amount = QDoubleSpinBox()
-        self.amount.setDecimals(8)
+        self.amount = TargetAmount()
         self.amount.setRange(b.minimum, b.maximum)
-        self.amount.setPrefix('до ')
-        self.amount.setSuffix(' BB')
         self.delta = label('', 'section')
         self.exact_target = None
         def manual(val):
             self.exact_target = None
             self.delta.setText(f'Добавить {bb(val-b.paid)} BB')
         self.amount.valueChanged.connect(manual)
+        self.amount.lineEdit().textEdited.connect(lambda _: setattr(self, 'exact_target', None))
         manual(self.amount.value())
         edits = QHBoxLayout()
         edits.addWidget(self.amount, 1)
@@ -540,7 +557,7 @@ class Report(QDialog):
              if g.loss is not None else ('индивидуальные оценки без общей шкалы' if g.rated else 'нет оценки'))
             for g in totals) or 'Нет решений в выбранной группе'))
         self.coverage.setText(f'Оценено {rated} из {n}')
-        self.coverage.setToolTip('Почему для части решений нет оценки EV' if rated < n else 'Все решения оценены')
+        self.coverage.setToolTip('Почему для части решений нет оценки EV' if rated < n else 'Все решения оценены' if n else '')
         self.coverage.setEnabled(rated < n)
         self.train_button.setEnabled(bool(n))
         for r in self.visible:
@@ -549,7 +566,8 @@ class Report(QDialog):
         if self.visible:
             self.list.setCurrentRow(next((i for i, r in enumerate(self.visible) if saved and r.key == saved.key), 0))
         else:
-            self.breadcrumb.setText('Нет решений для этих фильтров или режима. Сбросьте фильтры.')
+            self.breadcrumb.setText('Сохраните упражнение кнопкой «На потом».' if mode == 2 and not self.pool
+                                    else 'Нет решений для этих фильтров или режима. Сбросьте фильтры.')
         self.update_buttons()
 
     def show_reasons(self):
@@ -680,5 +698,9 @@ class Report(QDialog):
     def remove(self):
         r = self.selected()
         if r:
+            active = self.drill
             self.later.put(r, True)
             self.reload_pool()
+            if active and any((g.name, g.unit) == active for g in self.group_rows):
+                self.drill = active
+                self.fill()
