@@ -3,20 +3,16 @@ from __future__ import annotations
 
 import re
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from pydantic import ValidationError
 
-from . import betting, calc, session_profile
+from . import betting, calc, requests, session_profile
 from .calculation import Calculation
 from .coach import Analysis, analyze, matches
 from .profile import BASE_VPIP, PlayerStats
-from .state import GameState, Contest, TablePlayer, PreflopLine as L, to_eval7
+from .state import GameState, Contest, TablePlayer, PreflopLine as L, parse_cards, to_eval7
 
-_POS_BY_N = {2: ["SB", "BB"], 3: ["SB", "BB", "BTN"], 4: ["SB", "BB", "CO", "BTN"],
-             5: ["SB", "BB", "HJ", "CO", "BTN"], 6: ["SB", "BB", "UTG", "HJ", "CO", "BTN"]}
-for _n in (7, 8, 9):
-    _POS_BY_N[_n] = ["SB", "BB"] + ["UTG"] * (_n - 5) + ["HJ", "CO", "BTN"]
 _MONEY = r"[$€£]?([\d,]+(?:\.\d+)?)"
 _ACTION = re.compile(rf"^(.+?): (folds|checks|calls|bets|raises)(?: {_MONEY})?(?: to {_MONEY})?")
 _STREETS = {"*** FLOP ***": "flop", "*** TURN ***": "turn", "*** RIVER ***": "river"}
@@ -52,22 +48,40 @@ def _num(s: str) -> float:
     return float(s.replace(",", ""))
 
 
+def _cards(text, expected, line):
+    try:
+        cards = parse_cards(text)
+    except ValueError as exc:
+        raise ValueError(f"строка {line}: {exc}") from exc
+    if len(cards) != expected or len(set(cards)) != expected:
+        raise ValueError(f"строка {line}: ожидалось {expected} разных карт")
+    return cards
+
+
 def split_hands(text: str) -> list[str]:
     parts = re.split(r"(?=PokerStars (?:Hand|Game|Zoom Hand) #)", text)
     return [p.strip() for p in parts if "*** HOLE CARDS ***" in p]
 
 
 def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
-               calculation: Calculation = Calculation(), *, state_only: bool = False) -> HandReview | None:
+               calculation: Calculation = Calculation(), *, state_only: bool = False,
+               check_sequence: bool = False) -> HandReview | None:
     """profiles — статистика игроков по прошлым раздачам сессии; пополняется этой раздачей."""
     profiles = profiles if profiles is not None else {}
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    from .session import positions
+
+    text = text.lstrip("\ufeff \t\r\n")
+    lines = [ln.strip() for ln in text.splitlines()]
+    if not lines:
+        return None
     m = re.search(rf"\({_MONEY}/{_MONEY}", lines[0])
-    hero_m = re.search(r"Dealt to (.+?) \[(\w\w) (\w\w)\]", text)
+    hero_m = re.search(r"(?m)^\s*Dealt to (.+?) \[([^\]\n]+)\]", text)
     btn_m = re.search(r"Seat #(\d+) is the button", text)
     if not (m and hero_m and btn_m):
         return None
     bb = _num(m.group(2))
+    if bb <= 0:
+        raise ValueError("строка 1: большой блайнд должен быть положительным")
     tournament = bool(re.search(r"tournament|турнир", lines[0], re.I))
     hero = hero_m.group(1)
     seats: dict[int, str] = {}
@@ -80,17 +94,21 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
             seats[int(sm.group(1))] = sm.group(2)
             stacks[sm.group(2)] = _num(sm.group(3)) / bb
     order = sorted(seats)
-    if hero not in stacks or len(order) not in _POS_BY_N:
+    if hero not in stacks or not 2 <= len(order) <= 9:
         return None
     btn = int(btn_m.group(1))
     start = next((i for i, s in enumerate(order) if s > btn), 0)
     ring = [seats[s] for s in order[start:] + order[:start]]         # начиная с первого после баттона
     if len(ring) == 2:
         ring = ring[::-1]                                             # один на один баттон — это SB
-    pos = dict(zip(ring, _POS_BY_N[len(ring)]))
+    ordered = positions(len(ring))
+    # Keep real seat identities for multiway action order. Only the six-max
+    # chart keys collapse the early positions to UTG.
+    seat_pos = dict(zip(ring, ["SB", "BB"] if len(ring) == 2 else ordered[1:] + ordered[:1]))
+    pos = {p: "UTG" if seat in ("UTG+1", "UTG+2", "LJ") else seat for p, seat in seat_pos.items()}
 
     hid = re.search(r"#(\d+)", lines[0]).group(1)
-    review = HandReview(hid, [hero_m.group(2), hero_m.group(3)], pos[hero])
+    review = HandReview(hid, _cards(hero_m.group(2), 2, 1 + text.count("\n", 0, hero_m.start(1))), pos[hero])
     inv = {p: 0.0 for p in stacks}                # вложено на текущей улице
     total = {p: 0.0 for p in stacks}              # вложено за раздачу
     active = set(stacks)
@@ -99,57 +117,85 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
     pre_callers: list[str] = []                   # коллы и лимпы на префлопе
     history: list[tuple[str, str, str]] = []
     amounts: list[float] = []                     # параллельно history: сумма ставки или рейза
-    collected = hero_ante = ante = 0.0
+    collected = 0.0
+    antes = dict.fromkeys(stacks, 0.0)
+    dead_blinds = dict.fromkeys(stacks, 0.0)
+    round_state = betting.Round(1.0)
     events: list[tuple[str, str, str, bool]] = []       # (игрок, улица, действие, отвечал ли на ставку)
     shown: dict[str, list[str]] = {}
     pre_tokens: list[str] = []                    # префлоп-линия в нотации PokerBench
     acted: set[str] = set()                       # кто уже вложил деньги добровольно
 
-    def put(player: str, to: float) -> None:
+    def put(player: str, to: float, *, refund=False) -> None:
         nonlocal pot
         delta = to - inv[player]
+        if to < -betting.EPS or delta > stacks[player] + betting.EPS or (delta < -betting.EPS and not refund):
+            raise ValueError(f"строка {line_no}: вклад игрока выходит за пределы стека")
         inv[player], pot = to, pot + delta
         total[player] += delta
-        stacks[player] -= delta
+        stacks[player] = max(0.0, stacks[player] - delta)
 
     incomplete = False
     flop_pot = preflop_hero_paid = None
-    for ln in lines:
+    for line_no, ln in enumerate(lines, 1):
         if ln.startswith("*** SUMMARY"):
             break
         pm = re.match(rf"(.+?): posts (?:small blind|big blind|the ante|small & big blinds) {_MONEY}", ln)
         if pm and pm.group(1) in inv:
             player, chips = pm.group(1), _num(pm.group(2)) / bb
             if "posts the ante" in ln:
-                ante += chips
-                if player == hero:
-                    hero_ante += chips
-                stacks[player] -= chips
+                if chips > stacks[player] + betting.EPS:
+                    raise ValueError(f"строка {line_no}: анте превышает стек")
+                antes[player] += chips
+                stacks[player] = max(0.0, stacks[player] - chips)
                 pot += chips
             else:
+                # When a returning player posts both blinds, only the big
+                # blind is live. The dead part cannot raise the price to call.
+                if "posts small & big blinds" in ln and chips > 1:
+                    dead = chips - 1
+                    dead_blinds[player] += dead
+                    pot += dead
+                    stacks[player] -= dead
+                    chips = 1.0
                 put(player, inv[player] + chips)
+                round_state.observe(player, "blind", inv[player])
             continue
         key = next((k for k in _STREETS if ln.startswith(k)), None)
         if key:
             incomplete |= any(stacks[p] > .0001 and inv[p] < max(inv.values()) - .0001 for p in active)
             street = _STREETS[key]
             if street == "flop":flop_pot,preflop_hero_paid=pot,inv[hero]
-            board = re.findall(r"\b([2-9TJQKA][cdhs])\b", ln.split("***")[2])
+            count = {"flop": 3, "turn": 4, "river": 5}[street]
+            cards = _cards(" ".join(re.findall(r"\[([^\]]+)\]", ln)), count, line_no)
+            if set(cards).intersection(review.hero_cards):
+                raise ValueError(f"строка {line_no}: карта героя повторяется на борде")
+            if check_sequence and (len(board) != (0 if count == 3 else count - 1) or cards[:len(board)] != board):
+                raise ValueError(f"строка {line_no}: борд не согласуется с предыдущей улицей")
+            board = cards
+            round_state = betting.Round()
             inv = {p: 0.0 for p in inv}
             continue
         um = re.match(rf"Uncalled bet \({_MONEY}\) returned to (.+)", ln)
         if um and um.group(2) in total:
             player = um.group(2)
-            put(player, inv[player] - _num(um.group(1)) / bb)
+            put(player, inv[player] - _num(um.group(1)) / bb, refund=True)
             continue
         cm = re.match(rf"(.+?) collected {_MONEY} from", ln)
         if cm:
             if cm.group(1) == hero:
                 collected += _num(cm.group(2)) / bb
             continue
-        sh = re.match(r"(.+?): shows \[(\w\w) (\w\w)\]", ln)
+        sh = re.match(r"(.+?): shows \[([^\]]+)\]", ln)
         if sh and sh.group(1) in inv:
-            shown[sh.group(1)] = [sh.group(2), sh.group(3)]
+            who = sh.group(1)
+            cards = _cards(sh.group(2), 2, line_no)
+            if who == hero:
+                if set(cards) != set(review.hero_cards):
+                    raise ValueError(f"строка {line_no}: карты героя на вскрытии изменились")
+            elif any(set(cards).intersection(hand) for hand in (board, review.hero_cards, *shown.values())):
+                raise ValueError(f"строка {line_no}: повтор карты при вскрытии")
+            shown[who] = cards
             continue
         am = _ACTION.match(ln)
         if not am or am.group(1) not in inv:
@@ -166,7 +212,8 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
             review.decisions.append(_review(
                 street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, active,
                 pre_raises, pre_callers, list(zip(history, amounts)), review.hero_cards, profiles,
-                "/".join(pre_tokens), calculation, total, tournament, ante,flop_pot,preflop_hero_paid,state_only))
+                "/".join(pre_tokens), calculation, total, tournament, antes, flop_pot, preflop_hero_paid,
+                seat_pos, round_state, state_only))
         else:
             events.append((who, street, {"bets": "bet", "raises": "raise", "calls": "call",
                                          "checks": "check", "folds": "fold"}[verb], max(inv.values()) > inv[who]))
@@ -192,6 +239,7 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
             if street == "preflop":
                 pre_raises.append(who)
                 pre_callers.clear()
+        round_state.observe(who, "bet" if verb == "bets" else kind, inv[who])
         if street != "preflop" and verb != "folds":
             history.append((street, who, {"bets": "bet", "raises": "raise", "calls": "call", "checks": "check"}[verb]))
             amounts.append(amount if verb == "bets" else to if verb == "raises" else 0.0)
@@ -211,12 +259,13 @@ def parse_hand(text: str, profiles: dict[str, PlayerStats] | None = None,
         river = [e[2] for e in mine if e[1] == "river"]
         if name in shown and len(board) == 5 and river and river[-1] in ("bet", "raise"):
             st.record_showdown(calc.is_weak_showdown(to_eval7(shown[name]), to_eval7(board)))
-    review.net_bb = round(collected - total[hero] - hero_ante, 2)
+    review.net_bb = round(collected - total[hero] - antes[hero] - dead_blinds[hero], 2)
     return review
 
 
 def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, active,
-            pre_raises, pre_callers, history, cards, profiles, pre_line, calculation, total, tournament, ante,flop_pot,preflop_hero_paid,state_only=False) -> DecisionReview:
+            pre_raises, pre_callers, history, cards, profiles, pre_line, calculation, total, tournament, antes,
+            flop_pot, preflop_hero_paid, seat_pos, round_state, state_only=False) -> DecisionReview:
     ru = {"folds": "фолд", "checks": "чек", "calls": f"колл {amount:g} bb",
           "bets": f"бет {amount:g} bb", "raises": f"рейз до {to:g} bb"}[verb]
     d = DecisionReview(street, ru, kind)
@@ -248,17 +297,18 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             d.note = "Рейзил игрок, которого уже нет в раздаче — такие линии пока не поддерживаются."
         elif n == 1:
             line = L.HERO_OPEN_VILLAIN_CALL if opened else L.VILLAIN_OPEN_HERO_CALL
-        elif n == 2:
-            line = L.VILLAIN_3BET_HERO_CALL if opened else L.HERO_3BET_VILLAIN_CALL
         else:
-            line = L.VILLAIN_3BET_HERO_CALL if opened else L.HERO_3BET_VILLAIN_CALL
+            # The available re-raised-pot model is approximate for 4-bets.
+            # The aggressor is the last raiser, not always the 3-bettor.
+            line = L.HERO_3BET_VILLAIN_CALL if pre_raises[-1] == hero else L.VILLAIN_3BET_HERO_CALL
+            if n == 3:
+                d.note = "4-бет банк оценён по диапазонам 3-бета с учётом последнего агрессора."
     if line is None:
         return d
     if tournament and others:
         villain = others[0]
         if street == "preflop":
             line = L.OTHER
-    to_call = 0.0 if line == L.UNOPENED else max(0.0, max(inv.values()) - inv[hero])
     pre = street == "preflop"
     try:
         multi = bool(tournament and others) or len(others) > 1 and not pre
@@ -266,11 +316,12 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
         table = (
             Contest(
                 tournament=tournament,
-                ante=ante,
+                ante=sum(antes.values()),
                 players=[
                     TablePlayer(
                         name=p,
-                        pos=pos[p],
+                        pos=seat_pos[p],
+                        ante_paid=antes[p],
                         stack=max(0.0, stacks[p]),
                         bet=inv[p],
                         prior=max(0.0, total[p] - inv[p]),
@@ -283,10 +334,21 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             if multi or (pre and others)
             else None
         )
+        high = betting.ledger_high(table.players, pre) if table else max(inv[p] for p in active)
+        to_call = max(0., high - inv[hero])
+        stack = stacks[hero]
+        if not pre and not multi:
+            # A covering hero can only play for the remaining opponent stack.
+            stack = min(stack, stacks[villain] + to_call)
+        opponent = any(stacks[p] + inv[p] > high + betting.EPS for p in others)
+        bounds = round_state.bounds(hero, inv[hero], stack, high, opponent)
         actors = {hero: "hero", villain: "villain", **{p: f"v{i}" for i, p in enumerate(others[1:], 2)}}
         d.state = GameState(
             in_position_override=(pos[hero] == "SB" if not pre and len(pos) == 2 else
-                                  False if villain and pos[villain] == pos[hero] else None),
+                                  list(pos).index(hero) > list(pos).index(villain)
+                                  if villain and pos[villain] == pos[hero] else None),
+            betting_context=dict(high=high, increment=bounds.increment, reopened=bounds.reopened,
+                                 opponent=opponent, complete=bounds.complete),
             infer_line=not pre and not n,
             contest=table if multi else None,
             preflop_table=table if pre else None,
@@ -298,8 +360,8 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             villain_pos=pos[villain] if villain else None,
             preflop_line=line,
             pot=round(pot, 6),
-            to_call=round(min(to_call, stacks[hero]) if multi else to_call, 6),
-            stack=round(stacks[hero], 6),
+            to_call=round(min(to_call, stacks[hero]) if multi or pre else to_call, 6),
+            stack=round(stack, 6),
             hero_invested=round(inv[hero], 6),
             initial_hero_stack=round(stacks[hero]+total[hero],6) if stacks[hero]+total[hero]>0 else None,
             preflop_actions=pre_line or ("" if pre else None),
@@ -309,9 +371,19 @@ def _review(street, kind, verb, amount, to, hero, pos, board, pot, inv, stacks, 
             villain_adj=profiles[villain].adjust() if villain in profiles else None,
         )
         d.state = betting.effective_hu(d.state)
-        if state_only:return d
+        if state_only:
+            return d
         move = {"kind": "bet" if verb == "bets" else kind, "to": d.played_total}
+        if not pre and not multi and move["kind"] in session_profile.AGGRESSIVE:
+            # Keep the declared amount in the history. In the effective HU
+            # tree the corresponding action stops at the callable amount.
+            effective_to = round(inv[hero] + stack, 8)
+            if d.played_total > effective_to + betting.EPS:
+                move["to"] = effective_to
+                d.note = (d.note + f" В EV учтена уравниваемая часть до {effective_to:g} BB.").strip()
         d.advice, d.ev_loss, d.loss_reason = session_profile.assess_move(d.state, move, analyze(d.state), analyze)
+        if d.note:
+            d.advice = replace(d.advice, reasons=[d.note, *d.advice.reasons])
         d.ev_unit = d.advice.ev_unit
         d.matched = (d.ev_loss <= 1e-6 or (d.advice.unit == "BB" and d.ev_loss <= .01 * d.state.pot)
                      if d.ev_loss is not None else matches(d.advice, kind))
@@ -336,40 +408,82 @@ class PokerStarsAdapter:
             if re.fullmatch(r"(?:folds|checks|(?:calls|bets) "+_MONEY+r"|raises "+_MONEY+r" to "+_MONEY+r")(?: and is all-in)?",message):continue
             if re.match(r"^(posts (?:small blind|big blind|the ante|small & big blinds) |shows \[|mucks hand|doesn.t show hand|has timed out|is sitting out|said[, :])",message):continue
             raise ValueError(f"строка {i}: неподдержанное действие «{message[:100]}»")
-        result=parse_hand(text,profiles,calculation,state_only=state_only)
+        result=parse_hand(text,profiles,calculation,state_only=state_only,check_sequence=True)
         if result is None:raise ValueError("не найдены блайнды, стол, место героя или две закрытые карты")
         return result
 
 class ReviewImport:
     def __init__(self):
         self.texts={};self.hands=[];self.issues=[];self.duplicates=0
-    def add(self,text,calculation=Calculation(),*,state_only=False):
-        adapter=PokerStarsAdapter();dirty=False;self.issues=[];self.duplicates=0
-        for chunk in filter(None,(s.strip() for s in adapter.header.split(text))):
-            m=adapter.key.match(chunk)
-            if not m:
-                self.issues.append((None,"неподдержанный формат или блок перед заголовком"));continue
-            hid=m.group(1)
-            if hid in self.texts and self.texts[hid]==chunk:self.duplicates+=1;continue
-            if hid in self.texts:
-                self.issues.append((hid,"уже импортирован другой текст с этим ID"));continue
-            try:adapter.parse(chunk,{},calculation,True)
-            except (ValueError,TypeError,IndexError,KeyError,AttributeError,ZeroDivisionError) as e:
-                self.issues.append((hid,str(e)));continue
-            self.texts[hid]=chunk;dirty=True
-        if not dirty:return self.hands
-        profiles={};self.hands=[]
-        def order(pair):
-            hid,chunk=pair;t=re.search(r"\d{4}/\d\d?/\d\d? \d\d?:\d\d:\d\d",chunk.splitlines()[0])
-            return (tuple(map(int,re.findall(r'\d+',t.group(0)))) if t else (),int(hid))
-        for hid,chunk in sorted(self.texts.items(), key=order):
-            dated=bool(order((hid,chunk))[0]);tentative=deepcopy(profiles) if dated else {}
-            try:h=adapter.parse(chunk,tentative,calculation,state_only)
-            except (ValueError,TypeError,IndexError,KeyError,AttributeError,ZeroDivisionError) as e:
-                self.issues.append((hid,str(e)));continue
-            self.hands.append(h)
-            if dated:profiles=tentative
+        self._settings = None
+
+    def add(self, text, calculation=Calculation(), *, state_only=False):
+        result = self.updated(text, calculation, state_only=state_only)
+        with requests.publish():
+            self.__dict__.update(vars(result))
         return self.hands
+
+    def updated(self, text, calculation, *, state_only=False, progress=None):
+        """Build a replacement off-thread. The displayed archive stays valid on cancellation."""
+        requests.check()
+        result = ReviewImport()
+        result.texts = self.texts.copy()
+        result.hands = self.hands
+        result._settings = self._settings
+        adapter = PokerStarsAdapter()
+        settings = (calculation, state_only)
+        dirty = bool(self.texts) and settings != self._settings
+        text = text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+        invalid = (ValueError, TypeError, IndexError, KeyError, AttributeError, ZeroDivisionError)
+        for chunk in filter(None, (s.strip() for s in adapter.header.split(text))):
+            requests.check()
+            m = adapter.key.match(chunk)
+            if not m:
+                result.issues.append((None, "неподдержанный формат или блок перед заголовком"))
+                continue
+            hid = m.group(1)
+            if hid in result.texts:
+                if result.texts[hid] == chunk:
+                    result.duplicates += 1
+                else:
+                    result.issues.append((hid, "уже импортирован другой текст с этим ID"))
+                continue
+            try:
+                adapter.parse(chunk, {}, calculation, True)
+            except invalid as error:
+                result.issues.append((hid, str(error)))
+                continue
+            result.texts[hid] = chunk
+            dirty = True
+        if not dirty:
+            return result
+
+        def order(pair):
+            hid, chunk = pair
+            time = re.search(r"\d{4}/\d\d?/\d\d? \d\d?:\d\d:\d\d", chunk.splitlines()[0])
+            return (tuple(map(int, re.findall(r'\d+', time.group(0)))) if time else (), int(hid))
+
+        profiles = {}
+        result.hands = []
+        total = len(result.texts)
+        for index, (hid, chunk) in enumerate(sorted(result.texts.items(), key=order), 1):
+            requests.check()
+            if progress and (index == 1 or index == total or index % max(1, total // 100) == 0):
+                progress((index, total))
+            dated = bool(order((hid, chunk))[0])
+            tentative = deepcopy(profiles) if dated else {}
+            try:
+                hand = adapter.parse(chunk, tentative, calculation, state_only)
+            except invalid as error:
+                result.issues.append((hid, str(error)))
+                continue
+            result.hands.append(hand)
+            if dated:
+                profiles = tentative
+        requests.check()
+        result._settings = settings
+        return result
+
 
 def review_session(text: str, calculation: Calculation = Calculation()) -> list[HandReview]:
     return ReviewImport().add(text,calculation)

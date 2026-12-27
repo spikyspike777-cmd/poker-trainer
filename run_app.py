@@ -35,6 +35,8 @@ def selftest() -> int:
     loop.exec()
     advice = t.coach.headline.text()
     w.session.load_sample()
+    w.session.worker.finished.connect(loop.quit)
+    loop.exec()
     w.learn.chapters.setCurrentRow(5)
     g = w.game_tab
     g.sync = True

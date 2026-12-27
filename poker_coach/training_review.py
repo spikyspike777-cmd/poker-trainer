@@ -30,7 +30,7 @@ class Decision:
     def prompt(self):
         if self.state is None:raise ValueError('Нет проверенного состояния перед ходом.')
         s=self.state
-        return dict(hand=self.hand_id,step=self.step+1,street=self.street,position=s.hero_pos,hero=list(s.hero_cards),board=list(s.board),pot=s.pot,stack=s.stack,to_call=s.to_call,history=list(s.history),amounts=list(s.history_amounts),preflop=s.preflop_actions)
+        return dict(hand=self.hand_id,step=self.step+1,street=self.street,position=s.hero_pos,hero=list(s.hero_cards),board=list(s.board),pot=s.pot,stack=s.stack,to_call=from_state(s).due,history=list(s.history),amounts=list(s.history_amounts),preflop=s.preflop_actions)
     def grade(self,kind,to=None):
         b=from_state(self.state)
         if kind in ('bet','raise'):
@@ -53,7 +53,7 @@ def journal(store,game):
         frames=store.frames(h['id'])
         for idx,(left,right) in enumerate(zip(frames,frames[1:])):
             old=store.get(left['id']);new=store.get(right['id'])
-            if new.get('replay') or old.get('replay') or new.get('practice') or right['caption'].startswith('История ·'):continue
+            if any(t.get(flag) for t in (new, old) for flag in ('replay','practice','exercise')) or right['caption'].startswith('История ·'):continue
             prior=old['events'];events=new['events']
             if events[:len(prior)]!=prior:continue
             added=[e for e in events[len(prior):] if e['kind'] not in ('blind','refund')]
@@ -70,10 +70,17 @@ def journal(store,game):
     return out
 
 def select(rows,filters=(),repeated=False):
-    unique=list({r.key:r for r in rows}.values())
+    unique = {r.key: r for r in rows}
+    visible = [
+        r for r in unique.values()
+        if all(not wanted or wanted == seen for wanted, seen in zip(filters, r.filters()))
+    ]
+    if not repeated:
+        return visible
     def family(r):return (r.filters()[0],r.street,r.kind,r.filters()[-1],r.unit)
-    counts=Counter(family(r) for r in unique if r.measured is not None and r.measured>1e-6)
-    return [r for r in unique if all(not wanted or wanted==seen for wanted,seen in zip(filters,r.filters())) and (not repeated or r.measured is not None and r.measured>1e-6 and counts[family(r)]>=2)]
+    errors = [r for r in visible if r.measured is not None and r.measured > 1e-6]
+    counts = Counter(family(r) for r in errors)
+    return [r for r in errors if counts[family(r)] >= 2]
 
 def summary(rows):
     by=defaultdict(list)

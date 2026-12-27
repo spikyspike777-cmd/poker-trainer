@@ -20,7 +20,7 @@ from . import charts, ranges, theory, analysis_ui
 from .bots import STYLES
 from .context import with_context
 from .calculation import Calculation, PROFILES
-from .coach import Analysis, intermediate, analyze
+from .coach import ACTION_RU, Analysis, intermediate, analyze
 from .engine import STREET_RU, Game, H
 from .hh import review_session
 from .scenarios import random_state
@@ -600,9 +600,7 @@ class ScreenshotDialog(QDialog):
         if any("дважды" in s for s in r.notes) and not self.corrected:errors.append("Исправьте или подтвердите конфликтующую карту через «Исправить карты».")
         if errors:
             QMessageBox.warning(self,"Требуется уточнение","\n".join(errors));return
-        if includes is False:
-            r.pot_includes_bets=True;self.pot.setValue(r.pot)
-        if (r.unit!="BB" and not self.blind.value()) or self.call.value() > self.pot.value() > 0:
+        if (r.unit!="BB" and not self.blind.value()) or self.call.value() > r.pot:
             QMessageBox.warning(self, "Проверьте суммы", "Нужен положительный блайнд. Колл не может превышать банк.")
             return
         if len(self.reading.board) not in (0, 3, 4, 5) or len(self.reading.hero) != 2:
@@ -612,6 +610,12 @@ class ScreenshotDialog(QDialog):
             QMessageBox.warning(self, "Проверьте позиции", "Выберите разные позиции.")
             return
         r.hero_pos=self.hero_pos.currentText();r.villain_pos=self.vil_pos.currentText()
+        if includes is False:
+            # Commit the conversion only after all checks pass. A second
+            # attempt following a position error must not add wagers twice.
+            r.pot_includes_bets = True
+            self.pot_mode.setCurrentIndex(self.pot_mode.findData(True))
+            self.pot.setValue(r.pot)
         self.accept()
 
     def second_opinion(self):
@@ -968,13 +972,19 @@ class TrainerTab(QWidget):
         cards = " ".join(self.picker.hero + board).replace("T", "10")
         bb = self.display_bb()
         call = self.to_call.value()
-        if self.actions_edit.text() and not call:
-            try:
-                call = self.state().to_call * bb
-            except ValueError:
-                pass
-        money = (f"банк {self.pot.value()/bb:g} · колл {call/bb:g} · "
-                 f"стек {self.stack.value()/bb:g} BB") if bb else "Укажите BB"
+        try:
+            spot = self.state()
+        except ValueError:
+            spot = None
+        if spot is not None:
+            call = spot.to_call * bb
+            money = f"банк {spot.pot:g} · колл {spot.to_call:g} · стек {spot.stack:g} BB"
+            if spot.stack * bb < self.stack.value() - 1e-6:
+                money = money.replace("стек", "эффективный стек")
+        elif bb and self.stack.text() and self.to_call.text() and self.pot.text():
+            money = f"банк {self.pot.value()/bb:g} · колл {call/bb:g} · стек {self.stack.value()/bb:g} BB"
+        else:
+            money = "Уточните суммы и единицы"
         self._sync_size(call, bb)
         self.summary.setText(f"{street}   {cards}    ·    {money}")
 
@@ -1105,6 +1115,67 @@ class TrainerTab(QWidget):
     def display_bb(self):
         return 1. if self.source_units.currentData()=="BB" else self.blind.value()
 
+    def _input_signature(self):
+        # UI fields cannot encode partial actors, folded seats' history or all
+        # original numeric precision. Retain the imported state until an edit.
+        return (
+            tuple(self.picker.hero), tuple(self.picker.board),
+            self.hero_pos.currentText(), self.vil_pos.currentText(), self.line.currentIndex(),
+            self.source_units.currentIndex(), self.blind.value(), self.stack.value(),
+            self.pot.value(), self.to_call.value(), self.actions_edit.text().strip(),
+            self.contest.model_dump() if self.contest else None,
+        )
+
+    def _snapshot_limits(self, state, bb):
+        """One active opponent in a cash screenshot still supplies a stack and bet."""
+        reading = getattr(self, "_raw_reading", None)
+        if not reading or state.contest:
+            return state
+        seats = [p for p in reading.seats if p.hero]
+        others = [p for p in reading.seats if p.active and not p.hero]
+        if len(others) != 1 or len(seats) != 1:
+            return state
+        hero, other = seats[0], others[0]
+        if reading.hero != state.hero_cards or reading.board != state.board:
+            return state
+        # Explicitly entered actions supersede inferred street contributions.
+        explicit = any(street == state.street for street, _, _ in state.history)
+        paid = state.hero_invested if explicit else (hero.bet or 0.) / bb
+        due = state.to_call
+        if not state.board:
+            if other.stack is None or other.bet is None or hero.bet is None:
+                return state
+            from .state import Contest, TablePlayer
+            price = max(0., other.bet / bb - paid)
+            if abs(min(price, state.stack) - min(due, state.stack)) > 1e-6:
+                raise ValueError("Цена колла не совпадает с префлоп-ставками на снимке.")
+            if other.stack == 0 and not price:
+                raise ValueError("Соперник в олл-ине, решений больше нет")
+            if paid + other.bet / bb > state.pot + 1e-6:
+                raise ValueError("Включите префлоп-ставки в сумму банка.")
+            villain_pos = state.villain_pos or self.vil_pos.currentText()
+            ledger = Contest(players=[
+                TablePlayer(name=hero.nickname or state.hero_pos, pos=state.hero_pos,
+                            stack=state.stack, bet=paid),
+                TablePlayer(name=other.nickname or villain_pos, pos=villain_pos,
+                            stack=other.stack / bb, bet=other.bet / bb),
+            ])
+            return state.model_copy(update=dict(preflop_table=ledger, hero_invested=paid,
+                                                to_call=min(price, state.stack)))
+        if not explicit and other.bet is not None:
+            price = max(0., other.bet / bb - paid)
+            if abs(due - min(price, state.stack)) < 1e-6:
+                due = price  # The displayed call may already be capped by the stack.
+            elif abs(due - price) > 1e-6:
+                raise ValueError("Цена колла не совпадает со ставками на снимке. Проверьте вклады или укажите историю.")
+        if other.stack == 0 and due == 0:
+            raise ValueError("Соперник в олл-ине, решений больше нет")
+        effective = state.stack if other.stack is None else min(state.stack, other.stack / bb + due)
+        if state.pot <= due + 2 * paid:
+            raise ValueError("Проверьте банк и текущие ставки обоих игроков на снимке")
+        from .betting import effective_hu
+        return effective_hu(state.model_copy(update=dict(stack=effective, hero_invested=paid, to_call=due)))
+
     def state(self) -> GameState:
         if self.pending_table:
             raise ValueError(
@@ -1145,18 +1216,11 @@ class TrainerTab(QWidget):
             villain_pos=None if line == PreflopLine.UNOPENED else self.vil_pos.currentText(),
             preflop_line=line, pot=field_bb("pot",self.pot), to_call=field_bb("call",self.to_call), stack=field_bb("hero_stack",self.stack))
         text = self.actions_edit.text().strip()
-        original=getattr(self,"_imported_state",None)
-        if original is not None and original.hero_pos==base["hero_pos"] and original.villain_pos==base["villain_pos"]:
-            base["in_position_override"]=original.in_position_override
-            unchanged=(original.hero_cards==base["hero_cards"] and original.board==base["board"]
-                       and abs(original.pot-base["pot"])<1e-6 and abs(original.stack-base["stack"])<1e-6
-                       and abs(original.to_call-base["to_call"])<1e-6 and original.infer_line==base["infer_line"]
-                       and (original.infer_line or original.preflop_line==base["preflop_line"])
-                       and self._imported_text==text and not self.contest)
-            if unchanged:
-                # The text box cannot encode the first actor of a partial imported street.
-                # Preserve the immutable imported facts while that representation is untouched.
-                return original.model_copy(deep=True,update={"calculation":self.calculation})
+        original = getattr(self, "_imported_state", None)
+        if original is not None and self._input_signature() == self._imported_signature:
+            return original.model_copy(deep=True, update={"calculation": self.calculation})
+        if original and original.hero_pos == base["hero_pos"] and original.villain_pos == base["villain_pos"]:
+            base["in_position_override"] = original.in_position_override
         if self.contest:
             if text:
                 raise ValueError("Для разбора нескольких игроков с историей используйте игровую сессию")
@@ -1201,7 +1265,7 @@ class TrainerTab(QWidget):
             base.update(hero_invested=paid, to_call=due)
             return GameState(**base)
         if not text:
-            return GameState(**base)
+            return self._snapshot_limits(GameState(**base), bb)
         state = GameState(**base)
         history, amounts, hero_inv = parse_actions(text, len(self.picker.board), state.in_position)
         if history and history[-1][0] == state.street:
@@ -1214,8 +1278,9 @@ class TrainerTab(QWidget):
             base["to_call"] = due / bb
         if base["pot"] <= base["to_call"] + 2 * hero_inv / bb:
             raise ValueError("Включите ставки обоих игроков в банк")
-        return GameState(**base, history=history, history_amounts=[v / bb for v in amounts],
-                         hero_invested=hero_inv / bb)
+        parsed = GameState(**base, history=history, history_amounts=[v / bb for v in amounts],
+                           hero_invested=hero_inv / bb)
+        return self._snapshot_limits(parsed, bb)
 
     def choose_scenario(self):
         from PySide6.QtWidgets import QInputDialog
@@ -1234,7 +1299,8 @@ class TrainerTab(QWidget):
         if ok:self.set_state(scenarios.apply(s,rows[choices.index(label)]))
 
     def set_state(self, s: GameState) -> None:
-        self.set_contest(s.contest);self._raw_reading=None
+        self._imported_state = self._raw_reading = None
+        self.set_contest(s.contest.model_copy(deep=True) if s.contest else None)
         self.source_units.setCurrentIndex(0)
         self.blind.setValue(1)
         self.sections.buttons[0].click()
@@ -1255,8 +1321,8 @@ class TrainerTab(QWidget):
                                       for i,(st,_,k) in enumerate(s.history) if st==street and k in lookup))
             text=" | ".join(parts)
         self.actions_edit.setText(text)
-        self._imported_text=text.strip()
-        self._imported_state=s.model_copy(deep=True)
+        self._imported_signature = self._input_signature()
+        self._imported_state = s.model_copy(deep=True)
         self.reset_result()
 
     # ---------- скриншот ----------
@@ -1313,17 +1379,25 @@ class TrainerTab(QWidget):
         return reading
 
     def apply_reading(self, reading, pot: float | None) -> None:
-        self.set_contest(None);self._raw_reading=reading
-        if reading.stack is None:
-            known=[p.stack for p in reading.seats if p.hero and p.stack is not None]
-            if len(known)==1:reading.stack=known[0]
+        self._imported_state = None
+        self.set_contest(None)
+        self._raw_reading = reading
+        if reading.hero_pos:
+            self.hero_pos.setCurrentText(ScreenshotDialog.position(reading.hero_pos))
+        if reading.villain_pos:
+            self.vil_pos.setCurrentText(ScreenshotDialog.position(reading.villain_pos))
+        stack = reading.stack
+        if stack is None:
+            known = [p.stack for p in reading.seats if p.hero and p.stack is not None]
+            if len(known) == 1:
+                stack = known[0]
         self.picker.set_cards(reading.hero, reading.board)
         self.picker.target.set_index(int(len(reading.hero) == 2))
         self.sections.buttons[1 if reading.hero else 0].click()
         self.line.setCurrentIndex(0)
         if reading.unit or reading.field_evidence:self.source_units.setCurrentIndex(1 if reading.unit=="BB" else 0 if reading.unit else 2)
         self.to_call.setText("" if reading.to_call is None else f"{reading.to_call:g}")
-        self.stack.setText("" if reading.stack is None else f"{reading.stack:g}")
+        self.stack.setText("" if stack is None else f"{stack:g}")
         self.pot.setText(f"{pot:g}" if pot else "")
         active = [p for p in reading.seats if p.active and not p.hero]
         if len(active) > 1 or reading.tournament:
@@ -1376,7 +1450,9 @@ class TrainerTab(QWidget):
 
     def clear(self) -> None:
         self.actions_edit.clear()
-        self.description.clear();self.source_units.setCurrentIndex(0);self._raw_reading=None
+        self._imported_state = self._raw_reading = None
+        self.description.clear()
+        self.source_units.setCurrentIndex(0)
         self.set_contest(None)
         self.line.setCurrentIndex(0)
         self.pot.setValue(1.5 * self.blind.value())
@@ -1465,11 +1541,11 @@ class TrainerTab(QWidget):
         self.analysis = a
         note = ""
         if a.modeled:
-            note = f"<p>{len(a.opponents) + 1} в игре · {a.source}</p>"
+            note = f"<p>{len(a.opponents) + 1} в игре · {escape(a.source)}</p>"
         elif st.infer_line and st.board and not st.history and a.all_actions:
             note = f"<p>Позиции · {st.hero_pos} / {st.villain_pos} · префлоп оценён по банку</p>"
         elif self.line.currentIndex() == 0:
-            note = f"<p>Допущение · {LINE_LABELS[st.preflop_line]} ({st.hero_pos} / {st.villain_pos or '—'})</p>"
+            note = f"<p>Допущение · {LINE_LABELS.get(st.preflop_line, 'нестандартная линия')} ({st.hero_pos} / {st.villain_pos or '—'})</p>"
         if a.history_scenarios:
             ss=a.history_scenarios
             note+="<p>"+escape(ss["status"])+"</p>"
@@ -1504,7 +1580,7 @@ class TrainerTab(QWidget):
             status = "ICM" if a.unit != "BB" else "Модель EV"
         if preliminary and a.all_actions:
             status = "Уточняю EV…"
-        if a.converged is False:
+        if not preliminary and a.converged is False:
             status,style="Лимит итераций","warn"
         if self.overlay and self.overlay.review:
             self.overlay.show_advice(headline, a, status, style)
@@ -1867,7 +1943,10 @@ class Overlay(QWidget):
             row.addWidget(button)
         lay.addLayout(row)
         self.context_line=label("","caption",wrap=True);lay.addWidget(self.context_line)
-        self.alternatives=label("","caption",wrap=True);self.alternatives.hide()
+        self.alternatives = label("", "caption", wrap=True)
+        self.alternatives.hide()
+        for field in (self.headline, self.body, self.alternatives, self.context_line):
+            field.setTextFormat(Qt.TextFormat.PlainText)
         self.toggle_ev=QPushButton("Альтернативы и EV");self.toggle_ev.setCheckable(True)
         self.toggle_ev.toggled.connect(lambda on:(self.alternatives.setVisible(on),self._fit()))
         self.edit_source=QPushButton("Исправить ввод");self.edit_source.clicked.connect(self.editRequested)
@@ -1930,7 +2009,20 @@ class Overlay(QWidget):
         self.headline.setText(title)
         self.pill.show_status(status, kind)
         self.bar.set_values(a.equity, a.required)
-        self.alternatives.setText('\n'.join(f'{k} {amount:g}: {ev:+.3f} {a.unit}' for k,amount,_,ev in a.all_actions) or 'Нет сопоставимых EV в одном дереве.')
+        # Legacy journal entries have street totals but no incremental call amount.
+        values = a.action_values or [
+            dict(kind=kind, total=amount, ev=ev) for kind, amount, _, ev in a.all_actions
+        ]
+        lines = []
+        for row in sorted(values, key=lambda x: -x["ev"]):
+            kind = row["kind"]
+            move = ACTION_RU.get(kind, kind)
+            if kind in ("bet", "call") and row.get("paid_now") is not None:
+                move += f" {row['paid_now']:g} BB"
+            elif kind in ("bet", "raise", "allin") and row.get("total") is not None:
+                move += f" до {row['total']:g} BB"
+            lines.append(f"{move} · EV {row['ev']:+.3f} {a.unit}")
+        self.alternatives.setText("\n".join(lines) or "Нет сопоставимых EV в одном дереве.")
         details = [a.diagnostics] if a.diagnostics else []
         self.body.setText("\n\n".join(details + a.reasons[:2]))
         self._fit()
@@ -1995,7 +2087,10 @@ class SessionTab(QWidget):
         self.items: list = []
         self.hands: list = []
         from .hh import ReviewImport
-        self.archive=ReviewImport()
+        self.archive = ReviewImport()
+        self.worker = None
+        self.import_buttons = []
+        self.analyzed_settings = None
         self.loaded = False
         root = page(self)
         head, self.summary = page_header("Разбор сессии", "Загрузите hand history PokerStars — файл или текст из буфера")
@@ -2005,7 +2100,21 @@ class SessionTab(QWidget):
             b.setObjectName(name)
             b.clicked.connect(fn)
             head.addWidget(b, 0, Qt.AlignmentFlag.AlignBottom)
+            self.import_buttons.append(b)
         root.addLayout(head)
+        actions = QHBoxLayout()
+        self.import_status = label("", "caption", wrap=True)
+        self.import_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.import_status.hide()
+        actions.addWidget(self.import_status, 1)
+        self.cancel_button = QPushButton("Отменить разбор")
+        self.cancel_button.clicked.connect(self.cancel_import)
+        self.recalculate = QPushButton("Пересчитать")
+        self.recalculate.clicked.connect(lambda: self.load_text(""))
+        for button in (self.cancel_button, self.recalculate):
+            button.hide()
+            actions.addWidget(button)
+        root.addLayout(actions)
         body = QHBoxLayout()
         body.setSpacing(16)
         root.addLayout(body, 1)
@@ -2053,25 +2162,87 @@ class SessionTab(QWidget):
         self.list.currentRowChanged.connect(self.show_item)
         self.only_errors.toggled.connect(self.fill)
         theme.changed.connect(self.fill)
+        self._import_controls()
 
     def open_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Hand history", "", "Текст (*.txt);;Все файлы (*)")
         if path:
-            self.load_text(Path(path).read_text(encoding="utf-8", errors="replace"))
+            self.load_text(Path(path))
 
     def paste(self) -> None:
         self.load_text(QApplication.clipboard().text())
 
     def load_sample(self) -> None:
-        self.load_text(self.SAMPLE.read_text(encoding="utf-8"))
+        self.load_text(self.SAMPLE)
 
-    def load_text(self, text: str) -> None:
-        self.hands = self.archive.add(text,self.calculation)
+    def set_calculation(self, settings):
+        if self.calculation != settings:
+            self.calculation = settings
+            if self.worker:
+                self.cancel_import()
+            elif self.hands:
+                self._import_controls()
+
+    def _import_controls(self, message=""):
+        busy = self.worker is not None
+        stale = bool(self.hands) and self.calculation != self.analyzed_settings
+        for button in self.import_buttons:
+            button.setEnabled(not busy)
+        self.import_buttons[0].setEnabled(bool(self.hands) and not busy and not stale)
+        self.cancel_button.setVisible(busy)
+        self.cancel_button.setEnabled(busy and not self.worker.request.stopped)
+        self.recalculate.setVisible(stale and not busy)
+        if stale and not busy:
+            message = (message + " Показан предыдущий расчёт. Настройки изменились.").strip()
+        self.import_status.setText(message)
+        self.import_status.setVisible(bool(message))
+
+    def cancel_import(self):
+        if self.worker:
+            self.worker.cancel()
+            self._import_controls("Отменяю разбор…")
+
+    def load_text(self, text: str | Path) -> None:
+        if self.worker:
+            return
+        archive, settings = self.archive, self.calculation
+
+        def compute():
+            raw = text.read_text(encoding="utf-8-sig", errors="replace") if isinstance(text, Path) else text
+            return archive.updated(raw, settings, progress=job.preview.emit)
+
+        job = self.worker = _Job(compute, self)
+        job.preview.connect(self._progress)
+        job.finished.connect(self._import_finished)
+        self._import_controls("Проверяю историю раздач…")
+        job.start()
+
+    def _progress(self, count):
+        if self.worker and not self.worker.request.stopped:
+            self.import_status.setText(f"Разбираю раздачу {count[0]} из {count[1]}…")
+
+    def _import_finished(self):
+        job, self.worker = self.worker, None
+        job.fn = None
+        job.deleteLater()
+        if job.request.stopped:
+            self._import_controls("Разбор отменён. История сохранена без изменений.")
+            return
+        if isinstance(job.result, str):
+            self._import_controls("Не удалось разобрать историю. " + job.result)
+            return
+        self.archive = job.result
+        self.hands = self.archive.hands
+        self.analyzed_settings = self.calculation
         self.loaded = True
         self.fill()
-        notice='; '.join(f'№{i or "?"}: {why}' for i,why in self.archive.issues)
-        if self.archive.duplicates:notice+=f' · уже импортировано: {self.archive.duplicates}'
-        if notice:self.summary.setText(self.summary.text()+'\n'+notice)
+        issues = self.archive.issues
+        notices = [f"№{i or '?'} · {why}" for i, why in issues[:3]]
+        if len(issues) > 3:
+            notices.append(f"Ещё замечаний — {len(issues) - 3}")
+        if self.archive.duplicates:
+            notices.append(f"Уже импортировано — {self.archive.duplicates}")
+        self._import_controls("\n".join(notices))
 
     def exercises(self):
         from .training_review import imported
@@ -2087,6 +2258,12 @@ class SessionTab(QWidget):
         keep = self.list.currentRow()
         self.list.clear()
         self.items = []
+        self.hero_row.set_cards([])
+        self.board_row.set_cards([])
+        self.result.clear()
+        self.coach.pill.show_status("")
+        self.coach.show_analysis(None)
+        self.matrix.set_data({}, None)
         if not self.hands:
             if self.loaded:
                 self.summary.setText("Раздач не найдено. Нужен текст hand history PokerStars (Hold'em No Limit).")
@@ -2304,7 +2481,8 @@ class MainWindow(QMainWindow):
         )
         self.rake_button.setToolTip(settings.rake_label + " · настройки солвера и покер-рума")
         self.trainer.calculation = self.live_session.calculation = settings
-        self.game_tab.game.calculation = self.session.calculation = settings
+        self.game_tab.game.calculation = settings
+        self.session.set_calculation(settings)
         if initial:
             return
         self.preferences.setValue("settings", settings.model_dump_json())
@@ -2314,8 +2492,6 @@ class MainWindow(QMainWindow):
             self.game_tab._hint = None
             self.game_tab.coach.show_analysis(None)
         self.game_tab.refresh()
-        if self.session.loaded:
-            self.session.summary.setText("Настройки изменились. Для пересчёта загрузите историю заново.")
 
     def edit_rake(self):
         dialog = QDialog(self)
