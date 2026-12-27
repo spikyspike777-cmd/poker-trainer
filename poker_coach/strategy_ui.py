@@ -16,6 +16,11 @@ def name(k):
     return ACTION_RU.get(k,k)
 
 
+def style_table(table):
+    p=current()
+    table.setStyleSheet(f"QTableWidget {{background:{p.panel}; color:{p.text}; gridline-color:{p.separator}; selection-background-color:{p.selection}; selection-color:{p.text};}} QHeaderView::section,QTableCornerButton::section {{background:{p.field};color:{p.text};padding:3px;border:1px solid {p.separator};}}")
+
+
 class SelectableBar(MixBar):
     picked=Signal(int)
 
@@ -60,7 +65,7 @@ class CompareActions(QWidget):
             return w
         if r.state:
             s=r.prompt()
-            label(f"{' '.join(s['hero'])}  ·  {' '.join(s['board']) or 'без борда'}  ·  {s['position']}  ·  {s['street']}\nБанк {fmt(s['pot'])} BB · стек {fmt(s['stack'])} BB · колл {fmt(s['to_call'])} BB")
+            label(f"{' '.join(s['hero'])}  ·  {' '.join(s['board']) or 'без борда'}  ·  {s['position']}  ·  {STREET_RU.get(s['street'],s['street'])}\nБанк {fmt(s['pot'])} BB · стек {fmt(s['stack'])} BB · колл {fmt(s['to_call'])} BB")
             toggle=QPushButton('История до хода')
             toggle.setCheckable(True);v.addWidget(toggle)
             history=label(' / '.join(filter(None,[s['preflop'],*[' '.join(map(str,h)) + (f' до {fmt(s["amounts"][i])}' if i<len(s['amounts']) and s['amounts'][i] is not None else '') for i,h in enumerate(s['history'])]])) or 'Нет записи')
@@ -87,6 +92,7 @@ class CompareActions(QWidget):
         if freq:self.bar.set_mix([(x.kind,x.total,x.frequency,x.ev) for x in self.rows])
         v.addWidget(self.bar)
         table=self.table=QTableWidget(len(self.rows),6)
+        style_table(table)
         table.setHorizontalHeaderLabels(['Действие','Добавить, BB','Итог, BB','EV','От лучшего','Метки'])
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -112,7 +118,9 @@ class CompareActions(QWidget):
             x=self.rows[i]
             self.bar.choose(i)
             diff='; EV исходного хода не измерено' if self.original is None else f'; разница с исходным {fmt(x.ev-self.original.ev)} {self.unit}'
-            self.detail.setText(f'{name(x.kind)} до {fmt(x.total)} BB · отставание от лучшего {fmt(peak-x.ev)} {self.unit}'+diff)
+            amount=(f' до {fmt(x.total)} BB' if x.kind not in ('fold','check') else '')
+            cost=f' · добавить {fmt(x.added)} BB' if x.added is not None else ''
+            self.detail.setText(f'{name(x.kind)}{amount}{cost} · отставание от лучшего {fmt(peak-x.ev)} {self.unit}'+diff)
         table.currentCellChanged.connect(picked);self.bar.picked.connect(table.selectRow)
         table.selectRow(0)
 
@@ -152,6 +160,7 @@ class LossMap(QWidget):
         self.legend=QLabel();self.legend.setWordWrap(True);line.addWidget(self.legend,1)
         self.legend.setToolTip(f'Повтор: ≥{MIN_RATED_HANDS} разных оценённых раздач и одно действие с потерей > {ERROR:g} в ≥{MIN_ERROR_HANDS} раздачах. Это критерий показа, а не статистическая значимость.')
         self.table=QTableWidget()
+        style_table(self.table)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setMinimumHeight(98);self.table.setMaximumHeight(165)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -162,6 +171,8 @@ class LossMap(QWidget):
         bar=QHBoxLayout();v.addLayout(bar);bar.addWidget(self.choices,1)
         self.open=QPushButton('Разобрать');bar.addWidget(self.open)
         self.open.clicked.connect(self.pick_choice)
+        self.summary=QLabel();self.summary.setTextFormat(Qt.TextFormat.PlainText);self.summary.setWordWrap(True)
+        v.addWidget(self.summary)
         self.path=[]
         self.unit.currentIndexChanged.connect(self.reset_path)
 
@@ -213,6 +224,9 @@ class LossMap(QWidget):
                 self.table.setItem(i,j,item)
         visible=source
         for level,title,keys in self.path:visible=[r for r in visible if r.key in keys]
+        self.comparison_rows=visible
+        if self.path and self.path[-1][0]=="action":
+            self.comparison_rows=[r for r in source if all(r.key in keys for level,title,keys in self.path[:-1])]
         self.choices.clear()
         if not self.path:
             found=[p for p in leaks(visible,average,restricted) if p.cell.total is not None and p.cell.total>ERROR][:3]
@@ -233,6 +247,10 @@ class LossMap(QWidget):
             # Directly selecting a recommendation is a single navigation level.
             self.choices.addItem(text,('group',title,[r.key for r in pattern.cell.rows]))
             self.choices.setItemData(self.choices.count()-1,text,Qt.ItemDataRole.ToolTipRole)
+        if not self.path:
+            self.summary.setText('Для разбора: '+('   |   '.join(f'{p.key[0]} · {STREET_RU.get(p.key[1],p.key[1])} · {p.key[2]}: {fmt(p.cell.value(average))} {unit}' for p in found) or 'нет сопоставимых потерь'))
+        else:
+            self.summary.setText(self.choices.currentText() or 'В списке ниже только решения этого отбора.')
         self.choices.setToolTip(self.choices.currentText() or 'Нет групп с измеренными потерями')
         self.open.setEnabled(self.choices.count()>0)
         return visible
@@ -260,6 +278,7 @@ class StrategyDialog(QDialog):
             bar=SelectableBar();line.addWidget(bar,1)
             bar.picked.connect(self.pick);self.bars.append(bar)
         self.table=QTableWidget(0,4)
+        style_table(self.table)
         self.table.setHorizontalHeaderLabels(['Семейство','Мои действия','Стратегия','Разница, п.п.'])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

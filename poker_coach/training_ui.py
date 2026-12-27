@@ -620,7 +620,8 @@ class Report(QDialog):
             self.practice()
 
     def compare_strategy(self):
-        StrategyDialog(self, self.visible, self.mode.currentIndex()!=0).exec()
+        rows=self.map.comparison_rows if self.map_mode.currentIndex() else self.visible
+        StrategyDialog(self, rows, self.mode.currentIndex()!=0).exec()
 
     def practice(self):
         r = self.selected()

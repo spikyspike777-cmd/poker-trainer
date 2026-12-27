@@ -85,6 +85,40 @@ def main(mode):
             inspect(None,Analysis('call',villain=VillainRange([('As','Ks')],'Демо',1),
                                   hand_ev={'AsKs':(1.,2.),'AhKh':(3.,-1.),'AcAd':(4.,1.)},
                                   all_actions=list(known),source='Демонстрационные оценки'))
+        # Distinct known frequencies and EV leaders; explicit synthetic provenance.
+        from poker_coach.strategy_ui import CompareActions, StrategyDialog
+        from PySide6.QtWidgets import QVBoxLayout
+        demo=[]
+        for i in range(12):
+            f=(.2,.4,.6,.8)[i%4]
+            actual='call' if i<3 else 'raise'
+            loss=(.7,.3,.2)[i] if i<3 else 0
+            alts=(('fold',5.5,.1,0.),('call',16.5,f,1.-loss),('raise',30,1.-f-.1,1.))
+            demo.append(replace(original,hand_id=f'Карта {i+1}',kind=actual,
+                                total=16.5 if actual=='call' else 30.,measured=loss if i<10 else None,
+                                alternatives=alts if i<10 else (),frequency_scope='exact' if i<9 else 'unknown',
+                                valuation_source='Демонстрационный расчёт',origin='текущее решение'))
+        demo.append(rows[-1])
+        strategy=Report(None,demo,later=later)
+        strategy.map_mode.setCurrentIndex(1)
+        snap(strategy,'strategy-map')
+        def cell(position):
+            m=strategy.map
+            m.pick_cell(m.pos.index(position),m.streets.index('flop'))
+        cell('BTN');snap(strategy,'strategy-small')
+        cell(original.filters()[0]);strategy.map.pick_choice()
+        snap(strategy,'strategy-pattern')
+        group=StrategyDialog(strategy,strategy.visible)
+        snap(group,'strategy-cohort');group.close()
+        comparison=replace(demo[0],alternatives=(('fold',5.5,.1,0.),('call',16.5,.3,1.),('raise',30.,.6,.5)),measured=0)
+        for tag,item in [('strategy-decision',comparison),('strategy-without-frequencies',replace(comparison,frequency_scope='unknown'))]:
+            cmp=QDialog();cmp.setWindowTitle('Сравнить действия')
+            body=QVBoxLayout(cmp);widget=CompareActions(item);body.addWidget(widget)
+            widget.table.selectRow(2);cmp.resize(740,480)
+            snap(cmp,tag);cmp.close()
+        blind=Exercise(strategy,[comparison],later);snap(blind,'strategy-before')
+        blind.action_buttons['raise'].click();blind.amount.setValue(30);blind.answer()
+        snap(blind,'strategy-after');blind.close();strategy.close()
         exercise.close()
         report.close()
 
