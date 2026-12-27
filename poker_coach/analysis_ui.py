@@ -39,14 +39,18 @@ def inspect(parent, a, initial_key=None):
     row.setSpacing(16)
     layout.addLayout(row)
     data = a.opponents or ([("Соперник", a.villain)] if a.villain else [])
-    if data:
+    if data or a.hand_ev:
         left, col = panel()
         row.addWidget(left)
         who = QComboBox()
-        who.addItems([name for name, _ in data])
-        if a.hand_ev:
-            who.addItem("Мой диапазон · EV в BB")
+        who.addItems([name for name, _ in data] + ['Мой диапазон · EV в BB'])
         col.addWidget(who)
+        subset = QComboBox()
+        subset.addItems(['Все', 'Пары', 'Одномастные', 'Разномастные'])
+        col.addWidget(subset)
+        legend = label('', 'caption', wrap=True)
+        legend.setFixedWidth(364)
+        col.addWidget(legend)
         matrix = RangeMatrix(28)
         col.addWidget(matrix)
         note = label("", "caption", wrap=True)
@@ -55,50 +59,52 @@ def inspect(parent, a, initial_key=None):
         col.addWidget(note)
         details = {}
 
-        def select(index):
-            if index == len(data):
-                groups = defaultdict(list)
-                for hand, (mass, ev) in a.hand_ev.items():
-                    if mass<=0:continue  # техническая проверочная рука не входит в диапазон
-                    key = charts.hand_key([hand[:2], hand[2:]])
-                    groups[key].append((hand, mass, ev))
-                values = {
-                    k: sum(w * v for _, w, v in entries) / sum(w for _, w, _ in entries)
-                    for k, entries in groups.items()
-                }
-                matrix.set_ev(values, a.hero_key)
-                details.clear()
-                for key, entries in groups.items():
-                    details[key] = f"{key} · среднее EV {values[key]:+.2f} BB\n" + "   ".join(
-                        f"{h} {ev:+.2f}" for h, _, ev in entries
-                    )
-                note.setText(
-                    f"EV стратегии: {a.ev_origin}. Зелёный — плюс, красный — минус. Выберите руку для разбивки по мастям."
-                )
-                return
-            vr = data[index][1]
-            matrix.set_data(ranges.matrix(vr), None)
-            weights = vr.weights if vr.weights is not None else [1.0] * len(vr.combos)
-            total = sum(weights) or 1.0
-            parts = defaultdict(list)
-            for hand, w in zip(vr.combos, weights):
-                key = charts.hand_key(list(map(str, hand)))
-                parts[key].append(("".join(map(str, hand)), w / total))
+        def refresh(*_):
+            index = who.currentIndex()
+            hero = index == len(data)
             details.clear()
-            for key, items in parts.items():
-                details[key] = (
-                    f"{key} · {len(items)} комбинаций · {sum(w for _, w in items):.2%} диапазона\n"
-                    + "   ".join(f"{h} {w:.2%}" for h, w in items)
-                )
-            note.setText(
-                f"{len(vr.combos)} комбинаций. Цвет показывает относительный вес. Выберите ячейку, чтобы увидеть долю и масти."
-            )
+            key_class = subset.currentIndex()
+            def visible(k):
+                return (not key_class or (len(k) == 2, k.endswith('s'), k.endswith('o'))[key_class-1])
+            entries = []
+            if hero:
+                entries = [(h, w, ev) for h, (w, ev) in a.hand_ev.items() if w > 0]
+            else:
+                vr = data[index][1]
+                ws = vr.weights if vr.weights is not None else [1.] * len(vr.combos)
+                entries = [(''.join(map(str, h)), w, None) for h, w in zip(vr.combos, ws) if w > 0]
+            full = sum(w for _, w, _ in entries)
+            groups = defaultdict(list)
+            for h, w, ev in entries:
+                key = charts.hand_key([h[:2], h[2:]])
+                if visible(key):
+                    groups[key].append((h, w, ev))
+            mass = sum(w for items in groups.values() for _, w, _ in items)
+            n = sum(map(len, groups.values()))
+            if hero:
+                means = {k: sum(w * ev for _,w,ev in xs)/sum(w for _,w,_ in xs) for k,xs in groups.items()}
+                matrix.set_ev(means, a.hero_key if a.hero_key in means else None)
+                for k, xs in groups.items():
+                    details[k] = f'{k} · среднее EV {means[k]:+.2f} BB\n' + '   '.join(f'{h} {ev:+.2f}' for h,w,ev in xs)
+                explanation = 'Среднее EV по весам: зелёный — плюс, красный — минус. Частоты справа относятся только к реальной руке.'
+            else:
+                matrix.set_data({k:w for k,w in ranges.matrix(vr).items() if k in groups}, None)
+                for k, xs in groups.items():
+                    details[k] = (f'{k} · {len(xs)} комбинаций · {sum(w for _,w,_ in xs)/full:.2%} диапазона\n'
+                                  + '   '.join(f'{h} {w/full:.2%}' for h,w,_ in xs))
+                explanation = 'Цвет показывает относительную интенсивность, не вероятность действия.'
+            legend.setText(f'{subset.currentText()}: {n} комбинаций с весом > 0 · ' +
+                           (f'{mass/full:.2%} полного веса. ' if full else 'полного веса нет. ') + explanation)
+            note.setText('Выберите ячейку для разбивки по мастям.' if groups else 'В этой группе нет данных с положительным весом.')
 
-        who.currentIndexChanged.connect(select)
-        matrix.selected.connect(lambda k: note.setText(details.get(k, f"{k} · нет в диапазоне")))
-        select(0)
+        who.currentIndexChanged.connect(refresh)
+        subset.currentIndexChanged.connect(refresh)
+        matrix.selected.connect(lambda k: note.setText(details.get(k, f"{k} · нет в выбранном диапазоне")))
+        refresh()
         if initial_key:
             matrix.selected.emit(initial_key)
+    else:
+        row.addWidget(label('Нет данных диапазона соперника и героя.', 'caption'))
     right, col = panel("Ожидание действий")
     right.setMinimumWidth(390)
     scroll=QScrollArea();scroll.setWidgetResizable(True);scroll.setMinimumWidth(420)

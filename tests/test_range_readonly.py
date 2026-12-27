@@ -34,3 +34,20 @@ def test_range_switch_is_readonly(monkeypatch, payout, initial):
     monkeypatch.setattr(QDialog, 'exec', interact)
     inspect(None, analysis, initial)
 
+
+
+def test_hero_only_weighted_subset(monkeypatch):
+    analysis = Analysis('check', hand_ev={'AsKs': (1., 2.), 'AhKh': (3., -1.),
+                                         'AcAd': (4., 1.), 'AdJc': (0., 10.)})
+    def interact(dialog):
+        who, subset = dialog.findChildren(QComboBox)
+        assert who.count() == 1
+        subset.setCurrentIndex(2)
+        dialog.findChild(RangeMatrix).selected.emit('AKs')
+        texts = ' '.join(x.text() for x in dialog.findChildren(QLabel))
+        assert '50.00%' in texts and '-0.25 BB' in texts
+        subset.setCurrentIndex(3)
+        texts = ' '.join(x.text() for x in dialog.findChildren(QLabel))
+        assert 'положительным весом' in texts and '-0.25 BB' not in texts
+    monkeypatch.setattr(QDialog, 'exec', interact)
+    inspect(None, analysis)
