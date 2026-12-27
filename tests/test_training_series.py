@@ -52,3 +52,11 @@ def test_series_contract(monkeypatch, tmp_path):
     assert [r.packed() for r in rows] == snapshot
     series = Series(cards)
     assert series.answer('raise',30.00001).loss is None
+
+    # Two distinct sizes must not look identical in the revealed comparison.
+    manual = Exercise(None, cards[0], later)
+    manual.action_buttons['raise'].click()
+    manual.amount.setValue(30.000001)
+    manual.answer()
+    assert '30,000001 BB' in manual.feedback.text()
+    assert 'EV выбранного хода не измерено' in manual.feedback.text()

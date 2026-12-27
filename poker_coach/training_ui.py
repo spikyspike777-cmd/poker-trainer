@@ -27,6 +27,11 @@ class Later:
         else:rows[r.key]=r
         self.s.setValue('v1',json.dumps([x.packed() for x in list(rows.values())[-250:]],ensure_ascii=False));self.s.sync()
 
+def bb(value):
+    """Match the precision of the manual target field; never alias nearby sizes."""
+    return f'{value:.8f}'.rstrip('0').rstrip('.').replace('.', ',')
+
+
 class BlindCover(QWidget):
     def __init__(self, target):
         super().__init__(target)
@@ -112,16 +117,16 @@ class Exercise(QDialog):
         self.amount.setPrefix('до ')
         self.amount.setSuffix(' BB')
         self.delta = QLabel()
-        self.amount.valueChanged.connect(lambda val: self.delta.setText(f'добавить {val-b.paid:g} BB'))
+        self.amount.valueChanged.connect(lambda val: self.delta.setText(f'добавить {bb(val-b.paid)} BB'))
         sizes.addWidget(self.amount)
         sizes.addWidget(self.delta)
-        self.delta.setText(f'добавить {self.amount.value()-b.paid:g} BB')
+        self.delta.setText(f'добавить {bb(self.amount.value()-b.paid)} BB')
         targets = sorted({t for k,t,ev in rated_actions(r) if k in ('bet','raise')})
         # Wrapping grid avoids an arbitrarily wide dialog for a many-size tree.
         grid = QGridLayout()
         quick.addLayout(grid)
         for i, t in enumerate(targets):
-            w = QPushButton(f'до {t:g} BB')
+            w = QPushButton(f'до {bb(t)} BB')
             w.clicked.connect(lambda _, val=t: self.amount.setValue(val))
             grid.addWidget(w, i//5, i%5)
         self.choose(self.kind)
@@ -158,7 +163,7 @@ class Exercise(QDialog):
             return
         if self.on_attempt: self.on_attempt(a)
         def move(kind, to):
-            return ACTION_RU.get(kind, kind) + (f' до {to:g} BB' if to is not None and kind in ('bet','raise','allin') else '')
+            return ACTION_RU.get(kind, kind) + (f' до {bb(to)} BB' if to is not None and kind in ('bet','raise','allin') else '')
         r = self.r
         xs = rated_actions(r)
         best = max(xs, key=lambda x:x[2]) if xs else None
