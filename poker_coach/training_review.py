@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from collections import Counter,defaultdict
 import json
+from math import isfinite
 from .state import GameState
 from . import session_profile
 from .betting import from_state
@@ -20,17 +21,31 @@ class Decision:
     measured:float|None=None
     reason:str=''
     locator:tuple=()
+    def __post_init__(self):
+        # Corrupt saves must not poison an entire group's statistics.
+        if self.measured is not None and not (
+            type(self.measured) in (float, int) and isfinite(self.measured) and self.measured >= 0
+        ):
+            self.measured = None
+            self.reason = self.reason or 'некорректная оценка EV'
+
     @property
     def key(self):return f'{self.source}:{self.hand_id}:{self.step}'
     def filters(self):
         s=self.state
         if s is None:return ('?',self.street,'?','?','?')
-        depth=s.stack+(s.hero_invested or 0)
-        return (s.hero_pos,self.street,'≤20' if depth<=20 else '21–60' if depth<=60 else '>60','≤10' if s.pot<=10 else '10–40' if s.pot<=40 else '>40','несколько соперников' if s.extra_villains else 'ответ на ставку' if s.to_call else 'без ставки')
+        bounds = from_state(s)
+        depth = bounds.stack + bounds.paid
+        return (s.hero_pos, self.street,
+                '≤20' if depth <= 20 else '20–60' if depth <= 60 else '>60',
+                '≤10' if s.pot <= 10 else '10–40' if s.pot <= 40 else '>40',
+                'несколько соперников' if s.extra_villains else
+                'ответ на ставку' if bounds.due else 'без ставки')
     def prompt(self):
         if self.state is None:raise ValueError('Нет проверенного состояния перед ходом.')
         s=self.state
-        return dict(hand=self.hand_id,step=self.step+1,street=self.street,position=s.hero_pos,hero=list(s.hero_cards),board=list(s.board),pot=s.pot,stack=s.stack,to_call=from_state(s).due,history=list(s.history),amounts=list(s.history_amounts),preflop=s.preflop_actions)
+        b = from_state(s)
+        return dict(hand=self.hand_id,step=self.step+1,street=self.street,position=s.hero_pos,hero=list(s.hero_cards),board=list(s.board),pot=s.pot,stack=b.stack,to_call=b.due,history=list(s.history),amounts=list(s.history_amounts),preflop=s.preflop_actions)
     def grade(self,kind,to=None):
         b=from_state(self.state)
         if kind in ('bet','raise'):
@@ -82,7 +97,9 @@ def select(rows,filters=(),repeated=False):
     ]
     if not repeated:
         return visible
-    def family(r):return (r.filters()[0],r.street,r.kind,r.filters()[-1],r.unit)
+    def family(r):
+        position, street, _, _, situation = r.filters()
+        return position, street, r.kind, situation, aggregate_unit(r)
     errors = [r for r in visible if r.measured is not None and r.measured > 1e-6]
     counts = Counter(family(r) for r in errors)
     return [r for r in errors if counts[family(r)] >= 2]
@@ -96,7 +113,8 @@ def summary(rows):
 # Saved reports have no currency or common payout-scale identifier. Never
 # invent comparability from identical payout numbers in different tournaments.
 def aggregate_unit(r):
-    if r.unit == 'BB' and r.state and r.state.contest and r.state.contest.tournament:
+    table = (r.state.contest or r.state.preflop_table) if r.state else None
+    if r.unit == 'BB' and table and table.tournament:
         return 'турнирные BB'
     return r.unit or 'единица неизвестна'
 
@@ -109,6 +127,9 @@ class LossGroup:
     rated: int
     loss: float | None
     average: float | None
+
+    def metric(self, by_average):
+        return self.average if by_average else self.loss
 
 
 def loss_groups(rows, dimension=None, by_average=False):
@@ -125,7 +146,7 @@ def loss_groups(rows, dimension=None, by_average=False):
                                 total / len(values) if total is not None else None))
     # A prize value and chip loss are not commensurate, even for sorting.
     def order(g):
-        v = g.average if by_average else g.loss
+        v = g.metric(by_average)
         return g.unit, v is None, -(v or 0.), g.name
     return sorted(result, key=order)
 

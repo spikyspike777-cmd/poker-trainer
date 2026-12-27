@@ -10,30 +10,56 @@ from .training_review import select, aggregate_unit
 ERROR = 1e-6
 
 
-def legal_kinds(r):
-    b = from_state(r.state)
+def _kinds(b):
     return (['fold', 'call'] if b.due else ['check']) + (
         ['raise' if b.high else 'bet'] if b.can_raise else [])
 
 
+def legal_kinds(r):
+    return _kinds(from_state(r.state))
+
+
 def rated_actions(r):
-    """Only finite, legal alternatives; all-in labels resolve through betting bounds."""
+    """Return one price per legal action. Discard conflicting copies."""
     if r.state is None:
         return []
     b = from_state(r.state)
-    kinds = legal_kinds(r)
-    result = []
-    for kind, to, _, ev in r.alternatives:
-        if not isinstance(ev, (float, int)) or not isfinite(ev):
+    kinds = _kinds(b)
+    prices = {}
+    targets = {}
+    for entry in r.alternatives or ():
+        if not isinstance(entry, (tuple, list)) or len(entry) != 4:
+            continue
+        kind, to, _, ev = entry
+        if type(ev) not in (float, int) or not isfinite(ev):
+            continue
+        original = to
+        if kind in ('fold', 'check'):
+            # These moves never add chips, even in old saves that used 0
+            # instead of the total already invested on this street.
+            to = b.paid
+        elif type(to) not in (float, int) or not isfinite(to):
             continue
         if kind == 'allin' and abs(to - b.maximum) <= 1e-8:
-            kind = ('raise' if b.high else 'bet') if b.can_raise else 'call'
+            if b.can_raise:
+                kind = 'raise' if b.high else 'bet'
+            elif b.due and abs(to - (b.paid + b.due)) <= 1e-8:
+                kind = 'call'
         if kind not in kinds or kind in ('bet', 'raise') and not b.legal(to):
             continue
-        if kind == 'call' and abs(to - b.paid - b.due) > 1e-8:
-            continue
-        result.append((kind, to, ev))
-    return result
+        if kind == 'call':
+            if abs(to - (b.paid + b.due)) > 1e-8:
+                continue
+            to = b.paid + b.due
+        key = kind, to
+        # Keep valid original totals for existing saved exercise fingerprints.
+        targets.setdefault(key, original if kind in ('fold', 'check') and
+                           type(original) in (float, int) and isfinite(original) else to)
+        if key in prices and prices[key] != ev:
+            prices[key] = None
+        else:
+            prices[key] = ev
+    return [(key[0], targets[key], ev) for key, ev in prices.items() if ev is not None]
 
 
 def build_queue(rows, limit=10, errors=False, seed=None):
@@ -45,7 +71,7 @@ def build_queue(rows, limit=10, errors=False, seed=None):
         hand = (r.source, r.hand_id)
         if r.state is None:
             reasons['нет состояния до хода'] += 1
-        elif len({(k, to) for k,to,ev in rated_actions(r)}) < 2:
+        elif len(rated_actions(r)) < 2:
             reasons['нет двух оценённых легальных альтернатив'] += 1
         elif errors and (r.measured is None or r.measured <= ERROR):
             reasons['нет измеренной ошибки'] += 1

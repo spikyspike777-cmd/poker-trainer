@@ -21,10 +21,10 @@ jobs:
       RAYON_NUM_THREADS: "2"
       OPENBLAS_NUM_THREADS: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -38,8 +38,13 @@ jobs:
           python -m pytest -q --disable-warnings tests/test_training*.py tests/test_range_readonly.py tests/test_drills15.py tests/test_loss_groups.py
       - name: Снимки виджетов Qt
         run: |
-          for theme in light dark; do
-            python tools/capture_training_demo.py "$theme"
+          for width in 1280 1920; do
+            height=$((width * 9 / 16))
+            echo "{\"screens\":[{\"width\":$width,\"height\":$height,\"logicalDpi\":96}]}" > "$RUNNER_TEMP/screen.json"
+            export QT_QPA_PLATFORM="offscreen:configfile=$RUNNER_TEMP/screen.json"
+            for theme in light dark; do
+              python tools/capture_training_demo.py "$theme"
+            done
           done
       - uses: actions/upload-artifact@v4
         with:
