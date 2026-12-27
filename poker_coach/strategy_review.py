@@ -88,3 +88,75 @@ def answer_key(r, attempt):
     b=from_state(r.state) if r.state else None
     to = b.paid+b.due if b and attempt.kind=='call' else attempt.to
     return normalize(attempt.kind,to,b)
+
+from collections import Counter, defaultdict
+
+MIN_RATED_HANDS = 10
+MIN_ERROR_HANDS = 3
+ADDITIVE_UNITS = {'BB','турнирные BB'}
+
+
+@dataclass(frozen=True)
+class LossCell:
+    rows: tuple
+    rated: int
+    total: float | None
+    average: float | None
+
+    def value(self, average=False):
+        return self.average if average else self.total
+
+
+def loss_cell(rows):
+    rows = tuple(select(rows))
+    values = [r.measured for r in rows if r.measured is not None]
+    units = {aggregate_unit(r) for r in rows}
+    total = sum(values) if values and len(units)==1 and units <= ADDITIVE_UNITS else None
+    return LossCell(rows,len(values),total,total/len(values) if total is not None else None)
+
+
+def cells(rows):
+    buckets=defaultdict(list)
+    for r in select(rows):
+        p,st,_,_,_=r.filters()
+        buckets[aggregate_unit(r),p,st].append(r)
+    return {k:loss_cell(v) for k,v in buckets.items()}
+
+
+def actual_family(r):
+    key=played(r) if r.state else None
+    return key[0] if key else r.kind
+
+
+@dataclass(frozen=True)
+class Leak:
+    key: tuple
+    cell: LossCell
+    actions: tuple
+    rated_hands: int
+    repeat: tuple
+
+
+def leaks(rows,average=False,restricted=False):
+    """Use all active decisions. Count distinct real hands, not recurrent frames."""
+    buckets=defaultdict(list)
+    for r in select(rows):
+        p,st,_,_,sit=r.filters()
+        buckets[p,st,sit,aggregate_unit(r)].append(r)
+    patterns=[]
+    for key,items in buckets.items():
+        group=loss_cell(items)
+        rated=len({(r.source,r.hand_id) for r in items if r.measured is not None})
+        by=defaultdict(list)
+        for r in items:
+            by[actual_family(r)].append(r)
+        parts=[];repeat=[]
+        for kind,rs in by.items():
+            hands={(r.source,r.hand_id) for r in rs if r.measured is not None and r.measured>ERROR}
+            piece=loss_cell(rs)
+            parts.append((kind,piece,len(hands)))
+            if not restricted and rated>=MIN_RATED_HANDS and len(hands)>=MIN_ERROR_HANDS and group.total is not None:
+                repeat.append(kind)
+        parts.sort(key=lambda t:(t[1].total is None,-(t[1].total or 0),t[0]))
+        patterns.append(Leak(key,group,tuple(parts),rated,tuple(repeat)))
+    return sorted(patterns,key=lambda t:(t.cell.value(average) is None,-(t.cell.value(average) or 0),t.key))

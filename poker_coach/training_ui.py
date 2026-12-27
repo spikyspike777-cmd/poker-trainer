@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from .strategy_ui import show_compare
+from .strategy_ui import show_compare, LossMap
 from .betting import from_state
 from .coach import ACTION_RU
 from .engine import STREET_RU
@@ -417,6 +417,9 @@ class Report(QDialog):
         v.addWidget(stats)
         line = QHBoxLayout()
         v.addLayout(line)
+        self.map_mode=QComboBox()
+        self.map_mode.addItems(['Группы','Карта потерь'])
+        line.addWidget(self.map_mode)
         self.coverage = button(line, '', self.show_reasons)
         line.addWidget(QLabel('Группировать:'))
         self.dimension = QComboBox()
@@ -442,11 +445,14 @@ class Report(QDialog):
         self.groups.cellClicked.connect(self.pick)
         self.groups.cellActivated.connect(self.pick)
         v.addWidget(self.groups)
+        self.map=LossMap();v.addWidget(self.map)
+        self.map.changed.connect(self.fill)
+        self.map_mode.currentIndexChanged.connect(self.change_filters)
         l = QHBoxLayout()
         v.addLayout(l)
         self.breadcrumb = QLabel()
         l.addWidget(self.breadcrumb, 1)
-        self.back = button(l, 'Назад к группам', self.change_filters)
+        self.back = button(l, 'Назад к группам', self.back_level)
         button(l, 'Сбросить фильтры', self.reset)
         self.list = QListWidget()
         v.addWidget(self.list)
@@ -458,6 +464,7 @@ class Report(QDialog):
         self.remove_button = button(buttons, 'Убрать из «На потом»', self.remove)
         buttons.addStretch()
         self.train_button = button(buttons, 'Тренировать выборку', self.train_selection)
+        self.errors_button=button(buttons,'Только ошибки',lambda:self.train_selection(errors=True))
         self.train_button.setObjectName('primary')
         self.list.currentRowChanged.connect(self.update_buttons)
         self.buttons = buttons
@@ -495,7 +502,12 @@ class Report(QDialog):
         self.open_button.setEnabled(bool(self.visit and r and (
             r.locator or any(x.key == r.key and x.locator for x in self.rows))))
 
+    def back_level(self):
+        if self.map_mode.currentIndex(): self.map.back()
+        else: self.change_filters()
+
     def change_filters(self, *args):
+        self.map.path=[]
         self.drill = None
         self.fill()
 
@@ -553,6 +565,17 @@ class Report(QDialog):
         self.drill = active
         self.back.setVisible(self.drill is not None)
         self.breadcrumb.setText('Выбрано: ' + ' · '.join(STREET_RU.get(x,x) for x in self.drill) if self.drill else 'Все группы текущего отбора')
+        mapping=bool(self.map_mode.currentIndex())
+        self.groups.setVisible(not mapping);self.map.setVisible(mapping)
+        self.dimension.setEnabled(not mapping)
+        self.errors_button.setVisible(mapping)
+        self.train_button.setText('Тренировать группу' if mapping else 'Тренировать выборку')
+        if mapping:
+            self.visible=self.map.render(self.filtered,by_average,mode!=0)
+            self.breadcrumb.setText(' → '.join([self.map.unit.currentText(),*[p[0] for p in self.map.path]]))
+            self.back.setText('Назад');self.back.setVisible(bool(self.map.path))
+        else:
+            self.back.setText('Назад к группам')
         self.list.clear()
         totals = loss_groups(self.visible)
         n, rated = len(self.visible), sum(g.rated for g in totals)
@@ -566,6 +589,7 @@ class Report(QDialog):
         self.coverage.setToolTip('Почему для части решений нет оценки EV' if rated < n else 'Все решения оценены' if n else '')
         self.coverage.setEnabled(rated < n)
         self.train_button.setEnabled(bool(n))
+        self.errors_button.setEnabled(bool(n))
         for r in self.visible:
             self.list.addItem(f'№{r.hand_id} · момент {r.step+1} · {STREET_RU.get(r.street,r.street)} · {r.filters()[0]} · ' +
                               (f'{number(r.measured)} {aggregate_unit(r)}' if r.measured is not None else 'пропуск: ' + (r.reason or 'нет EV')))
@@ -673,12 +697,13 @@ class Report(QDialog):
         if hasattr(self, 'refresh_progress'):
             self.refresh_progress()
 
-    def train_selection(self):
+    def train_selection(self,*_,errors=False):
         d = QDialog(self)
         d.setWindowTitle('Тренировать выборку')
         v = QVBoxLayout(d)
         mode = QComboBox()
         mode.addItems(['Вся выборка', 'Только ошибки'])
+        mode.setCurrentIndex(int(errors))
         v.addWidget(mode)
         length = QComboBox()
         length.addItems(['5', '10', '20'])
