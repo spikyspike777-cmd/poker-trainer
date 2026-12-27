@@ -1,0 +1,111 @@
+{
+  "native_revision": 14,
+  "ref_revision": "9d1509fe5077d019825f833eed04b16d342dfda1",
+  "fixed": {
+    "draws": 10,
+    "control": true,
+    "count": 1000,
+    "seed": 1923,
+    "width": 16,
+    "live": false,
+    "results": {
+      "5": {
+        "plus": {
+          "gap": 0.091348,
+          "reference_gap": 0.066196,
+          "ev": 0.258612,
+          "loss": 0.038282,
+          "check_pp": 2.922243,
+          "loss_p95": 0.108275,
+          "ev_p95": 0.902388
+        },
+        "dcfr": {
+          "gap": 0.063315,
+          "reference_gap": 0.066196,
+          "ev": 0.178827,
+          "loss": 0.03494,
+          "check_pp": 1.954666,
+          "loss_p95": 0.097888,
+          "ev_p95": 0.642905
+        }
+      },
+      "4": {
+        "plus": {
+          "gap": 0.569008,
+          "reference_gap": 0.068286,
+          "ev": 0.736726,
+          "loss": 0.010565,
+          "check_pp": 10.13378,
+          "loss_p95": 0.063361,
+          "ev_p95": 2.343132
+        },
+        "dcfr": {
+          "gap": 0.528212,
+          "reference_gap": 0.068286,
+          "ev": 0.601907,
+          "loss": 0.009656,
+          "check_pp": 7.234447,
+          "loss_p95": 0.059799,
+          "ev_p95": 1.813766
+        }
+      },
+      "3": {
+        "plus": {
+          "gap": 0.013451,
+          "reference_gap": 0.033605,
+          "ev": 0.060106,
+          "loss": 0.012856,
+          "check_pp": 2.316043,
+          "loss_p95": 0.123477,
+          "ev_p95": 0.51955
+        },
+        "dcfr": {
+          "gap": 0.011283,
+          "reference_gap": 0.033605,
+          "ev": 0.078701,
+          "loss": 0.006832,
+          "check_pp": 2.147309,
+          "loss_p95": 0.100432,
+          "ev_p95": 0.58375
+        }
+      }
+    }
+  },
+  "continuations": {
+    "draws": 10,
+    "control": true,
+    "count": 12,
+    "seed": 1923,
+    "width": 16,
+    "live": true,
+    "results": {
+      "3": {
+        "plus": {
+          "gap": 2.319537,
+          "reference_gap": 0.074082,
+          "ev": 5.601075,
+          "loss": 0.002643,
+          "check_pp": 19.822111,
+          "loss_p95": 0.489506,
+          "ev_p95": 12.200144
+        },
+        "dcfr": {
+          "gap": 2.190035,
+          "reference_gap": 0.074082,
+          "ev": 5.520686,
+          "loss": 0.007073,
+          "check_pp": 16.889931,
+          "loss_p95": 0.170122,
+          "ev_p95": 12.280538
+        }
+      }
+    }
+  },
+  "development_smoke": {
+    "evaluated": 5,
+    "scheduled": 6,
+    "excluded": {
+      "development-4-002": "zero joint reach at probe"
+    }
+  }
+}

@@ -52,6 +52,20 @@ jobs:
           maturin build --release --locked -m solver_rs/Cargo.toml -o wheels -i python
           pip install --no-index --find-links wheels solver_rs
 
+      - name: Проверка ставок, снимков, импорта и турнирных выплат
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          RAYON_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          python -m pip install pytest
+          cargo test --release --locked --manifest-path solver_rs/Cargo.toml
+          python -m pytest -q --disable-warnings \
+            tests/test_betting_rules.py tests/test_ev_contract.py tests/test_vision_fields.py \
+            tests/test_quality_review.py tests/test_input_fixes.py tests/test_import_fixes.py \
+            tests/test_payout_fixes.py tests/test_engine.py::test_multiway_public_ledger_survives_transition_to_flop
+
       - name: Сборка программы
         run: python build_exe.py
 
