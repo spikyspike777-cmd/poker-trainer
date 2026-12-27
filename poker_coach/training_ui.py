@@ -6,6 +6,10 @@ from .betting import from_state
 from .coach import ACTION_RU
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QProgressBar, QMessageBox
 from .training_review import loss_groups, aggregate_unit, missing_reasons
+from PySide6.QtCore import QEvent
+from PySide6.QtWidgets import QGridLayout, QTextBrowser, QButtonGroup, QWidget
+from .training_series import legal_kinds, rated_actions, build_queue, Series
+from .ui_theme import current
 from .ui_widgets import label
 import json
 
@@ -20,27 +24,189 @@ class Later:
         else:rows[r.key]=r
         self.s.setValue('v1',json.dumps([x.packed() for x in list(rows.values())[-250:]],ensure_ascii=False));self.s.sync()
 
+class BlindCover(QWidget):
+    def __init__(self, target):
+        super().__init__(target)
+        self.setObjectName('blindPracticeCover')
+        self.setStyleSheet('QWidget#blindPracticeCover {background:' + current().bg + ';}')
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setGeometry(target.rect())
+        target.installEventFilter(self)
+        self.show()
+        self.raise_()
+
+    def eventFilter(self, target, event):
+        if event.type() == QEvent.Type.Resize:
+            self.setGeometry(target.rect())
+        return False
+
 class Exercise(QDialog):
-    def __init__(self,parent,r,later):
-        super().__init__(parent);self.setWindowTitle('Повторить · до решения');self.r=r;self.later=later
-        p=r.prompt();v=QVBoxLayout(self);self.question=QLabel(f"№{p['hand']} · {p['position']} · {p['street']}\nРука: {' '.join(p['hero'])}   Стол: {' '.join(p['board']) or 'до флопа'}\nБанк {p['pot']:g} BB · стек {p['stack']:g} BB · доплатить {p['to_call']:g} BB")
-        self.question.setTextFormat(Qt.TextFormat.PlainText);v.addWidget(self.question)
-        hist=[str(p['preflop'] or '')]+[f'{st}: {actor} {action}'+(f' {x:g}' if x else '') for (st,actor,action),x in zip(p['history'],p['amounts'])]
-        line=QLabel('До хода: '+(' · '.join(x for x in hist if x) or 'линия не записана'));line.setWordWrap(True);line.setTextFormat(Qt.TextFormat.PlainText);v.addWidget(line)
-        b=from_state(r.state);self.choice=QComboBox()
-        for k in (['fold','call'] if b.due else ['check'])+(['raise' if b.high else 'bet'] if b.can_raise else []):self.choice.addItem(ACTION_RU[k],k)
-        v.addWidget(self.choice);self.amount=QDoubleSpinBox();self.amount.setDecimals(4);self.amount.setRange(b.minimum,b.maximum);self.amount.setSuffix(' BB всего');v.addWidget(self.amount)
-        self.choice.currentIndexChanged.connect(lambda _:self.amount.setEnabled(self.choice.currentData() in ('bet','raise')));self.amount.setEnabled(False)
-        self.submit=QPushButton('Ответить');self.submit.clicked.connect(self.answer);v.addWidget(self.submit);self.feedback=QLabel('');self.feedback.setWordWrap(True);self.feedback.setTextFormat(Qt.TextFormat.PlainText);v.addWidget(self.feedback)
-        self.save=QPushButton('Повторить позже');self.save.clicked.connect(self.defer);v.addWidget(self.save);self.resize(510,330)
+    def __init__(self, parent, r, later, on_attempt=None):
+        super().__init__(parent)
+        self.setWindowTitle('Тренировка вслепую')
+        self.series = Series([r] if isinstance(r, Decision) else r)
+        self.later, self.on_attempt = later, on_attempt
+        self.outer = QVBoxLayout(self)
+        self.page = None
+        self.resize(690, 480)
+        self.question_page()
+
+    def new_page(self):
+        if self.page is not None:
+            self.outer.removeWidget(self.page)
+            self.page.hide()
+            self.page.deleteLater()
+        self.page = QWidget()
+        self.outer.addWidget(self.page)
+        return QVBoxLayout(self.page)
+
+    def question_page(self):
+        self.r = r = self.series.current
+        p = r.prompt()
+        b = from_state(r.state)
+        v = self.new_page()
+        top = QHBoxLayout()
+        v.addLayout(top)
+        top.addWidget(label(f'{self.series.index+1} из {len(self.series.rows)}', 'headline'), 1)
+        self.skip_button = button(top, 'Пропустить', self.skip)
+        button(top, 'Завершить', self.finish)
+        self.question = QLabel(f"№{p['hand']} · {p['position']} · {p['street']}\nРука: {' '.join(p['hero'])}   Стол: {' '.join(p['board']) or 'до флопа'}\nБанк {p['pot']:g} BB · стек {p['stack']:g} BB · доплатить {p['to_call']:g} BB")
+        self.question.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.question)
+        hist = [p['preflop']] if p['preflop'] else []
+        for i, (st, actor, action) in enumerate(p['history']):
+            amount = p['amounts'][i] if i < len(p['amounts']) else None
+            size = f' {amount:g}' if amount else (' (размер неизвестен)' if amount is None and action in ('bet', 'raise', 'allin') else '')
+            hist.append(f'{st}: {actor} {ACTION_RU.get(action, action)}{size}')
+        line = QLabel('До хода: ' + (' · '.join(x for x in hist if x) or 'линия не записана'))
+        line.setWordWrap(True)
+        line.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(line)
+        self.actions = QHBoxLayout()
+        v.addLayout(self.actions)
+        self.action_group = QButtonGroup(self.page)
+        self.action_buttons = {}
+        self.kind = legal_kinds(r)[0]
+        for kind in legal_kinds(r):
+            w = button(self.actions, ACTION_RU[kind], lambda checked, k=kind: self.choose(k))
+            w.setCheckable(True)
+            self.action_group.addButton(w)
+            self.action_buttons[kind] = w
+        self.action_buttons[self.kind].setChecked(True)
+        self.sizes = QWidget()
+        sizes = QVBoxLayout(self.sizes)
+        v.addWidget(self.sizes)
+        quick = QHBoxLayout()
+        sizes.addLayout(quick)
+        self.amount = QDoubleSpinBox()
+        self.amount.setDecimals(8)
+        self.amount.setRange(b.minimum, b.maximum)
+        self.amount.setPrefix('до ')
+        self.amount.setSuffix(' BB')
+        self.delta = QLabel()
+        self.amount.valueChanged.connect(lambda val: self.delta.setText(f'добавить {val-b.paid:g} BB'))
+        sizes.addWidget(self.amount)
+        sizes.addWidget(self.delta)
+        self.delta.setText(f'добавить {self.amount.value()-b.paid:g} BB')
+        targets = sorted({t for k,t,ev in rated_actions(r) if k in ('bet','raise')})
+        # Wrapping grid avoids an arbitrarily wide dialog for a many-size tree.
+        grid = QGridLayout()
+        quick.addLayout(grid)
+        for i, t in enumerate(targets):
+            w = QPushButton(f'до {t:g} BB')
+            w.clicked.connect(lambda _, val=t: self.amount.setValue(val))
+            grid.addWidget(w, i//5, i%5)
+        self.choose(self.kind)
+        self.submit = button(v, 'Ответить', self.answer)
+        self.feedback = QLabel('')
+        self.feedback.setWordWrap(True)
+        self.feedback.setTextFormat(Qt.TextFormat.PlainText)
+        v.addWidget(self.feedback)
+        bottom = QHBoxLayout()
+        v.addLayout(bottom)
+        self.save = button(bottom, 'На потом', self.defer)
+        self.theory = button(bottom, 'Освежить тему', self.open_theory)
+        self.theory.hide()
+        self.next_button = button(bottom, 'Дальше', self.advance)
+        self.next_button.hide()
+
+    def choose(self, kind):
+        self.kind = kind
+        self.sizes.setVisible(kind in ('bet','raise'))
+
     def defer(self):
-        self.later.put(self.r);self.save.setText('Сохранено в «На потом»');self.save.setEnabled(False)
+        self.later.put(self.r)
+        self.save.setText('Сохранено в «На потом»')
+        self.save.setEnabled(False)
+
     def answer(self):
-        try:loss=self.r.grade(self.choice.currentData(),self.amount.value())
-        except ValueError as e:self.feedback.setText(str(e));return
-        xs=[f"{ACTION_RU.get(k,k)} {to:g}: {ev:+.3g} {self.r.unit}" for k,to,_,ev in self.r.alternatives]
-        self.feedback.setText(('Потеря вашего решения: '+f'{loss:g} {self.r.unit}' if loss is not None else 'EV выбранного хода не измерено.')+'\n'+(' · '.join(xs) or self.r.reason or 'Нет измеренных альтернатив.'))
-        self.submit.setEnabled(False);self.choice.setEnabled(False);self.amount.setEnabled(False)
+        if self.series.index in self.series.attempts:
+            return
+        try:
+            a = self.series.answer(self.kind, self.amount.value())
+        except ValueError as exc:
+            self.feedback.setText(str(exc))
+            return
+        if self.on_attempt: self.on_attempt(a)
+        def move(kind, to):
+            return ACTION_RU.get(kind, kind) + (f' до {to:g} BB' if to is not None and kind in ('bet','raise','allin') else '')
+        r = self.r
+        xs = rated_actions(r)
+        best = max(xs, key=lambda x:x[2]) if xs else None
+        unit = aggregate_unit(r)
+        self.feedback.setText('\n'.join([
+            'Ваш ход: ' + move(a.kind, a.to) + ' · исходный ход: ' + move(r.kind, r.total),
+            ('Потеря вашего решения: ' + f'{a.loss:g} {unit}') if a.loss is not None else 'EV выбранного хода не измерено.',
+            'Лучший из оценённых: ' + (move(best[0],best[1]) if best else 'нет оценки'),
+            ' · '.join(f'{move(k,t)}: {ev:+.3g} {unit}' for k,t,ev in xs)]))
+        for w in self.action_buttons.values(): w.setEnabled(False)
+        self.sizes.setEnabled(False)
+        self.submit.setEnabled(False)
+        self.skip_button.setEnabled(False)
+        self.theory.show()
+        self.next_button.show()
+
+    def open_theory(self):
+        from . import theory
+        idx = 3 if from_state(self.r.state).due else 5
+        d = QDialog(self)
+        d.setWindowTitle(theory.CHAPTERS[idx][0])
+        v = QVBoxLayout(d)
+        page = QTextBrowser()
+        page.setHtml(theory.html(idx, current()))
+        v.addWidget(page)
+        button(v, 'Вернуться к вопросу', d.accept)
+        d.resize(580,420)
+        d.exec()
+
+    def skip(self):
+        if self.series.index in self.series.attempts: return
+        self.series.skip()
+        if self.on_attempt: self.on_attempt(self.series.attempts[self.series.index])
+        self.advance()
+
+    def advance(self):
+        if self.series.index not in self.series.attempts: return
+        if self.series.index + 1 == len(self.series.rows):
+            self.finish()
+        else:
+            self.series.index += 1
+            self.question_page()
+
+    def finish(self):
+        v = self.new_page()
+        answers, skips, rated, means = self.series.statistics()
+        v.addWidget(label('Серия завершена', 'headline'))
+        v.addWidget(QLabel(f'Ответов: {answers} · пропусков: {skips} · оценено: {rated}'))
+        v.addWidget(QLabel('Средняя потеря: ' + (', '.join(f'{number(x)} {u}' for u,x in means.items()) or 'нет сопоставимых оценок')))
+        errors = self.series.mistakes()
+        def retry():
+            self.series = Series(errors)
+            self.question_page()
+        w = button(v, f'Повторить ошибки серии ({len(errors)})', retry)
+        w.setEnabled(bool(errors))
+        button(v, 'Вернуться в отчёт', self.accept)
+
 
 GROUPS = ('Позиция', 'Улица', 'Стек, BB', 'Банк, BB', 'Ситуация')
 
@@ -119,6 +285,7 @@ class Report(QDialog):
         button(buttons, 'Открыть момент', self.locate)
         button(buttons, 'Повторить вслепую', self.practice)
         button(buttons, 'Убрать из «На потом»', self.remove)
+        button(buttons, 'Тренировать выборку', self.train_selection)
         self.buttons = buttons
         self.list.itemDoubleClicked.connect(lambda _: self.practice())
         v.addWidget(label('Потеря EV сравнивает оценённые ходы одного расчёта. Это не фактический проигрыш. Малые выборки не описывают стиль игры.', 'caption', wrap=True))
@@ -203,8 +370,59 @@ class Report(QDialog):
 
     def practice(self):
         r = self.selected()
-        if r and r.state: Exercise(self, r, self.later).exec()
+        if r and r.state: self.masked_exercise([r])
         elif r: self.stat.setText(r.reason or 'Отсутствует состояние до хода.')
+
+    def masked_exercise(self, rows):
+        # Do not hide a modal QDialog itself: hide() ends its nested exec().
+        # Cover the full client area of each ancestor, including import/session
+        # windows behind the report. Restore only these temporary covers.
+        covers = []
+        ancestor = self
+        while ancestor:
+            window = ancestor.window()
+            if window.isVisible():
+                cover = BlindCover(window)
+                covers.append(cover)
+            ancestor = window.parentWidget()
+        try:
+            dialog = Exercise(self, rows, self.later, getattr(self, 'record_attempt', None))
+            dialog.exec()
+        finally:
+            for cover in covers:
+                cover.parentWidget().removeEventFilter(cover)
+                cover.hide()
+                cover.deleteLater()
+        if hasattr(self, 'refresh_progress'):
+            self.refresh_progress()
+
+    def train_selection(self):
+        d = QDialog(self)
+        d.setWindowTitle('Тренировать выборку')
+        v = QVBoxLayout(d)
+        mode = QComboBox()
+        mode.addItems(['Вся выборка', 'Только ошибки'])
+        v.addWidget(mode)
+        length = QComboBox()
+        length.addItems(['5', '10', '20'])
+        v.addWidget(length)
+        info = QLabel()
+        info.setWordWrap(True)
+        v.addWidget(info)
+        go = button(v, 'Начать', d.accept)
+        def preview(*_):
+            qs, count, excluded = build_queue(self.visible, int(length.currentText()), bool(mode.currentIndex()), 0)
+            info.setText(f'Подходящих раздач: {count}. В серии: {len(qs)}.\n' +
+                         ('Исключены: ' + '; '.join(f'{k}: {n}' for k,n in excluded.items()) if excluded else 'Без повторов раздач.'))
+            go.setEnabled(bool(qs))
+            go.setText(f'Начать: {len(qs)} задач')
+        mode.currentIndexChanged.connect(preview)
+        length.currentIndexChanged.connect(preview)
+        preview()
+        button(v, 'Назад', d.reject)
+        if d.exec():
+            rows, _, _ = build_queue(self.visible, int(length.currentText()), bool(mode.currentIndex()))
+            self.masked_exercise(rows)
 
     def remove(self):
         r = self.selected()

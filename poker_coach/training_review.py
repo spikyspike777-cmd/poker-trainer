@@ -37,7 +37,12 @@ class Decision:
             if kind!=('raise' if b.high else 'bet') or to is None or not b.legal(to):raise ValueError('Недопустимый размер ставки/рейза.')
         elif kind not in (('fold','call') if b.due else ('check',)):raise ValueError('Такой ход сейчас недоступен.')
         target=to if kind in ('bet','raise') else b.paid+(b.due if kind=='call' else 0)
-        return session_profile.loss(self.alternatives,dict(kind=kind,to=target))
+        # Do not match an unpriced manual size to a neighbouring tree node.
+        from .training_series import rated_actions
+        actions = rated_actions(self)
+        prices = [v for k,t,v in actions if k == kind and
+                  (kind not in ('bet','raise','call') or abs(t-target) <= 1e-9)]
+        return round(max(v for _,_,v in actions) - max(prices), 8) if prices else None
     def packed(self):
         return dict(source=self.source,hand_id=self.hand_id,step=self.step,state=self.state.model_dump(mode='json') if self.state else None,street=self.street,kind=self.kind,total=self.total,alternatives=self.alternatives,unit=self.unit,measured=self.measured,reason=self.reason)
     @classmethod
