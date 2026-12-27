@@ -120,7 +120,7 @@ def apply_text(reading, rows, shape):
             ):
                 reading.fixed_limit = True
                 reading.notes.append("Распознан Limit Hold’em. Авторазбор отключён, тренер рассчитан на No Limit.")
-            m = re.search(r"([$€£S]?[\d.,]+[kкKК]?)\s*/\s*([$€£S]?[\d.,]+[kкKК]?)", t)
+            m = re.search(r"([$€£₽S]?[\d.,]+[kкKК]?)\s*/\s*([$€£₽S]?[\d.,]+[kкKК]?)", t)
             if m:
                 sb, bb = [number(v.lstrip("S")) for v in m.groups()]
                 if sb and bb and sb <= bb <= 4 * sb:
@@ -178,7 +178,7 @@ def apply_text(reading, rows, shape):
         if preselect or y < 0.7 * h or x < 0.24 * w:
             continue
         m = re.fullmatch(
-            r"(call|колл|raise(?:\s*to)?|bet|fold|check|чек|фолд|рейз|all.in)\s*[:：]?\s*([$€£\d., ]*(?:[kкmм]\s*)?(?:bb|бб)?)",
+            r"(call|колл|raise(?:\s*to)?|bet|fold|check|чек|фолд|рейз|all.in)\s*[:：]?\s*([$€£₽\d., \u00a0\u202f]*(?:[kкmм]\s*)?(?:bb|бб)?)",
             t,
             re.IGNORECASE,
         )

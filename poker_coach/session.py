@@ -76,12 +76,38 @@ def title(t, i):
     return t["seats"][i]["name"] or ("Я" if i == t["hero"] else f"Игрок {i + 1}")
 
 
-def recalc(t):
+def action_caption(t, event):
+    suffix = f" {event['to']:g}" if event["paid"] else ""
+    return f"{title(t, event['i'])} · {MOVES[event['kind']]}{suffix}"
+
+
+def review_fields(t):
+    """Describe fields requiring confirmation using the same seat numbers as the editor."""
+    names = {"hero": "место героя", "dealer": "дилер", "pot": "банк", "call": "сумма колла"}
+    labels = []
+    for field in t.get("ocr_unresolved", ()):
+        if field in t.get("pins", ()):
+            continue
+        index, _, key = field.partition(".")
+        if index.isdigit() and key in ("stack", "active"):
+            label = "стек" if key == "stack" else "участие в раздаче"
+            labels.append(f"{label} игрока на месте {int(index) + 1}")
+        else:
+            labels.append(names.get(field, field))
+    return labels
+
+
+def _price_to_match(t):
     hero = t["seats"][t["hero"]]
     high = max(s["bet"] for s in t["seats"])
     if not t["board"] and t["pot"] and sum(p["active"] and p["stack"] > betting.EPS for p in t["seats"]) >= 2:
         high = max(high, 1.)
-    t["call"] = round(min(hero["stack"], max(0., high - hero["bet"])), 6)
+    return round(max(0., high - hero["bet"]), 6)
+
+
+def recalc(t):
+    hero = t["seats"][t["hero"]]
+    t["call"] = min(hero["stack"], _price_to_match(t))
 
 
 def _return_excess(t):
@@ -225,7 +251,7 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         r.seats or r.hero or r.board or r.stack is not None or r.pot is not None or r.to_call is not None
     ):
         raise ValueError("На снимке не обнаружено данных стола")
-    if r.fixed_limit or blind <= 0:
+    if r.fixed_limit or not math.isfinite(blind) or blind <= 0:
         raise ValueError("Нужен стол No Limit и положительный большой блайнд")
     from . import session_gap
     observation=session_gap.fingerprint(r)
@@ -263,10 +289,15 @@ def merge(old, r, blind, *, replace=False, unpin=False):
     else:
         seats = []
         notes.append("Места не распознаны. Проверьте подписи и стеки")
+    native_unit = 1.0 if r.unit == "BB" else blind
+
+    def bb(value):
+        return None if value is None else round(value / native_unit, 6)
+
     if r.tournament and not t["seen"] and not t["events"]:
         t["tournament"] = True
         if r.ante is not None:
-            t["ante"] = round(r.ante / blind, 6)
+            t["ante"] = bb(r.ante)
         notes.append("Обнаружен турнир. Проверьте уровень, анте и выплаты")
     if unpin:
         t["pins"] = []
@@ -281,11 +312,11 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         else:
             obj[k] = value
 
-    native_unit=1. if getattr(r,"unit",None)=="BB" else blind
-    def bb(v):
-        return None if v is None else round(v / native_unit, 6)
-
-    t["blind"] = blind
+    if (old.get("tournament") and not t["seen"] and not t["events"] and not t["board"]
+            and not t["pot"] and blind != t["blind"]):
+        change_level(t, blind)
+    else:
+        t["blind"] = blind
     if r.hero and t["cards"] and set(r.hero) != set(t["cards"]) and "cards" not in t["pins"] and not unpin:
         raise ValueError("Сменились карты героя. Начните новую раздачу или исправьте карты")
     if r.hero and t["cards"] and set(r.hero) != set(t["cards"]):
@@ -317,28 +348,31 @@ def merge(old, r, blind, *, replace=False, unpin=False):
             notes.append(f"Ник на месте {i + 1} уже занят. Проверьте рассадку")
         for k in ("stack", "bet"):
             put(dst, k, bb(getattr(src, k)), prefix)
-        if src.position and all(s.position for s in seats):
+        if src.position and all(s.position for s in seats) and "dealer" not in t["pins"]:
             put(dst, "pos", src.position, prefix)
         if src.position and src.position == r.villain_pos and i != t["hero"]:
             put(t, "villain", i)
         if observed and not old["seen"] and not old["events"]:
             put(dst, "active", src.active or i == t["hero"], prefix)
+        elif (anchored and src.active and prefix + "active" in old.get("ocr_unresolved", ())
+              and prefix + "active" not in old["pins"]):
+            # Card backs reappeared before a tentative fold was confirmed.
+            put(dst, "active", True, prefix)
         elif observed and anchored and i != t["hero"] and dst["active"] and not src.active:
             put(dst, "active", False, prefix)
             if not dst["active"]:
                 notes.append(f"{title(t, i)} · на снимке не видно карт. Проверьте фолд")
+    if not seats:
+        for key, pos in (("hero", r.hero_pos), ("villain", r.villain_pos)):
+            if pos:
+                put(t, key, next((j for j, s in enumerate(t["seats"]) if s["pos"] == pos), t[key]))
     put(t["seats"][t["hero"]], "stack", bb(r.stack), f"{t['hero']}.")
     pot=r.pot
     if pot is not None and r.pot_includes_bets is False:
         pot=pot+sum(s.bet or 0 for s in seats)
     put(t, 'pot', bb(pot))
-    due = max(s["bet"] for s in t["seats"]) - t["seats"][t["hero"]]["bet"]
-    all_bets=bool(seats) and all(src.bet is not None for i,src in enumerate(seats) if t['seats'][i]['active'])
-    put(t, "call", bb(r.to_call) if r.to_call is not None else due if all_bets else None)
-    if not seats:
-        for key, pos in (("hero", r.hero_pos), ("villain", r.villain_pos)):
-            if pos:
-                put(t, key, next((j for j, s in enumerate(t["seats"]) if s["pos"] == pos), t[key]))
+    if r.to_call is not None:
+        put(t, "call", bb(r.to_call))
     if t["villain"] == t["hero"] or not t["seats"][t["villain"]]["active"]:
         t["villain"] = next(
             (i for i, s in enumerate(t["seats"]) if i != t["hero"] and s["active"]),
@@ -351,28 +385,22 @@ def merge(old, r, blind, *, replace=False, unpin=False):
             seat["name"] = ""
         names.add(seat["name"])
     t["seen"] = True
-    t["known_stacks"] = [i for i,src in enumerate(seats) if src.stack is not None or (i==t["hero"] and r.stack is not None)]
-    same_money=bool(old['seen'] and old['board']==t['board'] and r.pot is not None and abs(old['pot']-t['pot'])<1e-6)
-    verified=set(t['known_stacks'])
-    if r.stack is not None:verified.add(t['hero'])
-    if same_money:verified.update(old.get('known_stacks',[]))
-    if old['events'] and not old['seen']:verified.update(range(len(t['seats'])))
-    verified.update(i for i in range(len(t['seats'])) if f'{i}.stack' in t['pins'])
-    t['known_stacks']=sorted(verified)
-    unresolved=[f'{i}.stack' for i,p in enumerate(t['seats']) if p['active'] and i not in verified]
-    if r.to_call is None and not all_bets and 'call' not in t['pins']:unresolved.append('call')
-    if r.pot is None and 'pot' not in t['pins']:unresolved.append('pot')
-    if not anchored and not old['seen'] and not old['events']:unresolved.append('hero')
-    if old['seen']:
-        for i,(before,after) in enumerate(zip(old['seats'],t['seats'])):
-            mark=f'{i}.active'
-            if before['active'] and not after['active'] and mark not in t['pins']:unresolved.append(mark)
-    if not old['seen'] and not old['events'] and not (seats and all(s.position for s in seats)):
-        unresolved.append('dealer')
-    t['observation']={'id':observation,'new_hand_signals':session_gap.new_hand_signals(old,r)}
-    t.pop('history_candidates',None)
-    t['ocr_unresolved']=unresolved
-    if unresolved:notes.append('До разбора уточните: '+', '.join(unresolved)+'. Неизвестные значения не подтверждены.')
+    pending = set(old.get("ocr_unresolved", ())) - set(old["pins"])
+    first = not old["seen"] and not old["events"]
+    unresolved = []
+    if not anchored and (first or "hero" in pending):
+        unresolved.append("hero")
+    if (first or "dealer" in pending) and not (seats and all(s.position for s in seats)):
+        unresolved.append("dealer")
+    for i, seat in enumerate(t["seats"]):
+        mark = f"{i}.active"
+        if old["seen"] and not seat["active"] and mark not in t["pins"] and (
+            mark in pending or (i < len(old["seats"]) and old["seats"][i]["active"])
+        ):
+            unresolved.append(mark)
+
+    t["observation"] = {"id": observation, "new_hand_signals": session_gap.new_hand_signals(old, r)}
+    t.pop("history_candidates", None)
     inferred = None
     if (
         old["seen"]
@@ -381,15 +409,55 @@ def merge(old, r, blind, *, replace=False, unpin=False):
         and old["hero"] == t["hero"]
         and old["blind"] == blind
         and r.pot is not None
-        and all(a['pos'] == b['pos'] for a,b in zip(old['seats'],t['seats']))
+        and not pending.intersection(("dealer", "hero", "pot"))
+        and not any(k.endswith(".active") for k in pending)
+        and all(a["pos"] == b["pos"] for a, b in zip(old["seats"], t["seats"]))
     ):
         inferred = reconstruct(old, t, seats, r, notes)
     if old["seen"] and not inferred and r.pot is not None and t["pot"] > old["pot"]:
         notes.append("Не удалось однозначно восстановить ходы. Проверьте историю")
-    if r.to_call is not None and seats and "call" not in t["pins"]:
-        due = max(s["bet"] for s in t["seats"]) - t["seats"][t["hero"]]["bet"]
-        if abs(due - t["call"]) > 0.0001 and due > 0:
-            notes.append(f"По ставкам колл {due:g} BB, по кнопке {t['call']:g} BB. Проверьте суммы")
+
+    # Reconcile the price only after any missing bets have been reconstructed.
+    recovered = t.get("history_candidates", {}).get("recovered", ())
+    visible_bets = bool(seats) and all(
+        src.bet is not None or f"{i}.bet" in recovered or f"{i}.bet" in t["pins"]
+        for i, src in enumerate(seats) if t["seats"][i]["active"]
+    )
+    verified = {i for i, src in enumerate(seats) if src.stack is not None}
+    if r.stack is not None:
+        verified.add(t["hero"])
+    if old["seen"] and old["board"] == t["board"] and r.pot is not None and abs(old["pot"] - t["pot"]) < 1e-6:
+        verified.update(old.get("known_stacks", ()))
+    if old["events"] and not old["seen"]:
+        verified.update(range(len(t["seats"])))
+    for i, seat in enumerate(t["seats"]):
+        if f"{i}.stack" in t["pins"] or f"{i}.stack" in recovered:
+            verified.add(i)
+        if seat["active"] and i not in verified:
+            unresolved.append(f"{i}.stack")
+    t["known_stacks"] = sorted(verified)
+    if "call" not in t["pins"]:
+        if visible_bets:
+            hero = t["seats"][t["hero"]]
+            due = _price_to_match(t)
+            # The button can show either the entire opposing bet or just
+            # the part of it the hero can cover.
+            capped = min(due, hero["stack"]) if t["hero"] in verified else due
+            if r.to_call is None or min(abs(t["call"] - x) for x in (capped, due)) <= 1e-5:
+                t["call"] = capped
+            else:
+                notes.append(f"По ставкам колл {capped:g} BB, по кнопке {t['call']:g} BB. Проверьте суммы")
+                unresolved.append("call")
+                inferred = None
+                t.pop("history_candidates", None)
+        elif r.to_call is None:
+            unresolved.append("call")
+    if r.pot is None and "pot" not in t["pins"]:
+        unresolved.append("pot")
+    t["ocr_unresolved"] = unresolved
+    missing = review_fields(t)
+    if missing:
+        notes.append("До разбора проверьте " + ", ".join(missing) + ".")
     return t, notes, inferred
 
 
@@ -409,7 +477,10 @@ def reconstruct(old,t,seats,reading,notes):
         for i,k in inferred:
             t['seats'][i][k]=trial['seats'][i][k]
             notes.append(f"Место {i+1}: {'ставка' if k=='bet' else 'стек'} восстановлена по сохранению фишек.")
-        t['history_candidates']={'observation':t['observation']['id'],'lines':choices,'bounded':True,'truncated':cut}
+        t["history_candidates"] = {
+            "observation": t["observation"]["id"], "lines": choices,
+            "bounded": True, "truncated": cut, "recovered": [f"{i}.{key}" for i, key in inferred],
+        }
         if len(choices)>1:
             notes.append('Несколько легальных историй дают один и тот же кадр; выберите вариант или оставьте пропуск.')
             return {'ambiguous':True,'alternatives':choices}
@@ -434,8 +505,13 @@ def change_level(t, blind):
         or blind <= 0
     ):
         raise ValueError("Изменить уровень можно только перед новой турнирной раздачей")
+    ratio = t["blind"] / blind
     for p in t["seats"]:
-        p["stack"] = round(p["stack"] * t["blind"] / blind, 6)
+        p["stack"] = round(p["stack"] * ratio, 6)
+    if "other_stacks" in t:
+        t["other_stacks"] = [round(stack * ratio, 6) for stack in t["other_stacks"]]
+    if "assumed_stack" in t:
+        t["assumed_stack"] = round(t["assumed_stack"] * ratio, 6)
     t["blind"] = blind
 
 
@@ -490,8 +566,9 @@ def contest(t, order):
 
 
 def state(t, history=True):
-    unknown=[k for k in t.get('ocr_unresolved',[]) if k not in t.get('pins',[])]
-    if unknown:raise ValueError('Неполный снимок. Подтвердите в редакторе стола неизвестные поля: '+', '.join(unknown))
+    unknown = review_fields(t)
+    if unknown:
+        raise ValueError("Неполный снимок. В редакторе стола проверьте " + ", ".join(unknown) + ".")
     h, v = t["hero"], t["villain"]
     hero, opp = t["seats"][h], t["seats"][v]
     if h == v or not hero["active"] or not opp["active"]:

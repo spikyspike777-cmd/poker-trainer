@@ -75,7 +75,7 @@ def observations(previous):
     seen=set()
     for hand, t, i in previous:
         seat=t['seats'][i];ident=(t.get('room'),t.get('external_hand_id') or t.get('hand_id') or hand,seat.get('player_id') or seat.get('name') or i)
-        if ident in seen or t.get('replay') or t.get('exercise'):continue
+        if ident in seen or t.get('replay') or t.get('exercise') or t.get('practice'):continue
         seen.add(ident)
         stats.hands += 1
         ev = [e for e in t["events"] if e["kind"] != "refund"]
@@ -233,6 +233,7 @@ def loss(actions, move):
 def assess_move(state, move, analysis, solve):
     """Price a played size in its own tree, preserving the original state/settings."""
     from .betting import from_state
+    from .requests import Cancelled
     value = loss(analysis.all_actions, move)
     if value is not None:
         return analysis, value, ""
@@ -247,6 +248,8 @@ def assess_move(state, move, analysis, solve):
         return analysis, None, "источник не рассчитывает EV в этом споте"
     try:
         extra = solve(state.model_copy(update={"requested_size": target}))
+    except Cancelled:
+        raise
     except (ValueError, RuntimeError) as exc:
         return analysis, None, f"пересчёт размера недоступен: {exc}"
     value = loss(extra.all_actions, move)

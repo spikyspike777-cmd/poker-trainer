@@ -429,6 +429,9 @@ class LiveSession(QWidget):
         tip = "Нажмите на игрока, карты или банк для правки. Золотая точка отмечает соперника."
         if t["board"] and not t["line"] and not any(e["street"] == "preflop" for e in t["events"]):
             tip = "Префлоп неизвестен. Проверьте предполагаемую линию в «Банк и турнир»."
+        missing = model.review_fields(t)
+        if missing:
+            tip = "До разбора проверьте " + ", ".join(missing) + "."
         if not self.live:
             tip = "Просмотр истории. Для изменений повторите с этого шага или выберите последний шаг последней раздачи."
         self.tip.setText(tip)
@@ -695,16 +698,19 @@ class LiveSession(QWidget):
 
         fill()
         for k,w in fields.items():w.textEdited.connect(lambda _text,k=k:sample_by_stat.pop(k,None))
-        loaded = [nick.text().strip()]
+        loaded = account.text().strip() or nick.text().strip()
 
         def fill_changed():
-            value = nick.text().strip()
-            if loaded[0] != value:
-                if loaded[0] or self.store.profile(value,at_frame=self.fid):
+            nonlocal loaded
+            name, player_id = nick.text().strip(), account.text().strip()
+            identity = player_id or name
+            if identity != loaded:
+                if loaded or self.store.profile(name, player_id=player_id, at_frame=self.fid):
                     fill()
-                loaded[0] = value
+                loaded = identity
 
         nick.editingFinished.connect(fill_changed)
+        account.editingFinished.connect(fill_changed)
 
         def scan():
             img = choose(d)
@@ -745,12 +751,14 @@ class LiveSession(QWidget):
             row.addWidget(w)
         l.addLayout(row)
         if not self.live:
-            for w in [nick, stack, bet,bounty, active, show, role, notes, tags, *fields.values()]:
+            for w in [nick, account, stack, bet, bounty, active, show, role, notes, tags, *fields.values()]:
                 w.setEnabled(False)
             d.exec()
             return
         if accept(d, l):
-            name = nick.text().strip();s['player_id']=account.text().strip()
+            fill_changed()
+            name = nick.text().strip()
+            s["player_id"] = account.text().strip()
             try:
                 data = {
                     k: float(w.text().replace(",", ".").strip().rstrip("%"))
@@ -844,9 +852,7 @@ class LiveSession(QWidget):
             except ValueError as exc:
                 return self.warn(exc)
             e = t["events"][-1]
-            self.save(
-                t, model.title(t, i) + " · " + model.MOVES[kind] + (f" {e['to']:g}" if e["paid"] else "")
-            )
+            self.save(t, model.action_caption(t, e))
             d.accept()
 
         for j, k in enumerate(["fold", "check", "call", "blind", "bet", "raise"]):
@@ -881,7 +887,9 @@ class LiveSession(QWidget):
         l.addWidget(preview(image, 760, 220))
         row = QHBoxLayout()
         row.addWidget(QLabel("Один BB на снимке"))
-        blind = number(r.blind or self.t["blind"], 0.00001)
+        # A table displaying amounts in BB may still have a real chip level.
+        chip_blind = r.raw_blind or (r.blind if r.unit != "BB" else None) or self.t["blind"]
+        blind = number(chip_blind, 0.00001)
         row.addWidget(blind)
         units=combo(["Единицы не подтверждены","Фишки / валюта","BB"],2 if r.unit=="BB" else 1 if r.unit else 0)
         row.addWidget(units)
@@ -1031,7 +1039,8 @@ class LiveSession(QWidget):
                 image.save(buf, "PNG")
                 png = bytes(buf.data())
             if new_hand:
-                self.store.new_hand(self.gid,source_table);self.refresh()
+                self.store.new_hand(self.gid, source_table)
+                self.open_game()  # refresh() would select the newest game, possibly a different session.
             return self.save(t, caption, png)
 
     def view(self):

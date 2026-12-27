@@ -21,7 +21,15 @@ def new_hand_signals(old,r):
     prev=next((x for x in old['seats'] if x['pos']=='BTN'),None)
     if btn and prev and prev['name'] and btn.nickname and prev['name']!=btn.nickname:signs.append('сменился дилер')
     if r.pot is not None and r.unit and (r.unit=='BB' or r.blind):
-        if r.pot/(1 if r.unit=='BB' else r.blind)+1e-5<old['pot']:signs.append('уменьшился банк')
+        pot = r.pot
+        if r.pot_includes_bets is False:
+            # An incomplete collected pot is only a lower bound. It cannot
+            # establish a new hand if some contributions are still unknown.
+            if not r.seats or any(s.bet is None for s in r.seats):
+                return signs
+            pot += sum(s.bet for s in r.seats)
+        if pot / (1 if r.unit == "BB" else r.blind) + 1e-5 < old["pot"]:
+            signs.append("уменьшился банк")
     return signs
 
 def enumerate_gap(old,end,visible,limit=450,max_actions=5):
@@ -43,7 +51,8 @@ def enumerate_gap(old,end,visible,limit=450,max_actions=5):
     start=(recent[-1]['i']+1 if recent else dealer+(1 if old['board'] else 0 if n==2 else 3))%n
     high=max(p['bet'] for p in oldseats)
     if not recent and high>(0 if old['board'] else 1):
-        highs=[i for i in actors if oldseats[i]['bet']==high]
+        # A player who just shoved still determines the next actor.
+        highs = [i for i, p in enumerate(oldseats) if p["active"] and p["bet"] == high]
         if len(highs)!=1:return [],False
         start=(highs[0]+1)%n
     pending=sorted(actors,key=lambda i:(i-start)%n)

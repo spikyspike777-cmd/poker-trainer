@@ -307,6 +307,10 @@ def select_hand(reading, hero):
     seat=ranked[0]
     if math.hypot(seat.x - x, seat.y - y) < 2.3 * hand[0].blob_box[2]:
         seat.hero = seat.active = True
+        # A visible hand can establish occupancy when both the stack and
+        # the card backs were obscured during the initial position pass.
+        if not seat.position:
+            set_positions(reading.seats)
         reading.stack = seat.stack
         reading.hero_pos = seat.position
         others = [s for s in reading.seats if s.active and not s.hero]

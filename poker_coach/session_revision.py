@@ -19,7 +19,7 @@ def revise(journal,hand,frame,amount):
     ids=[r['id'] for r in rows]
     if frame not in ids or ids.index(frame)==0:raise ValueError("Выберите кадр с подтверждённой ставкой.")
     idx=ids.index(frame);state=lambda j:json.loads(rows[j]['data']);current=state(idx-1)
-    prior=current;edits=[]
+    edits = []
     for j in range(idx,len(rows)):
         orig=state(j);before=state(j-1);old=before['events'];all_events=orig['events']
         if all_events[:len(old)]!=old or any(e.get('backfill') for e in all_events[len(old):]):
@@ -46,7 +46,7 @@ def revise(journal,hand,frame,amount):
         for k in ('line','tournament','payouts','ante','other_stacks','assumed_count','assumed_stack','bounty_model','immediate_fraction','pins','hero','villain','blind'):
             if before.get(k)!=orig.get(k):result[k]=deepcopy(orig[k])
         for a,b,out in zip(before['seats'],orig['seats'],result['seats']):
-            for k in ('name','pos','bounty','show','seat_id'):
+            for k in ('name','pos','bounty','show','seat_id','player_id'):
                 if k in b and a.get(k)!=b[k]:out[k]=deepcopy(b[k])
             if not new and orig['board']==before['board'] and any(a.get(k)!=b.get(k) for k in ('stack','bet','active')):
                 raise ValueError("Обнаружена независимая правка места. Сверьте её перед пересчётом.")
@@ -59,7 +59,17 @@ def revise(journal,hand,frame,amount):
              (hand,frame,json.dumps(backup,ensure_ascii=False))).lastrowid
         for r,state in edits:
             state['revision']=rid
-            db.execute("UPDATE frames SET data=?,report=NULL WHERE id=?",(json.dumps(state,ensure_ascii=False),r['id']))
+            caption = r["caption"]
+            original = json.loads(r["data"])
+            # Update auto-generated amounts on both the edited bet and subsequent calls.
+            # Keep custom labels on manually named frames intact.
+            if original["events"] and original["events"][-1]["kind"] in m.MOVES:
+                if caption == m.action_caption(original, original["events"][-1]):
+                    caption = m.action_caption(state, state["events"][-1])
+            db.execute(
+                "UPDATE frames SET data=?,caption=?,report=NULL WHERE id=?",
+                (json.dumps(state, ensure_ascii=False), caption, r["id"]),
+            )
     return rid
 
 def restore(journal,hand):
