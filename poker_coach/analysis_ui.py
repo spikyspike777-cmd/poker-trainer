@@ -32,8 +32,8 @@ def inspect(parent, a, initial_key=None):
     d = QDialog(parent)
     d.setWindowTitle("Диапазоны и ожидание действий")
     layout = QVBoxLayout(d)
-    layout.setContentsMargins(22, 20, 22, 18)
-    layout.setSpacing(14)
+    layout.setContentsMargins(16, 10, 16, 10)
+    layout.setSpacing(6)
     layout.addWidget(label(a.headline, "headline"))
     row = QHBoxLayout()
     row.setSpacing(16)
@@ -116,7 +116,7 @@ def inspect(parent, a, initial_key=None):
         for v in payout_details['actions']:msg.append(f"{ACTION_RU.get(v['action'],v['action'])} {v['to']:g}: {v['chip_bb']:+.2f} BB · {v['placing']:.2f} · {v['immediate']:.2f} · {v['future']:.2f}")
         if payout_details.get('risk'):
             q=payout_details['risk'];msg.append(f"Без ничьих: по фишкам {q['chip_threshold']:.1%}, по выплатам {q['prize_threshold']:.1%}, премия за риск {100*q['risk_premium']:+.1f} п.п.")
-        layout.addWidget(label('\n'.join(msg),'caption',wrap=True))
+        col.addWidget(label('\n'.join(msg),'caption',wrap=True))
     if rows:
         def label_for(x):
             if not x:

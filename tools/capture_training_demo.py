@@ -1,0 +1,79 @@
+"""Render review evidence using only the bundled sample and explicit demo prices.
+
+QT_QPA_PLATFORM=offscreen python tools/capture_training_demo.py [light|dark]
+"""
+from pathlib import Path
+import sys
+import tempfile
+from dataclasses import replace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication, QComboBox, QDialog
+from poker_coach import hh
+from poker_coach.analysis_ui import inspect
+from poker_coach.coach import Analysis
+from poker_coach.ranges import VillainRange
+from poker_coach.training_review import imported
+from poker_coach.training_series import Attempt
+from poker_coach.training_ui import Exercise, Later, Report
+from poker_coach.ui_theme import theme
+
+
+def main(mode):
+    app = QApplication.instance() or QApplication([])
+    theme.apply(mode)
+    screen = app.primaryScreen().availableGeometry()
+    out = ROOT/'docs'/'training-demo'
+    out.mkdir(exist_ok=True)
+    cases = imported(hh.ReviewImport().add((ROOT/'samples/pokerstars_sample.txt').read_text(), state_only=True))
+    original = next(r for r in cases if r.street=='flop' and r.kind=='fold')
+    known = (('fold',5.5,.1,0.), ('call',16.5,.8,1.), ('raise',30.,.1,.5))
+    rows = [replace(original, hand_id=f'Демо {i+1}', measured=(i%3)*.5 if i<8 else None,
+                    alternatives=known if i<8 else (), reason='' if i<8 else 'нет сохранённых альтернатив')
+            for i in range(12)]
+    # A single costly BTN spot, versus repeated smaller losses from HJ.
+    btn = next(r for r in cases if r.street=='flop' and r.filters()[0]=='BTN')
+    rows.append(replace(btn, hand_id='Демо 13', alternatives=(('check',0,.5,2.),('bet',3,.5,0.)), measured=2.))
+    def snap(w, name):
+        w.show()
+        app.processEvents()
+        assert w.width() <= screen.width() and w.height() <= screen.height(), (name,w.size(),screen)
+        image = w.grab()
+        assert image.save(str(out/f'{mode}-{name}.png'))
+        print(mode, screen.size().toTuple(), name, w.size().toTuple())
+    with tempfile.TemporaryDirectory() as tmp:
+        later = Later(QSettings(str(Path(tmp)/'demo.ini'), QSettings.Format.IniFormat))
+        report = Report(None,rows,later=later)
+        report.controls[1].setCurrentIndex(report.controls[1].findData('flop'))
+        report.pick(0,0)
+        snap(report, 'report')
+        exercise = Exercise(None,rows[:8],later)
+        snap(exercise,'before')
+        exercise.action_buttons['fold'].click()
+        exercise.answer()
+        snap(exercise,'after')
+        for r in rows[:3]:
+            report.record_attempt(Attempt(r,'fold',None,1.))
+            report.record_attempt(Attempt(r,'call',None,0.))
+        with patch.object(QDialog,'exec',lambda w: snap(w,'progress')):
+            report.show_progress()
+        def matrix(w):
+            w.findChildren(QComboBox)[0].setCurrentIndex(1)
+            w.findChildren(QComboBox)[1].setCurrentIndex(2)
+            from poker_coach.ui_widgets import RangeMatrix
+            w.findChild(RangeMatrix).selected.emit('AKs')
+            snap(w,'matrix')
+        with patch.object(QDialog,'exec',matrix):
+            inspect(None,Analysis('call',villain=VillainRange([('As','Ks')],'Демо',1),
+                                  hand_ev={'AsKs':(1.,2.),'AhKh':(3.,-1.),'AcAd':(4.,1.)},
+                                  all_actions=list(known),source='Демонстрационные оценки'))
+        exercise.close()
+        report.close()
+
+
+if __name__ == '__main__':
+    main(sys.argv[1] if len(sys.argv)>1 else 'light')
